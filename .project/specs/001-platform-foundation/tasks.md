@@ -8,12 +8,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: backend/pyproject.toml, backend/app/{core,modules/*}, test importing app
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_01
   - Evidence: 2026-12-03 `uv run pytest tests/unit -k ac_fnd_01` → 22 passed (red first: 22 failed); ruff format/check clean; mypy strict 35 files clean; `make verify` exit 0. Evaluator (fresh context): 0 blocker, 0 major, 4 minor; resolved: uvicorn removed (re-add in FND-003), test now asserts file paths, core logging/db assigned to FND-002/FND-004, backend/.gitignore kept (stops .venv/caches being committed). Commit: see FND-001 commit.
-- [ ] FND-002 Settings and .env.example
+- [x] FND-002 Settings and .env.example
   - Covers: FR-FND-03, AC-FND-03, NFR-FND-01, AC-FND-11
   - Depends on: FND-001
   - Output: core/config.py, core/logging.py, .env.example, root .gitignore
-  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_03
-  - Evidence:
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_fnd_03 or ac_fnd_11"
+  - Evidence: 2026-12-03 `uv run pytest tests/unit` → 33 passed, 1 warning (starlette httpx→httpx2 deprecation, pending owner decision); red first (collection error); ruff clean; mypy strict 38 files clean; `make verify` exit 0. Evaluator (fresh context, could not run commands): 0 blocker, 2 major, 4 minor. Major "unused type: ignore" refuted (removing it → mypy `Missing named argument`). Major AC-FND-03 process-exit gap fixed (subprocess test: exit≠0, key in stderr). Minors fixed: empty URLs rejected, LOG_LEVEL case-normalised, env cleared case-insensitively, required set hard-coded, check-ignore ignores global excludes. .env.example local placeholder creds accepted as non-secret.
 - [ ] FND-003 Health endpoint
   - Covers: FR-FND-02, AC-FND-02
   - Depends on: FND-002
