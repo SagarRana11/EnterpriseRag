@@ -15,3 +15,4 @@ Human decisions and approvals. Newer wins over older. Large architectural decisi
 | D-0009 | 2026-12-03 | Add minimal GitHub Actions CI running `make verify`. Claude Code hooks: not now. | sagar rana | `.github/workflows/verify.yml` |
 | D-0010 | 2026-12-03 | Roadmap to be rewritten more briefly; order not yet approved. | sagar rana | [roadmap](roadmap.md) |
 | D-0011 | 2026-12-03 | Approved roadmap (8 Phase 1 steps + Phase 2 microservices split). | sagar rana | [roadmap](roadmap.md) |
+| D-0012 | 2026-12-03 | Foundation choices: Langfuse self-hosted in Docker Compose; Arq + Redis worker queue; SQLAlchemy 2 + Alembic; Python 3.12, Node 22 LTS. | sagar rana | [tech-stack](tech-stack.md), [spec 001](specs/001-platform-foundation/spec.md) |

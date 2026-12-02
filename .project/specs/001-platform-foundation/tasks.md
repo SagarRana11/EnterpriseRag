@@ -1,0 +1,64 @@
+# Tasks: Platform Foundation (FND)
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [ ] FND-001 Scaffold backend uv project and module packages
+  - Covers: FR-FND-01, AC-FND-01
+  - Depends on: -
+  - Output: backend/pyproject.toml, backend/app/{core,modules/*}, test importing app
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_01
+  - Evidence:
+- [ ] FND-002 Settings and .env.example
+  - Covers: FR-FND-03, AC-FND-03, NFR-FND-01, AC-FND-11
+  - Depends on: FND-001
+  - Output: core/config.py, .env.example, .gitignore
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_03
+  - Evidence:
+- [ ] FND-003 Health endpoint
+  - Covers: FR-FND-02, AC-FND-02
+  - Depends on: FND-002
+  - Output: core health checks, GET /health, unit + integration tests
+  - Verify: cd backend && uv run pytest -k ac_fnd_02
+  - Evidence:
+- [ ] FND-004 Alembic setup
+  - Covers: FR-FND-04, AC-FND-04
+  - Depends on: FND-002
+  - Output: backend/alembic/, baseline revision, integration test
+  - Verify: make verify-integration
+  - Evidence:
+- [ ] FND-005 Arq worker and ping job
+  - Covers: FR-FND-05, AC-FND-05
+  - Depends on: FND-002
+  - Output: backend/app/worker.py, enqueue path, integration test
+  - Verify: make verify-integration
+  - Evidence:
+- [ ] FND-006 Langfuse tracing wrapper
+  - Covers: FR-FND-06, AC-FND-06
+  - Depends on: FND-002
+  - Output: core/tracing.py, unit tests with fake client
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_06
+  - Evidence:
+- [ ] FND-007 Module boundary check
+  - Covers: NFR-FND-02, AC-FND-10
+  - Depends on: FND-001
+  - Output: scripts/check-boundaries.py, fixture test
+  - Verify: make check-boundaries
+  - Evidence:
+- [ ] FND-008 Frontend skeleton
+  - Covers: FR-FND-08, AC-FND-08
+  - Depends on: FND-003
+  - Output: frontend/ Vite React TS app, health view, Vitest test
+  - Verify: cd frontend && npm test
+  - Evidence:
+- [ ] FND-009 Docker Compose stack
+  - Covers: FR-FND-07, AC-FND-07, NFR-FND-04
+  - Depends on: FND-003, FND-005, FND-008
+  - Output: Dockerfiles, docker-compose.yml with observability profile
+  - Verify: docker compose up -d --wait && curl -f localhost:8000/health
+  - Evidence:
+- [ ] FND-010 Extend make verify and CI
+  - Covers: FR-FND-09, AC-FND-09, NFR-FND-03
+  - Depends on: FND-001..FND-009
+  - Output: Makefile targets verify, verify-integration; CI jobs
+  - Verify: make verify
+  - Evidence:
