@@ -14,3 +14,4 @@ Human decisions and approvals. Newer wins over older. Large architectural decisi
 | D-0008 | 2026-12-03 | Accepted ADR-0001 (modular monolith boundaries) and ADR-0002 (hybrid retrieval). | sagar rana | [ADR-0001](../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0002](../docs/adr/0002-hybrid-retrieval.md) |
 | D-0009 | 2026-12-03 | Add minimal GitHub Actions CI running `make verify`. Claude Code hooks: not now. | sagar rana | `.github/workflows/verify.yml` |
 | D-0010 | 2026-12-03 | Roadmap to be rewritten more briefly; order not yet approved. | sagar rana | [roadmap](roadmap.md) |
+| D-0011 | 2026-12-03 | Approved roadmap (8 Phase 1 steps + Phase 2 microservices split). | sagar rana | [roadmap](roadmap.md) |

@@ -5,8 +5,8 @@ Phase: Governance bootstrap complete (Phases 0-10). No application code yet.
 Active spec: none
 Active task: none
 Blockers: none
-Open decisions: roadmap order approval (D-0010); citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
-Next action: Owner approves roadmap; then draft spec `specs/001-platform-foundation` (roadmap item 1)
+Open decisions: citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
+Next action: Draft spec `specs/001-platform-foundation` (roadmap item 1)
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-03

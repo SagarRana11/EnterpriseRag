@@ -1,6 +1,6 @@
 # Roadmap
 
-Planning only; status lives in [progress](progress.md). Order **Proposed**, pending owner approval (D-0010). Each step becomes one or more specs.
+Planning only; status lives in [progress](progress.md). Order approved (D-0011). Each step becomes one or more specs.
 
 ## Phase 1: modular monolith (all capabilities)
 1. **Foundation**: FastAPI + React skeleton in the ADR-0001 module layout; Docker Compose with Postgres, Qdrant, Langfuse; config/env; ruff, mypy, pytest added to `make verify`.
