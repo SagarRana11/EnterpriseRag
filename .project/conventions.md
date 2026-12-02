@@ -4,7 +4,7 @@ Idiomatic defaults for the approved stack. Rules are in the [constitution](const
 
 ## Coding
 - Python: PEP 8, enforced by ruff (format + lint), full type hints, checked by mypy. Pydantic models for all API and cross-module contracts.
-- Layout (D-0005): `backend/app/modules/<module>/` with `api.py` (routes), `service.py` (logic), `schemas.py` (contracts), `repository.py` (data), `adapters/` (external providers). Shared code in `backend/app/core/` (config, auth, logging only).
+- Layout (D-0005): `backend/app/modules/<module>/` with `api.py` (routes), `service.py` (logic), `schemas.py` (contracts), `repository.py` (data), `adapters/` (external providers). `repository.py` and `adapters/` are added only when a module first owns data or calls a provider. Shared code in `backend/app/core/` (config, auth, logging only).
 - Modules communicate only via another module's `service` interface and `schemas` (C-ARCH-1/2).
 - Config via environment variables loaded by pydantic-settings; `.env.example` documents every key.
 - Async FastAPI handlers; blocking work (parsing, transcription) runs in background workers.

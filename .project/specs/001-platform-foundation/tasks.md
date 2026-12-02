@@ -2,16 +2,16 @@
 
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
-- [ ] FND-001 Scaffold backend uv project and module packages
+- [x] FND-001 Scaffold backend uv project and module packages
   - Covers: FR-FND-01, AC-FND-01
   - Depends on: -
   - Output: backend/pyproject.toml, backend/app/{core,modules/*}, test importing app
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_01
-  - Evidence:
+  - Evidence: 2026-12-03 `uv run pytest tests/unit -k ac_fnd_01` → 22 passed (red first: 22 failed); ruff format/check clean; mypy strict 35 files clean; `make verify` exit 0. Evaluator (fresh context): 0 blocker, 0 major, 4 minor; resolved: uvicorn removed (re-add in FND-003), test now asserts file paths, core logging/db assigned to FND-002/FND-004, backend/.gitignore kept (stops .venv/caches being committed). Commit: see FND-001 commit.
 - [ ] FND-002 Settings and .env.example
   - Covers: FR-FND-03, AC-FND-03, NFR-FND-01, AC-FND-11
   - Depends on: FND-001
-  - Output: core/config.py, .env.example, .gitignore
+  - Output: core/config.py, core/logging.py, .env.example, root .gitignore
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_03
   - Evidence:
 - [ ] FND-003 Health endpoint
@@ -23,7 +23,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 - [ ] FND-004 Alembic setup
   - Covers: FR-FND-04, AC-FND-04
   - Depends on: FND-002
-  - Output: backend/alembic/, baseline revision, integration test
+  - Output: core/db.py, backend/alembic/, baseline revision, integration test
   - Verify: make verify-integration
   - Evidence:
 - [ ] FND-005 Arq worker and ping job
