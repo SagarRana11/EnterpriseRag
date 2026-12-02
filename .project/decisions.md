@@ -1,0 +1,16 @@
+# Decisions Log
+
+Human decisions and approvals. Newer wins over older. Large architectural decisions become ADRs in [docs/adr](../docs/adr/); this log links to them.
+
+| ID | Date | Decision | Approved by | Scope / links |
+|----|------|----------|-------------|---------------|
+| D-0001 | 2026-12-03 | Approved Checkpoint 1 structure, with ADRs in `docs/adr/` instead of `.project/adr/`. data-models.md and known-issues.md deferred until they have content. CI and agent hooks to be proposed separately. | sagar rana | [intake](discovery/intake.md) |
+| D-0002 | 2026-12-03 | Defaults: LLM OpenAI; embeddings OpenAI; reranking Cohere; BM25 via `rank_bm25`. Video ingestion includes audio transcription plus frame and vision analysis. | sagar rana | [intake](discovery/intake.md), [tech-stack](tech-stack.md) |
+| D-0003 | 2026-12-03 | Only Admin can see documents. Single tenant, JWT auth. No PII. No deadline. Team of 1. Sole approver of specs, architecture, releases: sagar rana. | sagar rana | [intake](discovery/intake.md) |
+| D-0004 | 2026-12-03 | Restore README.md. | sagar rana | `README.md` |
+| D-0005 | 2026-12-03 | Approved Checkpoint 2 governance core, including proposed tooling (uv, ruff, mypy, pytest; Vite, TypeScript, ESLint, Prettier, Vitest; Docker Compose) and module layout. | sagar rana | [constitution](constitution.md), [conventions](conventions.md), [tech-stack](tech-stack.md) |
+| D-0006 | 2026-12-03 | Whether Platform users may see citations: deferred, to be decided later. | sagar rana | [overview](overview.md) |
+| D-0007 | 2026-12-03 | Agents ask the owner questions interview-style (structured multiple-choice questions), not as free-form lists. | sagar rana | [AGENTS](../AGENTS.md) |
+| D-0008 | 2026-12-03 | Accepted ADR-0001 (modular monolith boundaries) and ADR-0002 (hybrid retrieval). | sagar rana | [ADR-0001](../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0002](../docs/adr/0002-hybrid-retrieval.md) |
+| D-0009 | 2026-12-03 | Add minimal GitHub Actions CI running `make verify`. Claude Code hooks: not now. | sagar rana | `.github/workflows/verify.yml` |
+| D-0010 | 2026-12-03 | Roadmap to be rewritten more briefly; order not yet approved. | sagar rana | [roadmap](roadmap.md) |
