@@ -1,12 +1,12 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, roadmap step 1 (Foundation): implementing
+Phase: Scope discovery (D-0015); implementation paused after FND-002
 Active spec: specs/001-platform-foundation (Approved)
 Active task: FND-003 [ ] (FND-001, FND-002 [x])
 Blockers: none
-Open decisions: httpx vs httpx2 for starlette TestClient (deprecation warning); citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
-Next action: FND-003 health endpoint (TDD, AC-FND-02)
+Open decisions: citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
+Next action: Continue scope interview in discovery/scope.md; then revise spec 001
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-03 (session 2)
