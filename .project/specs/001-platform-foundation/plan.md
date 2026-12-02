@@ -1,7 +1,7 @@
 # Plan: Platform Foundation (FND)
 
 ## Technical approach
-Monorepo: `backend/` (uv project, Python 3.12), `frontend/` (Vite React TS, Node 22), `docker-compose.yml` at root. Follow layout in [conventions](../../conventions.md).
+Monorepo: `backend/` (uv project, Python 3.12), `frontend/` (Next.js App Router, TypeScript, Node 22), `docker-compose.yml` at root. Follow layout in [conventions](../../conventions.md).
 
 ## Affected modules
 All module packages created empty except `core`.

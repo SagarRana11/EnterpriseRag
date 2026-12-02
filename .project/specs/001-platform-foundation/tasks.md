@@ -47,7 +47,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 - [ ] FND-008 Frontend skeleton
   - Covers: FR-FND-08, AC-FND-08
   - Depends on: FND-003
-  - Output: frontend/ Vite React TS app, health view, Vitest test
+  - Output: frontend/ Next.js TS app, health page, Vitest test
   - Verify: cd frontend && npm test
   - Evidence:
 - [ ] FND-009 Docker Compose stack

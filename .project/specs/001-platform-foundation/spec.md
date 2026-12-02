@@ -1,8 +1,8 @@
 # Spec: Platform Foundation
 
 Feature code: FND
-Status: Draft
-Approved by: -      Approved on: -
+Status: Approved
+Approved by: sagar rana      Approved on: 2026-12-03 (D-0013)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md)
 
 ## Objective
@@ -25,14 +25,14 @@ Auth, ingestion, retrieval, agent, guardrails, evaluation logic, GCP deployment.
 - FR-FND-05: Arq worker service starts, connects to Redis, and executes a `ping` job enqueued by the API.
 - FR-FND-06: Tracing wrapper in `core` sends traces to Langfuse when keys are set and is a no-op when they are absent.
 - FR-FND-07: Docker Compose runs api, worker, postgres, qdrant, redis, frontend; self-hosted Langfuse runs under a separate Compose profile `observability`.
-- FR-FND-08: React + Vite + TypeScript frontend displays backend health status.
-- FR-FND-09: `make verify` runs, in addition to doc checks: ruff format check, ruff lint, mypy, pytest, module boundary check, eslint, prettier check, tsc, vitest, frontend build, pip-audit, npm audit; CI runs the same.
+- FR-FND-08: Next.js (React, TypeScript) frontend displays backend health status.
+- FR-FND-09: `make verify` runs, in addition to doc checks: ruff format check, ruff lint, mypy, pytest, module boundary check, eslint, prettier check, tsc, vitest, frontend build, pip-audit, npm audit; CI runs the same. Container-backed integration tests run in a separate `make verify-integration` target, also run in CI (D-0013).
 
 ## Non-functional requirements
 - NFR-FND-01: No secrets in the repo; `.env` git-ignored.
 - NFR-FND-02: No module imports another module's internals; only its `service` and `schemas` (C-ARCH-1/2). Enforced by a script that fails `make verify`.
 - NFR-FND-03: `make verify` makes no calls to paid external APIs and needs no running containers for unit tests.
-- NFR-FND-04: Core stack (without `observability` profile) starts with `docker compose up` on a laptop with 8 GB RAM. TBD - Requires confirmation of target machine.
+- NFR-FND-04: Core stack (without `observability` profile) starts with `docker compose up` on a laptop with 8 GB RAM (D-0013).
 
 ## Business rules
 None (foundation only).
@@ -64,8 +64,7 @@ Startup config errors exit non-zero with the missing key names. Health checks ti
 - AC-FND-11: `.env` is git-ignored and no secret-looking value is committed.
 
 ## Dependencies
-New dependencies (approval of this spec approves them): fastapi, uvicorn, pydantic-settings, sqlalchemy, alembic, asyncpg, qdrant-client, arq, redis, langfuse, httpx; dev: ruff, mypy, pytest, pytest-asyncio, pip-audit; frontend: react, vite, typescript, eslint, prettier, vitest, @testing-library/react. Tooling: uv. Docker images: postgres, qdrant, redis, langfuse (+ clickhouse, minio for its v3 stack).
+New dependencies (approval of this spec approves them): fastapi, uvicorn, pydantic-settings, sqlalchemy, alembic, asyncpg, qdrant-client, arq, redis, langfuse, httpx; dev: ruff, mypy, pytest, pytest-asyncio, pip-audit; frontend: next, react, typescript, eslint, prettier, vitest, @testing-library/react. Tooling: uv. Docker images: postgres, qdrant, redis, langfuse (+ clickhouse, minio for its v3 stack).
 
 ## Open questions
-- NFR-FND-04 target machine RAM.
-- Integration tests (AC-FND-02/04/05/07) need running containers: run in `make verify-integration` locally and in CI via Compose? Proposed: yes, separate target, also in CI.
+None (resolved in D-0013).

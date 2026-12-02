@@ -8,7 +8,7 @@ Idiomatic defaults for the approved stack. Rules are in the [constitution](const
 - Modules communicate only via another module's `service` interface and `schemas` (C-ARCH-1/2).
 - Config via environment variables loaded by pydantic-settings; `.env.example` documents every key.
 - Async FastAPI handlers; blocking work (parsing, transcription) runs in background workers.
-- Frontend: React + TypeScript, function components and hooks, ESLint + Prettier.
+- Frontend: Next.js (App Router) + TypeScript, function components and hooks, ESLint + Prettier.
 - Names: `snake_case` Python, `camelCase` TS, `PascalCase` classes/components; files lowercase.
 
 ## Testing

@@ -16,3 +16,4 @@ Human decisions and approvals. Newer wins over older. Large architectural decisi
 | D-0010 | 2026-12-03 | Roadmap to be rewritten more briefly; order not yet approved. | sagar rana | [roadmap](roadmap.md) |
 | D-0011 | 2026-12-03 | Approved roadmap (8 Phase 1 steps + Phase 2 microservices split). | sagar rana | [roadmap](roadmap.md) |
 | D-0012 | 2026-12-03 | Foundation choices: Langfuse self-hosted in Docker Compose; Arq + Redis worker queue; SQLAlchemy 2 + Alembic; Python 3.12, Node 22 LTS. | sagar rana | [tech-stack](tech-stack.md), [spec 001](specs/001-platform-foundation/spec.md) |
+| D-0013 | 2026-12-03 | Approved spec 001-platform-foundation and its dependency list, amended: frontend uses Next.js instead of Vite (supersedes Vite part of D-0005). Integration tests in separate `make verify-integration` + CI job. Target dev machine 8 GB RAM. | sagar rana | [spec 001](specs/001-platform-foundation/spec.md) |

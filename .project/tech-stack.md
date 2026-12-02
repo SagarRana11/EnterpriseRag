@@ -5,7 +5,7 @@ All choices confirmed by owner (intake, D-0002). Runtimes: Python 3.12, Node 22 
 | Concern | Choice | Notes |
 |---|---|---|
 | Backend | Python + FastAPI | |
-| Frontend | React | Build tool TBD |
+| Frontend | React via Next.js (TypeScript) | D-0013 |
 | LLM | OpenAI (default) | Claude is alternate; role TBD |
 | Agent orchestration | LangGraph | |
 | Embeddings | OpenAI (default) | BGE alternate; role TBD |
@@ -23,5 +23,5 @@ All choices confirmed by owner (intake, D-0002). Runtimes: Python 3.12, Node 22 
 | Containerization | Docker | Docker Compose for Phase 1 (D-0005) |
 | Cloud | GCP | Services TBD |
 | Python tooling | uv, ruff, mypy, pytest | Approved D-0005 |
-| Frontend tooling | Vite, TypeScript, ESLint, Prettier, Vitest | Approved D-0005 |
+| Frontend tooling | Next.js, TypeScript, ESLint, Prettier, Vitest | D-0005, Vite replaced by Next.js in D-0013 |
 | CI | GitHub Actions: `make verify` on push/PR | D-0009 |
