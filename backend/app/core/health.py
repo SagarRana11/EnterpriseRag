@@ -1,5 +1,3 @@
-"""Dependency health checks and GET /health (FR-FND-02, FR-FND-10)."""
-
 import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
@@ -29,10 +27,7 @@ class HealthResponse(BaseModel):
 
 
 def build_checks(settings: Settings) -> dict[str, HealthCheck]:
-    """Real checks. Each opens a short-lived connection so /health holds no shared state."""
-
     async def postgres() -> None:
-        # asyncpg takes a plain DSN; strip the SQLAlchemy driver suffix.
         dsn = settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
         conn = await asyncpg.connect(dsn)
         try:
@@ -63,14 +58,13 @@ def build_checks(settings: Settings) -> dict[str, HealthCheck]:
 async def _run_one(name: str, check: HealthCheck, timeout_s: float) -> Status:
     try:
         await asyncio.wait_for(check(), timeout=timeout_s)
-    except Exception as exc:  # any failure means down; detail is logged, never returned
+    except Exception as exc:  # detail is logged, never returned (spec 001 Security)
         logger.warning("health check failed: %s (%s)", name, type(exc).__name__)
         return "down"
     return "ok"
 
 
 async def run_checks(checks: Mapping[str, HealthCheck], timeout_s: float) -> dict[str, Status]:
-    """Run all checks concurrently, each bounded by timeout_s."""
     names = list(checks)
     results = await asyncio.gather(*(_run_one(n, checks[n], timeout_s) for n in names))
     return dict(zip(names, results, strict=True))
@@ -91,10 +85,10 @@ router = APIRouter(tags=["health"])
 @router.get("/health", response_model=HealthResponse)
 async def health(
     response: Response,
-    checks: Mapping[str, HealthCheck] = Depends(get_health_checks),  # noqa: B008
-    timeout_s: float = Depends(get_timeout),  # noqa: B008
+    checks: Mapping[str, HealthCheck] = Depends(get_health_checks),  # noqa: B008  # FastAPI DI idiom
+    timeout_s: float = Depends(get_timeout),  # noqa: B008  # FastAPI DI idiom
 ) -> HealthResponse:
-    """Public (C-SEC-2 exception). Exposes only ok/down per dependency; no versions or errors."""
+    # Public (C-SEC-2); exposes only ok/down, never errors or versions (spec 001 Security).
     deps = await run_checks(checks, timeout_s)
     healthy = all(s == "ok" for s in deps.values())
     if not healthy:

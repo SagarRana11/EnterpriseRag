@@ -1,5 +1,3 @@
-"""Application settings loaded from environment variables (FR-FND-03)."""
-
 from typing import Literal
 
 from pydantic import Field, SecretStr, ValidationError, field_validator
@@ -7,13 +5,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class ConfigError(RuntimeError):
-    """Raised when required configuration is missing or invalid."""
+    pass
 
 
 class Settings(BaseSettings):
-    """All configuration keys. Every field must appear in .env.example."""
+    # Every field must appear in .env.example (AC-FND-03).
 
-    # Read from process env only; Docker Compose or `uv run --env-file ../.env` supplies it.
+    # L-0002
     model_config = SettingsConfigDict(extra="ignore")
 
     app_env: Literal["local", "dev", "prod", "test"] = "local"
@@ -24,8 +22,7 @@ class Settings(BaseSettings):
     neo4j_url: str = Field(min_length=1)
     neo4j_user: str = Field(min_length=1)
     neo4j_password: SecretStr = Field(min_length=1)
-    # Per-dependency /health timeout. Spec 001 proposes 2 s;
-    # final value TBD - Requires confirmation.
+    # Spec 001 proposes 2 s; final value TBD - Requires confirmation.
     health_check_timeout_s: float = Field(default=2.0, gt=0)
 
     @field_validator("log_level", mode="before")
@@ -40,9 +37,9 @@ REQUIRED_ENV = frozenset(
 
 
 def load_settings() -> Settings:
-    """Load settings, raising ConfigError that names every missing or invalid key."""
+    """Raise ConfigError naming every missing or invalid key (FR-FND-03)."""
     try:
-        return Settings()  # type: ignore[call-arg]
+        return Settings()  # type: ignore[call-arg]  # L-0003
     except ValidationError as exc:
         problems = sorted(f"{str(err['loc'][0]).upper()} ({err['type']})" for err in exc.errors())
         raise ConfigError("Invalid configuration: " + ", ".join(problems)) from None
