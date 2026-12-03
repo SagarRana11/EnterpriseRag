@@ -31,6 +31,7 @@ Permanent principles. **MUST** = mandatory. **SHOULD** = recommended. Change onl
 - **C-AI-4 MUST**: Work one task at a time; stay inside its scope.
 - **C-AI-5 MUST**: Never record unfinished work as complete; never claim a check passes without running it.
 - **C-AI-6 MUST**: Status lives only in [progress](progress.md).
+- **C-AI-7 MUST**: Decision records are append-only. When a decision changes, add a new `decisions.md` entry (and a new ADR if architectural) that names what it supersedes; never edit or delete an existing entry. Accepted ADRs may change only their Status and Supersedes/Superseded-by lines. Enforced by `make check-append-only` (D-0019).
 
 ## Approval boundaries
 Agent MAY autonomously: inspect/analyse code; draft specs, plans, tasks, ADRs (as Proposed); implement tasks from Approved specs; write tests; run validation; update docs.

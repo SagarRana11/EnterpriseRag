@@ -49,12 +49,14 @@ Live human instruction applies immediately; if lasting, log it in `decisions.md`
 - Never cross a human approval boundary without logged approval. (Approval boundaries)
 - A task is `[x]` only when gates G3–G5 pass. (Gates)
 - Module boundaries must stay microservice-splittable. (C-ARCH-1)
+- Decisions and ADRs are append-only: changes get a new record that supersedes the old. (C-AI-7)
 - Ask the owner questions interview-style: structured multiple-choice questions, a few at a time (D-0007).
 
 ## Verify
 `make verify` (exits non-zero on failure). Currently runs doc checks only:
 - `make check-trace`: requirement/task/evidence traceability (`scripts/check-trace.py`)
 - `make check-links`: relative links in docs (`scripts/check-links.py`)
+- `make check-append-only`: existing decisions and Accepted ADRs unchanged vs git `BASE` (default HEAD) (`scripts/check-append-only.py`)
 
 No application code yet: ruff, mypy, pytest, eslint, vitest, build and dependency audit get added to `verify` when the stack is scaffolded (roadmap item 1).
 

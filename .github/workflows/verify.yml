@@ -7,7 +7,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: make verify
+      - run: make verify BASE=${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
