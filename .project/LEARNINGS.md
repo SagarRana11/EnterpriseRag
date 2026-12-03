@@ -1,0 +1,46 @@
+# Learnings
+
+Institutional knowledge: what the agent and developer discovered while building, so mistakes are not repeated. This does not train any model; it is context for future sessions (D-0020).
+
+Rules: add an entry when something surprised you, cost time, or a wrong assumption was corrected. One entry per lesson, newest first. Keep entries short and actionable. Never delete; mark obsolete ones `Obsolete (date): reason`.
+
+Format:
+```
+### L-NNNN <title>
+Date: YYYY-MM-DD    Area: <tooling | testing | architecture | process | library:<name> | ...>
+What happened: ...
+Lesson: <what to do differently>
+Refs: <task IDs, commits, files>
+```
+
+---
+
+### L-0005 Read-only reviewer agents cannot act as Evaluator
+Date: 2026-12-03    Area: process
+What happened: FND-002 evaluator ran as a read-only reviewer agent type; it could not run commands and reported unverified (and one false) findings.
+Lesson: Run the Evaluator as a `general-purpose` subagent with Bash so it re-runs verification itself.
+Refs: FND-002, CLAUDE.md
+
+### L-0004 `git checkout -- <file>` drops unstaged edits
+Date: 2026-12-03    Area: tooling
+What happened: Restoring a file after an experiment reverted it to the staged version, losing unrelated fixes made after staging.
+Lesson: Back up to the scratchpad (or `git stash`) before experiments; restore from the backup, not from the index.
+Refs: FND-002
+
+### L-0003 pydantic-settings needs `type: ignore[call-arg]` under mypy strict
+Date: 2026-12-03    Area: library:pydantic-settings
+What happened: `Settings()` with required fields fails mypy (`Missing named argument`) because no pydantic mypy plugin is configured; a reviewer wrongly flagged the ignore as unused.
+Lesson: Keep the ignore (or enable the pydantic mypy plugin); prove such claims by removing the line and running mypy.
+Refs: backend/app/core/config.py, FND-002
+
+### L-0002 Settings must not read `.env` files implicitly
+Date: 2026-12-03    Area: testing
+What happened: `env_file=".env"` would let a developer's local `.env` and shell vars leak into config tests.
+Lesson: Settings read process env only; tests clear env vars case-insensitively; local runs use `uv run --env-file ../.env`.
+Refs: FND-002
+
+### L-0001 Starlette TestClient wants `httpx2`
+Date: 2026-12-03    Area: library:starlette
+What happened: Using `httpx` with `starlette.testclient` raises a deprecation warning.
+Lesson: Use `httpx2` as the test dependency (D-0014).
+Refs: backend/pyproject.toml

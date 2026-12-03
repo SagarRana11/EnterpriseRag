@@ -32,6 +32,7 @@ Permanent principles. **MUST** = mandatory. **SHOULD** = recommended. Change onl
 - **C-AI-5 MUST**: Never record unfinished work as complete; never claim a check passes without running it.
 - **C-AI-6 MUST**: Status lives only in [progress](progress.md).
 - **C-AI-7 MUST**: Decision records are append-only. When a decision changes, add a new `decisions.md` entry (and a new ADR if architectural) that names what it supersedes; never edit or delete an existing entry. Accepted ADRs may change only their Status and Supersedes/Superseded-by lines. Enforced by `make check-append-only` (D-0019).
+- **C-AI-8 MUST**: Keep [LEARNINGS](LEARNINGS.md) and [TECHNICAL_DEBT](TECHNICAL_DEBT.md) current: add a learning when a mistake, surprise or corrected assumption occurs; add a debt item when debt is discovered or a workaround/deferral is introduced; mark it Resolved (with evidence) when fixed. Never delete entries (D-0020).
 
 ## Approval boundaries
 Agent MAY autonomously: inspect/analyse code; draft specs, plans, tasks, ADRs (as Proposed); implement tasks from Approved specs; write tests; run validation; update docs.
@@ -54,7 +55,7 @@ Owner approval REQUIRED (logged in `decisions.md`) before:
 5. Security and permission requirements verified by tests or explicit review.
 6. No unintended regressions (full regression run).
 7. API and data contracts valid.
-8. Affected docs and ADRs updated.
+8. Affected docs and ADRs updated; new learnings and technical debt recorded.
 9. Task evidence and `progress.md` updated; trace check passes.
 10. Remaining limitations reported explicitly.
 

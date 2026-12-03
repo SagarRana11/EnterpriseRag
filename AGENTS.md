@@ -11,13 +11,15 @@ Domain-independent Enterprise Conversational and Agentic RAG platform: ingest he
 | [tech-stack](.project/tech-stack.md) | Stack and versions |
 | [conventions](.project/conventions.md) | Coding, testing, security, docs conventions |
 | [decisions](.project/decisions.md) | Human decisions and approvals |
+| [LEARNINGS](.project/LEARNINGS.md) | Lessons discovered while building; avoid repeating mistakes |
+| [TECHNICAL_DEBT](.project/TECHNICAL_DEBT.md) | Register of known compromises, workarounds, deferred improvements |
 | [intake](.project/discovery/intake.md) | Original requirements interview |
 
 More: [architecture](.project/architecture.md), [ADRs](docs/adr/), [specs](.project/specs/), [workflows](.project/workflows/), [glossary](.project/glossary.md), [roadmap](.project/roadmap.md).
 Created when there is content: `.project/data-models.md`, `.project/known-issues.md`.
 
 ## Session start
-1. This file is loaded. Read `constitution.md` and `progress.md`.
+1. This file is loaded. Read `constitution.md`, `progress.md` and `LEARNINGS.md`.
 2. Identify active spec and task from `progress.md`.
 3. Load only what the task needs (table below).
 4. Inspect relevant source code.
@@ -26,8 +28,8 @@ Created when there is content: `.project/data-models.md`, `.project/known-issues
 ## What to read by task type
 | Task type | Read |
 |---|---|
-| Feature work | Active spec folder, its linked ADRs, relevant `architecture.md` sections, `conventions.md` |
-| Bug fix | `known-issues.md`, relevant spec (if any), affected code and tests |
+| Feature work | Active spec folder, its linked ADRs, relevant `architecture.md` sections, `conventions.md`, open `TECHNICAL_DEBT.md` items for affected areas |
+| Bug fix | `known-issues.md`, `TECHNICAL_DEBT.md`, relevant spec (if any), affected code and tests |
 | Architecture or contract change | `architecture.md`, related ADRs, `workflows/change.md` |
 | New spec | `overview.md`, `glossary.md`, `roadmap.md`, related ADRs |
 
@@ -50,6 +52,7 @@ Live human instruction applies immediately; if lasting, log it in `decisions.md`
 - A task is `[x]` only when gates G3–G5 pass. (Gates)
 - Module boundaries must stay microservice-splittable. (C-ARCH-1)
 - Decisions and ADRs are append-only: changes get a new record that supersedes the old. (C-AI-7)
+- Record lessons in `LEARNINGS.md` and debt (found, introduced, resolved) in `TECHNICAL_DEBT.md` as they happen. (C-AI-8)
 - Ask the owner questions interview-style: structured multiple-choice questions, a few at a time (D-0007).
 
 ## Verify
