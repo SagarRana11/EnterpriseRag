@@ -1,32 +1,31 @@
 # Architecture
 
-Describes only what is approved. No code exists yet. Module list per ADR-0001 (Accepted).
+Describes what is approved. Module list per ADR-0001 (Accepted). Scope detail: [scope](discovery/scope.md).
 
 ## System design
-- Phase 1 (confirmed): Dockerized modular monolith: one FastAPI backend process plus background worker, React frontend, PostgreSQL, Qdrant, Langfuse, run via Docker Compose (D-0005).
-- Phase 2 (confirmed): split modules into microservices. Constitution C-ARCH-1..3 keep this mechanical.
-- Deployment target: GCP (services TBD - Requires confirmation).
+- Phase 1: Dockerized modular monolith, **local only**: FastAPI API + Arq worker, Next.js frontend, PostgreSQL, Qdrant, Neo4j, Redis. Opt-in Compose profiles: `observability` (Langfuse stack), `monitoring` (Prometheus, Grafana, Loki, cAdvisor, OpenTelemetry collector).
+- Phase 2: split modules into microservices; deploy to GCP.
 
 ## Components
-Modules (ADR-0001):
-
 | Module | Responsibility | Owns data |
 |---|---|---|
-| auth | JWT login, roles (Admin, Platform user) | users (Postgres) |
-| ingestion | Upload, parse (Docling), transcribe (Whisper), video frame/vision analysis, chunk, embed, index | documents, chunks metadata (Postgres); vectors (Qdrant); BM25 corpus |
-| retrieval | Hybrid search (Qdrant dense + `rank_bm25`), fusion, Cohere rerank | none (reads via ingestion interface / index) |
-| agent | LangGraph: intent classification, query planning, tool calling, multi-step retrieval, routing, self-correction | agent run state |
-| conversation | Chat sessions, history, small-talk vs knowledge routing entry point | conversations, messages (Postgres) |
-| guardrails | NeMo Guardrails on input and output | none |
-| evaluation | RAGAS/DeepEval suites, datasets, results | eval runs (Postgres) |
-| observability | Langfuse tracing wrapper (cross-cutting, in `core`) | none |
+| auth | JWT login, Admin-created accounts, roles, rate limiting | users (Postgres) |
+| ingestion | Upload + Google Drive connector, versioning, parsing (Docling, OCR), Whisper, video keyframes + vision, chunking strategies, embedding, indexing into Qdrant, BM25, Neo4j graph, SQL tables | documents, versions, chunks metadata, extracted tables (Postgres); vectors (Qdrant); graph (Neo4j); BM25 corpus |
+| retrieval | Query enhancement (rewrite, expand, HyDE), router (dense, BM25, SQL, graph), RRF, Cohere rerank, MMR, evidence evaluation | none (reads indexes via ingestion interfaces) |
+| agent | LangGraph: intent classification, L1 routing, L2 planning, decomposition, self-correction (max 2 loops), answer generation with citations, outcome handling (no/partial/conflicting info) | agent run state |
+| conversation | Sessions, recent turns + rolling summary, SSE streaming of tokens and steps, feedback, export | conversations, messages, feedback (Postgres) |
+| guardrails | Input, ingestion, retrieval, agent, output, conversational, reliability guardrails (NeMo, Presidio, Guardrails AI, PI classifier, validators) | security events |
+| evaluation | Golden set (synthetic + Admin review), offline runs, online sampling, RAGAS/DeepEval | golden sets, eval runs (Postgres) |
 
-Provider adapters (C-ARCH-3): LLM (OpenAI), embeddings (OpenAI), reranker (Cohere), vector store (Qdrant), transcription (Whisper), vision (TBD).
+Cross-cutting in `core`: config, logging, db sessions, tracing (Langfuse + OpenTelemetry), metrics (Prometheus).
+
+Provider adapters (C-ARCH-3): LLM (OpenAI; Claude fallback), embeddings (OpenAI), reranker (Cohere), vector (Qdrant), graph (Neo4j), transcription (Whisper), vision (OpenAI), Drive.
 
 ## Data flow
-1. **Ingest** (Admin): upload → validate → parse/transcribe/vision → chunk → embed → Qdrant + BM25 index + Postgres metadata.
-2. **Query** (any user): conversation → guardrails (input) → agent: classify intent → small talk answered directly, or knowledge query → plan → retrieval (hybrid + rerank), possibly multi-step → generate grounded answer → self-check → guardrails (output) → response.
-3. **Trace**: every agent step and LLM call traced to Langfuse.
-4. **Evaluate**: offline suites run against retrieval and answers.
+1. **Ingest** (Admin): upload/Drive → ingestion guardrails (PI, PII, malware, quality) → parse/OCR/transcribe/keyframes+vision → chunk (strategy per type) → embed → Qdrant + BM25 + Neo4j + SQL tables; new version supersedes old for answering.
+2. **Query** (any user): input guardrails → intent classification → small talk / follow-up / out-of-scope / knowledge → query understanding → enhancement → router (dense, BM25, SQL, graph) → RRF → rerank → MMR → evidence evaluation → generate or retry/decompose (≤2) → output guardrails → SSE stream with citations.
+3. **Failure**: retry ×2 → degraded mode → user message → trace + Admin alert.
+4. **Observe**: Langfuse traces, OTel spans, Prometheus metrics, Loki logs, security logs.
+5. **Evaluate**: offline golden set + online sampling; feedback into Langfuse.
 
-Open: BM25 index persistence strategy (in-memory rebuild vs stored): TBD - Requires confirmation.
+Open: BM25 index persistence; fusion parameters; graph extraction approach (ADR-0003).

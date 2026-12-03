@@ -11,17 +11,32 @@ All choices confirmed by owner (intake, D-0002). Runtimes: Python 3.12, Node 22 
 | Embeddings | OpenAI (default) | BGE alternate; role TBD |
 | Reranking | Cohere (default) | BGE alternate; role TBD |
 | Vector DB | Qdrant | |
+| Graph DB | Neo4j | GraphRAG (D-0016, ADR-0003 Proposed) |
 | Relational DB | PostgreSQL | SQLAlchemy 2 + Alembic (D-0012) |
 | Job queue | Arq + Redis | Background ingestion jobs (D-0012) |
 | Keyword search | BM25 via `rank_bm25` | |
 | Document parsing | Docling | |
 | Audio transcription | Whisper | Hosted API vs local model TBD |
-| Video frame/vision analysis | TBD - Requires confirmation | Model/provider not chosen |
+| Connectors | Google Drive | D-0016 |
+| Video frame/vision analysis | OpenAI vision (GPT-4o class), scene-change keyframes | D-0016 |
 | Evaluation | RAGAS + DeepEval | |
-| Guardrails | NeMo Guardrails | |
-| Observability | Langfuse | Self-hosted in Docker Compose (D-0012) |
+| Guardrails: input/output rails | NeMo Guardrails | |
+| Guardrails: PII detection/masking | Microsoft Presidio | D-0016 |
+| Guardrails: structured output | Pydantic + Guardrails AI | D-0016 |
+| Guardrails: prompt injection | Open-source classifier (local, CPU) + custom validation | Model chosen in guardrails spec (D-0016) |
+| Guardrails: agent tools | LangGraph + custom tool policies | D-0016 |
+| Guardrails: SQL/Graph queries | Application-level validators | D-0016 |
+| Security testing | OWASP LLM Top 10 | D-0016 |
+| LLM/agent tracing | Langfuse | Self-hosted in Docker Compose (D-0012) |
+| Metrics | Prometheus | D-0016 |
+| Dashboards | Grafana | D-0016 |
+| Distributed tracing | OpenTelemetry | D-0016 |
+| Container monitoring | cAdvisor + Prometheus | D-0016 |
+| Log aggregation | Grafana Loki | D-0016 |
+| Security event monitoring | Custom structured security logs | D-0016 |
+| Error tracking | Sentry: dropped for now | D-0016 |
 | Containerization | Docker | Docker Compose for Phase 1 (D-0005) |
-| Cloud | GCP | Services TBD |
+| Cloud | GCP: Phase 2 only; Phase 1 is local Docker | D-0016 |
 | Python tooling | uv, ruff, mypy, pytest | Approved D-0005 |
 | Frontend tooling | Next.js, TypeScript, ESLint, Prettier, Vitest | D-0005, Vite replaced by Next.js in D-0013 |
 | CI | GitHub Actions: `make verify` on push/PR | D-0009 |

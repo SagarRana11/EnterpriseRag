@@ -15,7 +15,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Verify: cd backend && uv run pytest tests/unit -k "ac_fnd_03 or ac_fnd_11"
   - Evidence: 2026-12-03 `uv run pytest tests/unit` → 33 passed, 1 warning (starlette httpx→httpx2 deprecation, pending owner decision); red first (collection error); ruff clean; mypy strict 38 files clean; `make verify` exit 0. Evaluator (fresh context, could not run commands): 0 blocker, 2 major, 4 minor. Major "unused type: ignore" refuted (removing it → mypy `Missing named argument`). Major AC-FND-03 process-exit gap fixed (subprocess test: exit≠0, key in stderr). Minors fixed: empty URLs rejected, LOG_LEVEL case-normalised, env cleared case-insensitively, required set hard-coded, check-ignore ignores global excludes. .env.example local placeholder creds accepted as non-secret.
 - [ ] FND-003 Health endpoint
-  - Covers: FR-FND-02, AC-FND-02
+  - Covers: FR-FND-02, AC-FND-02, FR-FND-10, AC-FND-12
   - Depends on: FND-002
   - Output: core health checks, GET /health, unit + integration tests
   - Verify: cd backend && uv run pytest -k ac_fnd_02
@@ -51,14 +51,26 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Verify: cd frontend && npm test
   - Evidence:
 - [ ] FND-009 Docker Compose stack
-  - Covers: FR-FND-07, AC-FND-07, NFR-FND-04
+  - Covers: FR-FND-07, AC-FND-07, NFR-FND-04, FR-FND-11, NFR-FND-05, AC-FND-15
   - Depends on: FND-003, FND-005, FND-008
   - Output: Dockerfiles, docker-compose.yml with observability profile
   - Verify: docker compose up -d --wait && curl -f localhost:8000/health
   - Evidence:
+- [ ] FND-011 Instrumentation: OTel, Prometheus metrics, JSON + security logs
+  - Covers: FR-FND-13, AC-FND-14
+  - Depends on: FND-003
+  - Output: core/telemetry.py, core/metrics.py, JSON logging in core/logging.py, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_14
+  - Evidence:
+- [ ] FND-012 Monitoring Compose profile
+  - Covers: FR-FND-12, AC-FND-13
+  - Depends on: FND-009, FND-011
+  - Output: monitoring/ configs (prometheus, grafana provisioning, loki, otel-collector), compose profile
+  - Verify: docker compose --profile monitoring up -d --wait && curl -f localhost:9090/-/ready
+  - Evidence:
 - [ ] FND-010 Extend make verify and CI
   - Covers: FR-FND-09, AC-FND-09, NFR-FND-03
-  - Depends on: FND-001..FND-009
+  - Depends on: FND-001..FND-009, FND-011, FND-012
   - Output: Makefile targets verify, verify-integration; CI jobs
   - Verify: make verify
   - Evidence:

@@ -1,14 +1,19 @@
 # Progress
 
 ## Current state
-Phase: Scope discovery (D-0015); implementation paused after FND-002
-Active spec: specs/001-platform-foundation (Approved)
+Phase: Scope discovery complete (D-0016); awaiting owner approval of revised roadmap, ADR-0003/0004, spec 001 amendment A1
+Active spec: specs/001-platform-foundation (Draft: amendment A1 pending)
 Active task: FND-003 [ ] (FND-001, FND-002 [x])
 Blockers: none
-Open decisions: citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
-Next action: Continue scope interview in discovery/scope.md; then revise spec 001
+Open decisions: non-goals; graph extraction approach (ADR-0003); citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
+Next action: Owner approves roadmap, ADR-0003, ADR-0004, spec 001 A1; then FND-003
 
 ## Session log (newest first, keep last 5)
+### 2026-12-03 (session 3)
+Done: httpx2 (D-0014); scope discovery interview, 12 areas (D-0015, D-0016); overview, tech-stack, architecture, roadmap revised; ADR-0003 (GraphRAG/Neo4j), ADR-0004 (observability) Proposed; spec 001 amendment A1 (FR-FND-10..13, NFR-FND-05, AC-FND-12..15, tasks FND-011, FND-012)
+Tests run: make verify -> exit 0; trace check on A1 copy as Approved -> 0 errors; pytest unit -> 33 passed
+Files modified: .project/discovery/scope.md, overview.md, tech-stack.md, architecture.md, roadmap.md, decisions.md, specs/001-*, docs/adr/0003-*, 0004-*
+
 ### 2026-12-03 (session 2)
 Done: D-0012, D-0013 logged; spec 001 drafted and approved (Next.js frontend); FND-001, FND-002 complete (evaluator: 0 blockers)
 Tests run: make verify -> exit 0; pytest tests/unit -> 33 passed; ruff, mypy clean
