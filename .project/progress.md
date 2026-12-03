@@ -9,6 +9,12 @@ Open decisions: graph extraction approach (ADR-0003); citation visibility (D-000
 Next action: FND-003 health endpoint incl. Neo4j (TDD, AC-FND-02, AC-FND-12)
 
 ## Session log (newest first, keep last 5)
+### 2026-12-04 (session 4)
+Done: D-0018 Redis caching scope (Phase 2); D-0019 append-only decisions/ADRs + `scripts/check-append-only.py` in `make verify` (tamper test: exit 1); D-0020 LEARNINGS.md + TECHNICAL_DEBT.md registers (C-AI-8); D-0021 specs one at a time, just in time. No code changes.
+Tests run: make verify -> exit 0 (trace 0 errors, links 0 broken, append-only 0 errors)
+Files modified: .project/decisions.md, constitution.md, LEARNINGS.md, TECHNICAL_DEBT.md, discovery/scope.md, roadmap.md, architecture.md, tech-stack.md, workflows/*, AGENTS.md, Makefile, scripts/check-append-only.py, .github/workflows/verify.yml
+Notes: resume at FND-003. Spec 002 (Auth) is drafted only after spec 001 completes, with an owner interview first.
+
 ### 2026-12-03 (session 3)
 Done: httpx2 (D-0014); scope discovery interview, 12 areas (D-0015, D-0016); overview, tech-stack, architecture, roadmap revised; ADR-0003 (GraphRAG/Neo4j), ADR-0004 (observability) Proposed; spec 001 amendment A1 (FR-FND-10..13, NFR-FND-05, AC-FND-12..15, tasks FND-011, FND-012)
 Tests run: make verify -> exit 0; trace check on A1 copy as Approved -> 0 errors; pytest unit -> 33 passed
