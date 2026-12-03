@@ -137,3 +137,10 @@ Note: PII detection is defensive; corpus is expected to contain no PII (D-0003).
 
 ## 12. Non-goals
 Confirmed (D-0017): multi-tenancy, mobile apps, fine-tuning models, cloud deployment. Already implied: multi-tenancy, cloud deployment in Phase 1, agent tools beyond retrieval, conversation-list UI, vision captioning of document images.
+
+## 13. Caching (Confirmed, D-0018): Phase 2
+- Redis-backed caching of embeddings, retrieval results and final LLM responses.
+- Matching: semantic only (embedding similarity ≥ threshold; threshold TBD - Requires confirmation).
+- Invalidation: keys include knowledge-base version (any ingest/delete bumps it) + TTL (value TBD).
+- Only standalone (rewritten) queries are cached; small talk and context-dependent answers are not.
+- Open: semantic lookup needs vector search in Redis (e.g. Redis Stack / RediSearch) vs Qdrant collection; decide via ADR in Phase 2.

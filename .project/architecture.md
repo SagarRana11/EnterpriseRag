@@ -4,7 +4,7 @@ Describes what is approved. Module list per ADR-0001 (Accepted). Scope detail: [
 
 ## System design
 - Phase 1: Dockerized modular monolith, **local only**: FastAPI API + Arq worker, Next.js frontend, PostgreSQL, Qdrant, Neo4j, Redis. Opt-in Compose profiles: `observability` (Langfuse stack), `monitoring` (Prometheus, Grafana, Loki, cAdvisor, OpenTelemetry collector).
-- Phase 2: split modules into microservices; deploy to GCP.
+- Phase 2: split modules into microservices; deploy to GCP; add Redis semantic caching of embeddings, retrieval results and LLM responses (D-0018).
 
 ## Components
 | Module | Responsibility | Owns data |

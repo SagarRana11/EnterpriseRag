@@ -14,6 +14,7 @@ All choices confirmed by owner (intake, D-0002). Runtimes: Python 3.12, Node 22 
 | Graph DB | Neo4j | GraphRAG (D-0016, ADR-0003) |
 | Relational DB | PostgreSQL | SQLAlchemy 2 + Alembic (D-0012) |
 | Job queue | Arq + Redis | Background ingestion jobs (D-0012) |
+| Caching (Phase 2) | Redis, semantic matching | D-0018; vector-search mechanism TBD |
 | Keyword search | BM25 via `rank_bm25` | |
 | Document parsing | Docling | |
 | Audio transcription | Whisper | Hosted API vs local model TBD |

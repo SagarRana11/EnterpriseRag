@@ -21,3 +21,4 @@ Planning only; status lives in [progress](progress.md). Revised after [scope dis
 
 ## Phase 2
 - Microservices split along ADR-0001 boundaries; GCP deployment (local + prod environments).
+- Redis caching: semantic cache for embeddings, retrieval results and LLM responses; version-keyed + TTL invalidation (D-0018).
