@@ -1,6 +1,6 @@
 # Roadmap
 
-Planning only; status lives in [progress](progress.md). Revised after [scope discovery](discovery/scope.md) (D-0016); order **Proposed**, pending owner approval. Each step becomes one or more specs.
+Planning only; status lives in [progress](progress.md). Revised after [scope discovery](discovery/scope.md) (D-0016); order approved (D-0017). Each step becomes one or more specs.
 
 ## Phase 1: modular monolith, local Docker only
 1. **Foundation**: module skeleton, config, Compose (Postgres, Qdrant, Neo4j, Redis), migrations, worker, health; opt-in `observability` (Langfuse) and `monitoring` (Prometheus, Grafana, Loki, cAdvisor, OTel) profiles; instrumentation hooks; full `make verify` + CI.

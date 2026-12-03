@@ -3,7 +3,7 @@
 In-depth scope interview (D-0015). Each answer is **Confirmed** (owner) unless marked TBD. Feeds revised specs and roadmap.
 
 ## Status
-Complete 2026-12-03. Consolidated into overview, tech-stack, architecture, roadmap (D-0016). Remaining TBD: non-goals.
+Complete 2026-12-03. Consolidated into overview, tech-stack, architecture, roadmap (D-0016). Non-goals confirmed in D-0017.
 
 ## Areas
 1. Users and roles
@@ -136,4 +136,4 @@ Note: PII detection is defensive; corpus is expected to contain no PII (D-0003).
 - Resource plan: core stack fits 8 GB dev machine (D-0013); observability/monitoring stacks opt-in via Docker Compose profiles. (Proposed: owner did not pick an option)
 
 ## 12. Non-goals
-TBD - Requires confirmation (question skipped). Already implied: multi-tenancy, cloud deployment in Phase 1, agent tools beyond retrieval, conversation-list UI, vision captioning of document images.
+Confirmed (D-0017): multi-tenancy, mobile apps, fine-tuning models, cloud deployment. Already implied: multi-tenancy, cloud deployment in Phase 1, agent tools beyond retrieval, conversation-list UI, vision captioning of document images.

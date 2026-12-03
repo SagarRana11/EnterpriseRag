@@ -1,9 +1,9 @@
 # ADR-0003: GraphRAG on Neo4j
 
 - ID: ADR-0003
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
-- Accepted by / on: -
+- Accepted by / on: sagar rana / 2026-12-03 (D-0017)
 - Related specs: none yet
 - Supersedes / Superseded by: -
 

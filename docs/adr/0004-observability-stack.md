@@ -1,9 +1,9 @@
 # ADR-0004: Observability stack
 
 - ID: ADR-0004
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-12-03
-- Accepted by / on: -
+- Accepted by / on: sagar rana / 2026-12-03 (D-0017)
 - Related specs: none yet
 - Supersedes / Superseded by: -
 

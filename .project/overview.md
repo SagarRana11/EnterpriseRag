@@ -15,7 +15,7 @@ Domain-independent Enterprise Conversational and Agentic RAG platform. Ingests, 
 - Detailed scope: [scope discovery](discovery/scope.md).
 
 ## Non-goals
-TBD - Requires confirmation. Implied by decisions: multi-tenancy, cloud deployment in Phase 1, agent tools beyond retrieval, conversation-list UI.
+Phase 1 (D-0017): multi-tenancy, mobile apps, fine-tuning models, cloud deployment. Also out for now: agent tools beyond retrieval, conversation-list UI, Sentry.
 
 ## Users
 | Role | Confirmed |

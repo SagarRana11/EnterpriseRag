@@ -11,7 +11,7 @@ All choices confirmed by owner (intake, D-0002). Runtimes: Python 3.12, Node 22 
 | Embeddings | OpenAI (default) | BGE alternate; role TBD |
 | Reranking | Cohere (default) | BGE alternate; role TBD |
 | Vector DB | Qdrant | |
-| Graph DB | Neo4j | GraphRAG (D-0016, ADR-0003 Proposed) |
+| Graph DB | Neo4j | GraphRAG (D-0016, ADR-0003) |
 | Relational DB | PostgreSQL | SQLAlchemy 2 + Alembic (D-0012) |
 | Job queue | Arq + Redis | Background ingestion jobs (D-0012) |
 | Keyword search | BM25 via `rank_bm25` | |
