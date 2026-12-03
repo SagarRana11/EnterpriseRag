@@ -5,7 +5,7 @@ Phase: Phase 1, roadmap step 1 (Foundation): implementing
 Active spec: specs/001-platform-foundation (Approved, A1)
 Active task: FND-003 [ ] (FND-001, FND-002 [x])
 Blockers: none
-Open decisions: graph extraction approach (ADR-0003); citation visibility (D-0006); TBDs in `discovery/intake.md` (retention, vision model, Whisper hosting, Langfuse hosting, GCP services, environments, performance targets, non-goals, L1/L2 boundary, BM25 persistence, fusion method)
+Open decisions: graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 2); cache threshold/TTL/vector mechanism (Phase 2, D-0018); compliance
 Next action: FND-003 health endpoint incl. Neo4j (TDD, AC-FND-02, AC-FND-12)
 
 ## Session log (newest first, keep last 5)
