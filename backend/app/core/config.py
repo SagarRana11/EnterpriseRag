@@ -2,7 +2,7 @@
 
 from typing import Literal
 
-from pydantic import Field, ValidationError, field_validator
+from pydantic import Field, SecretStr, ValidationError, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -21,6 +21,12 @@ class Settings(BaseSettings):
     database_url: str = Field(min_length=1)
     redis_url: str = Field(min_length=1)
     qdrant_url: str = Field(min_length=1)
+    neo4j_url: str = Field(min_length=1)
+    neo4j_user: str = Field(min_length=1)
+    neo4j_password: SecretStr = Field(min_length=1)
+    # Per-dependency /health timeout. Spec 001 proposes 2 s;
+    # final value TBD - Requires confirmation.
+    health_check_timeout_s: float = Field(default=2.0, gt=0)
 
     @field_validator("log_level", mode="before")
     @classmethod

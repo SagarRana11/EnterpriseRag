@@ -15,6 +15,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0006 FastAPI `app.routes` hides included routers' paths
+Date: 2026-12-04    Area: library:fastapi
+What happened: A test checking `"/health" in {r.path for r in app.routes}` failed: this FastAPI version wraps included routers as `_IncludedRouter` without `path`.
+Lesson: Assert routes via `app.openapi()["paths"]` (or call the endpoint), not `app.routes`.
+Refs: FND-003, backend/tests/unit/test_health.py
+
 ### L-0005 Read-only reviewer agents cannot act as Evaluator
 Date: 2026-12-03    Area: process
 What happened: FND-002 evaluator ran as a read-only reviewer agent type; it could not run commands and reported unverified (and one false) findings.

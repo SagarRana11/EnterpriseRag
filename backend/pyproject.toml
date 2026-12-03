@@ -3,13 +3,17 @@ name = "enterprise-rag"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
+    "asyncpg>=0.32.0",
     "fastapi>=0.165.0",
+    "httpx>=0.29.0",
+    "neo4j>=6.4.1",
     "pydantic-settings>=2.16.3",
+    "redis>=8.2.0",
+    "uvicorn>=0.55.0",
 ]
 
 [dependency-groups]
 dev = [
-    "httpx>=0.29.0",
     "httpx2>=2.17.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
@@ -19,6 +23,8 @@ dev = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = ["integration: needs running services (make verify-integration)"]
+addopts = "-m 'not integration'"
 
 [tool.ruff]
 line-length = 100
@@ -33,3 +39,8 @@ select = ["E", "F", "I", "B", "UP", "S"]
 [tool.mypy]
 strict = true
 python_version = "3.12"
+
+[[tool.mypy.overrides]]
+# asyncpg ships no type information (TD-0004).
+module = ["asyncpg", "asyncpg.*"]
+ignore_missing_imports = true

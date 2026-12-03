@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.config import load_settings
+from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import router as auth_router
@@ -27,6 +28,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="EnterpriseRag", lifespan=lifespan)
 
 for router in (
+    health_router,
     auth_router,
     ingestion_router,
     retrieval_router,

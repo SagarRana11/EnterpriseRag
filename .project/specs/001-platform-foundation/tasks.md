@@ -14,12 +14,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: core/config.py, core/logging.py, .env.example, root .gitignore
   - Verify: cd backend && uv run pytest tests/unit -k "ac_fnd_03 or ac_fnd_11"
   - Evidence: 2026-12-03 `uv run pytest tests/unit` → 33 passed, 1 warning (starlette httpx→httpx2 deprecation, pending owner decision); red first (collection error); ruff clean; mypy strict 38 files clean; `make verify` exit 0. Evaluator (fresh context, could not run commands): 0 blocker, 2 major, 4 minor. Major "unused type: ignore" refuted (removing it → mypy `Missing named argument`). Major AC-FND-03 process-exit gap fixed (subprocess test: exit≠0, key in stderr). Minors fixed: empty URLs rejected, LOG_LEVEL case-normalised, env cleared case-insensitively, required set hard-coded, check-ignore ignores global excludes. .env.example local placeholder creds accepted as non-secret.
-- [ ] FND-003 Health endpoint
+- [x] FND-003 Health endpoint
   - Covers: FR-FND-02, AC-FND-02, FR-FND-10, AC-FND-12
   - Depends on: FND-002
   - Output: core health checks, GET /health, unit + integration tests
   - Verify: cd backend && uv run pytest -k ac_fnd_02
-  - Evidence:
+  - Evidence: 2026-12-04 red first (collection error); `uv run pytest -q` → 47 passed, 5 deselected; `uv run pytest -m integration` against live postgres:17, redis:7, qdrant, neo4j:5 containers → 5 passed; manual: Neo4j stopped → 503 `{"neo4j":"down"}`, others ok; ruff, ruff format, mypy strict (42 files) clean; `make verify` exit 0. Evaluator (fresh context, ran commands): 0 blocker, 0 major, 5 minor; fixed: timeout dep no silent fallback, tests for build_checks keys and /health mounted, concurrency test uses Barrier (no wall clock), live test asserts all ok; httpx2 kept (D-0014). New settings: NEO4J_URL/USER/PASSWORD (SecretStr), HEALTH_CHECK_TIMEOUT_S=2.0 (value TBD - Requires confirmation). Integration tests excluded from default pytest via `integration` marker until FND-010 adds `make verify-integration`.
 - [ ] FND-004 Alembic setup
   - Covers: FR-FND-04, AC-FND-04
   - Depends on: FND-002
