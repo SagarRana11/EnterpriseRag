@@ -30,4 +30,6 @@ Idiomatic defaults for the approved stack. Rules are in the [constitution](const
 - Markdown, relative links only (checked by link check).
 - One rule, one home; link instead of repeating.
 - Unknowns: `TBD - Requires confirmation`. Proposals labelled **Proposed**.
-- Spec/task IDs per the spec template; IDs never reused or renumbered.
+- Spec/task IDs per the spec template; IDs never reused or renumbered (one-time task rename: D-0023).
+- Task IDs: `Milestone/task-name/NNN`, kebab-case name, NNN unique within the milestone (D-0023).
+- Branches: one per milestone, `feat/<milestone-slug>` (D-0022).

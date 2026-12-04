@@ -3,12 +3,19 @@
 ## Current state
 Phase: Phase 1, roadmap step 1 (Foundation): implementing
 Active spec: specs/001-platform-foundation (Approved, A1)
-Active task: FND-004 [ ] (FND-001..FND-003 [x])
+Active milestone: Foundation (branch feat/foundation)
+Active task: Foundation/arq-worker/005 [ ] (Foundation/001..004 [x])
 Blockers: none
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 2); cache threshold/TTL/vector mechanism (Phase 2, D-0018); compliance
-Next action: FND-004 Alembic setup (core/db.py, baseline revision, AC-FND-04); also resolves TD-0004
+Next action: Foundation/arq-worker/005 (Arq worker + ping job, AC-FND-05)
 
 ## Session log (newest first, keep last 5)
+### 2026-12-04 (session 6)
+Done: Foundation/alembic-setup/004: core/db.py async engine, Alembic + empty baseline, /health Postgres via SQLAlchemy (TD-0004 resolved), make verify-integration. Evaluator: 0 blocker, 1 major (weak migration test) fixed; TD-0006, TD-0007 logged.
+Tests run: pytest 50 passed; integration migration test 1 passed on disposable Postgres; ruff, mypy clean; make verify exit 0
+Files modified: backend/app/core/{db,health}.py, backend/alembic*, pyproject.toml, uv.lock, tests, Makefile, TECHNICAL_DEBT.md, tasks.md
+Also: D-0024 docker-compose.yml (backing services, validated healthy + 6 integration tests passed via .env.example), docs/getting-started.md, TD-0008 (Qdrant unpinned). Owner must align own .env with new .env.example (POSTGRES_*, ports).
+
 ### 2026-12-04 (session 5)
 Done: FND-003 `/health` (Postgres, Qdrant, Redis, Neo4j; concurrent, per-check timeout, 503 names failed deps, no error detail exposed). Deps added from approved list: asyncpg, redis, neo4j, httpx (runtime), uvicorn. Evaluator: 0 blocker/major, 5 minor fixed or answered.
 Tests run: pytest → 47 passed; pytest -m integration (live containers) → 5 passed; ruff, mypy clean; make verify → exit 0
@@ -26,14 +33,3 @@ Done: httpx2 (D-0014); scope discovery interview, 12 areas (D-0015, D-0016); ove
 Tests run: make verify -> exit 0; trace check on A1 copy as Approved -> 0 errors; pytest unit -> 33 passed
 Files modified: .project/discovery/scope.md, overview.md, tech-stack.md, architecture.md, roadmap.md, decisions.md, specs/001-*, docs/adr/0003-*, 0004-*
 
-### 2026-12-03 (session 2)
-Done: D-0012, D-0013 logged; spec 001 drafted and approved (Next.js frontend); FND-001, FND-002 complete (evaluator: 0 blockers)
-Tests run: make verify -> exit 0; pytest tests/unit -> 33 passed; ruff, mypy clean
-Files modified: .project/specs/001-platform-foundation/*, decisions.md, tech-stack.md, conventions.md, progress.md, backend/*
-Notes: spec stays Draft until owner approval
-
-### 2026-12-03
-Done: Phase 0, 1B intake, Checkpoints 1-2 approved (D-0001..D-0007), Phases 3-10 (architecture, ADRs 0001-0002 Proposed, spec templates, workflows, glossary, roadmap, check scripts, Makefile)
-Tests run: make verify -> exit 0 (trace: 0 specs, 0 errors; links: 0 broken). Fixture tests: both checks exit 1 on planted failures.
-Files modified: AGENTS.md, CLAUDE.md, README.md (restored + link), Makefile, scripts/, docs/adr/, .project/*
-Notes: no application code exists

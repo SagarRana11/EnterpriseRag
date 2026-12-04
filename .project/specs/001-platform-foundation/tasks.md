@@ -1,76 +1,78 @@
 # Tasks: Platform Foundation (FND)
 
+Task IDs: `Milestone/task-name/NNN` (D-0023).
+
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
-- [x] FND-001 Scaffold backend uv project and module packages
+- [x] Foundation/scaffold-backend/001 Scaffold backend uv project and module packages (was FND-001)
   - Covers: FR-FND-01, AC-FND-01
   - Depends on: -
   - Output: backend/pyproject.toml, backend/app/{core,modules/*}, test importing app
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_01
-  - Evidence: 2026-12-03 `uv run pytest tests/unit -k ac_fnd_01` → 22 passed (red first: 22 failed); ruff format/check clean; mypy strict 35 files clean; `make verify` exit 0. Evaluator (fresh context): 0 blocker, 0 major, 4 minor; resolved: uvicorn removed (re-add in FND-003), test now asserts file paths, core logging/db assigned to FND-002/FND-004, backend/.gitignore kept (stops .venv/caches being committed). Commit: see FND-001 commit.
-- [x] FND-002 Settings and .env.example
+  - Evidence: 2026-12-03 `uv run pytest tests/unit -k ac_fnd_01` → 22 passed (red first: 22 failed); ruff format/check clean; mypy strict 35 files clean; `make verify` exit 0. Evaluator (fresh context): 0 blocker, 0 major, 4 minor; resolved: uvicorn removed (re-add in Foundation/health-endpoint/003), test now asserts file paths, core logging/db assigned to Foundation/settings/002 and Foundation/alembic-setup/004, backend/.gitignore kept (stops .venv/caches being committed). Commit: see Foundation/scaffold-backend/001 commit.
+- [x] Foundation/settings/002 Settings and .env.example (was FND-002)
   - Covers: FR-FND-03, AC-FND-03, NFR-FND-01, AC-FND-11
-  - Depends on: FND-001
+  - Depends on: Foundation/scaffold-backend/001
   - Output: core/config.py, core/logging.py, .env.example, root .gitignore
   - Verify: cd backend && uv run pytest tests/unit -k "ac_fnd_03 or ac_fnd_11"
   - Evidence: 2026-12-03 `uv run pytest tests/unit` → 33 passed, 1 warning (starlette httpx→httpx2 deprecation, pending owner decision); red first (collection error); ruff clean; mypy strict 38 files clean; `make verify` exit 0. Evaluator (fresh context, could not run commands): 0 blocker, 2 major, 4 minor. Major "unused type: ignore" refuted (removing it → mypy `Missing named argument`). Major AC-FND-03 process-exit gap fixed (subprocess test: exit≠0, key in stderr). Minors fixed: empty URLs rejected, LOG_LEVEL case-normalised, env cleared case-insensitively, required set hard-coded, check-ignore ignores global excludes. .env.example local placeholder creds accepted as non-secret.
-- [x] FND-003 Health endpoint
+- [x] Foundation/health-endpoint/003 Health endpoint (was FND-003)
   - Covers: FR-FND-02, AC-FND-02, FR-FND-10, AC-FND-12
-  - Depends on: FND-002
+  - Depends on: Foundation/settings/002
   - Output: core health checks, GET /health, unit + integration tests
   - Verify: cd backend && uv run pytest -k ac_fnd_02
-  - Evidence: 2026-12-04 red first (collection error); `uv run pytest -q` → 47 passed, 5 deselected; `uv run pytest -m integration` against live postgres:17, redis:7, qdrant, neo4j:5 containers → 5 passed; manual: Neo4j stopped → 503 `{"neo4j":"down"}`, others ok; ruff, ruff format, mypy strict (42 files) clean; `make verify` exit 0. Evaluator (fresh context, ran commands): 0 blocker, 0 major, 5 minor; fixed: timeout dep no silent fallback, tests for build_checks keys and /health mounted, concurrency test uses Barrier (no wall clock), live test asserts all ok; httpx2 kept (D-0014). New settings: NEO4J_URL/USER/PASSWORD (SecretStr), HEALTH_CHECK_TIMEOUT_S=2.0 (value TBD - Requires confirmation). Integration tests excluded from default pytest via `integration` marker until FND-010 adds `make verify-integration`.
-- [ ] FND-004 Alembic setup
+  - Evidence: 2026-12-04 red first (collection error); `uv run pytest -q` → 47 passed, 5 deselected; `uv run pytest -m integration` against live postgres:17, redis:7, qdrant, neo4j:5 containers → 5 passed; manual: Neo4j stopped → 503 `{"neo4j":"down"}`, others ok; ruff, ruff format, mypy strict (42 files) clean; `make verify` exit 0. Evaluator (fresh context, ran commands): 0 blocker, 0 major, 5 minor; fixed: timeout dep no silent fallback, tests for build_checks keys and /health mounted, concurrency test uses Barrier (no wall clock), live test asserts all ok; httpx2 kept (D-0014). New settings: NEO4J_URL/USER/PASSWORD (SecretStr), HEALTH_CHECK_TIMEOUT_S=2.0 (value TBD - Requires confirmation). Integration tests excluded from default pytest via `integration` marker until Foundation/verify-and-ci/010 adds `make verify-integration`.
+- [x] Foundation/alembic-setup/004 Alembic setup (was FND-004)
   - Covers: FR-FND-04, AC-FND-04
-  - Depends on: FND-002
+  - Depends on: Foundation/settings/002
   - Output: core/db.py, backend/alembic/, baseline revision, integration test
   - Verify: make verify-integration
-  - Evidence:
-- [ ] FND-005 Arq worker and ping job
+  - Evidence: 2026-12-04 `uv run pytest -q` → 50 passed; integration test_migrations_live → 1 passed on disposable postgres:18.6 (asserts alembic_version after upgrade/downgrade/upgrade); ruff, ruff format, mypy strict clean; `make verify` exit 0. Evaluator (fresh context, re-ran commands): 0 blocker, 1 major (test did not assert version state) fixed; minor env.py dispose fixed; TD-0006 (engine per /health call), TD-0007 (verify-integration uses .env DB) logged. TD-0004 resolved.
+- [ ] Foundation/arq-worker/005 Arq worker and ping job (was FND-005)
   - Covers: FR-FND-05, AC-FND-05
-  - Depends on: FND-002
+  - Depends on: Foundation/settings/002
   - Output: backend/app/worker.py, enqueue path, integration test
   - Verify: make verify-integration
   - Evidence:
-- [ ] FND-006 Langfuse tracing wrapper
+- [ ] Foundation/langfuse-tracing/006 Langfuse tracing wrapper (was FND-006)
   - Covers: FR-FND-06, AC-FND-06
-  - Depends on: FND-002
+  - Depends on: Foundation/settings/002
   - Output: core/tracing.py, unit tests with fake client
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_06
   - Evidence:
-- [ ] FND-007 Module boundary check
+- [ ] Foundation/boundary-check/007 Module boundary check (was FND-007)
   - Covers: NFR-FND-02, AC-FND-10
-  - Depends on: FND-001
+  - Depends on: Foundation/scaffold-backend/001
   - Output: scripts/check-boundaries.py, fixture test
   - Verify: make check-boundaries
   - Evidence:
-- [ ] FND-008 Frontend skeleton
+- [ ] Foundation/frontend-skeleton/008 Frontend skeleton (was FND-008)
   - Covers: FR-FND-08, AC-FND-08
-  - Depends on: FND-003
+  - Depends on: Foundation/health-endpoint/003
   - Output: frontend/ Next.js TS app, health page, Vitest test
   - Verify: cd frontend && npm test
   - Evidence:
-- [ ] FND-009 Docker Compose stack
+- [ ] Foundation/compose-stack/009 Docker Compose stack (was FND-009)
   - Covers: FR-FND-07, AC-FND-07, NFR-FND-04, FR-FND-11, NFR-FND-05, AC-FND-15
-  - Depends on: FND-003, FND-005, FND-008
+  - Depends on: Foundation/health-endpoint/003, Foundation/arq-worker/005, Foundation/frontend-skeleton/008
   - Output: Dockerfiles, docker-compose.yml with observability profile
   - Verify: docker compose up -d --wait && curl -f localhost:8000/health
   - Evidence:
-- [ ] FND-011 Instrumentation: OTel, Prometheus metrics, JSON + security logs
+- [ ] Foundation/instrumentation/011 Instrumentation: OTel, Prometheus metrics, JSON + security logs (was FND-011)
   - Covers: FR-FND-13, AC-FND-14
-  - Depends on: FND-003
+  - Depends on: Foundation/health-endpoint/003
   - Output: core/telemetry.py, core/metrics.py, JSON logging in core/logging.py, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_14
   - Evidence:
-- [ ] FND-012 Monitoring Compose profile
+- [ ] Foundation/monitoring-profile/012 Monitoring Compose profile (was FND-012)
   - Covers: FR-FND-12, AC-FND-13
-  - Depends on: FND-009, FND-011
+  - Depends on: Foundation/compose-stack/009, Foundation/instrumentation/011
   - Output: monitoring/ configs (prometheus, grafana provisioning, loki, otel-collector), compose profile
   - Verify: docker compose --profile monitoring up -d --wait && curl -f localhost:9090/-/ready
   - Evidence:
-- [ ] FND-010 Extend make verify and CI
+- [ ] Foundation/verify-and-ci/010 Extend make verify and CI (was FND-010)
   - Covers: FR-FND-09, AC-FND-09, NFR-FND-03
-  - Depends on: FND-001..FND-009, FND-011, FND-012
+  - Depends on: Foundation/001..009, Foundation/instrumentation/011, Foundation/monitoring-profile/012
   - Output: Makefile targets verify, verify-integration; CI jobs
   - Verify: make verify
   - Evidence:

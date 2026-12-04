@@ -1,0 +1,45 @@
+"""AC-FND-04: core/db builds an async engine from settings; Alembic is wired to it."""
+
+from pathlib import Path
+
+import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.core.config import Settings
+from app.core.db import create_engine
+
+BACKEND = Path(__file__).resolve().parents[2]
+
+
+def _settings(url: str) -> Settings:
+    return Settings(
+        database_url=url,
+        redis_url="redis://x",
+        qdrant_url="http://x",
+        neo4j_url="bolt://x",
+        neo4j_user="u",
+        neo4j_password=SecretStr("p"),
+    )
+
+
+def test_ac_fnd_04_engine_uses_settings_url() -> None:
+    engine = create_engine(_settings("postgresql+asyncpg://u:p@db:5432/rag"))
+    assert isinstance(engine, AsyncEngine)
+    assert engine.url.drivername == "postgresql+asyncpg"
+    assert engine.url.host == "db"
+
+
+def test_ac_fnd_04_engine_rejects_sync_driver() -> None:
+    with pytest.raises(ValueError, match="async driver"):
+        create_engine(_settings("postgresql://u:p@db:5432/rag"))
+
+
+def test_ac_fnd_04_single_baseline_revision() -> None:
+    script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
+    heads = script.get_heads()
+    assert len(heads) == 1
+    base = script.get_revision(heads[0])
+    assert base is not None and base.down_revision is None

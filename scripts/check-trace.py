@@ -14,7 +14,7 @@ from pathlib import Path
 
 REQ_DEF = re.compile(r"^\s*-\s+((?:FR|NFR|BR|AC)-[A-Z]{2,5}-\d{2,})\b", re.M)
 REQ_REF = re.compile(r"\b(?:FR|NFR|BR|AC)-[A-Z]{2,5}-\d{2,}\b")
-TASK = re.compile(r"^- \[([ ~x!])\] ([A-Z]{2,5}-\d{3,})\b")
+TASK = re.compile(r"^- \[([ ~x!])\] ([A-Z][A-Za-z0-9-]*/[a-z0-9]+(?:-[a-z0-9]+)*/\d{3,})(?=\s|$)")  # D-0023
 FIELD = re.compile(r"^\s+- (Covers|Evidence):\s*(.*)$")
 
 

@@ -1,6 +1,6 @@
 BASE ?= HEAD
 
-.PHONY: verify check-docs check-trace check-links check-append-only
+.PHONY: verify verify-integration check-docs check-trace check-links check-append-only
 
 # Single quality gate. Code checks (ruff, mypy, pytest, eslint, vitest, build, audit)
 # are added here once the stack is scaffolded.
@@ -16,3 +16,7 @@ check-links:
 
 check-append-only:
 	python3 scripts/check-append-only.py $(BASE)
+
+# Needs Postgres, Qdrant, Redis, Neo4j running and a filled-in .env (L-0002).
+verify-integration:
+	cd backend && uv run --env-file ../.env pytest -m integration

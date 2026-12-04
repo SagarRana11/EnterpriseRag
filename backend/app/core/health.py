@@ -3,14 +3,15 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Literal
 
-import asyncpg
 import httpx
 from fastapi import APIRouter, Depends, Request, Response
 from neo4j import AsyncGraphDatabase
 from pydantic import BaseModel
 from redis.asyncio import Redis
+from sqlalchemy import text
 
 from app.core.config import Settings
+from app.core.db import create_engine
 
 logger = logging.getLogger(__name__)
 
@@ -28,12 +29,12 @@ class HealthResponse(BaseModel):
 
 def build_checks(settings: Settings) -> dict[str, HealthCheck]:
     async def postgres() -> None:
-        dsn = settings.database_url.replace("postgresql+asyncpg://", "postgresql://", 1)
-        conn = await asyncpg.connect(dsn)
+        engine = create_engine(settings)
         try:
-            await conn.fetchval("SELECT 1")
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
         finally:
-            await conn.close()
+            await engine.dispose()
 
     async def qdrant() -> None:
         async with httpx.AsyncClient() as client:

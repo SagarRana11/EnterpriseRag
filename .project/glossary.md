@@ -5,6 +5,7 @@
 | RAG | Retrieval-Augmented Generation: answer using retrieved source content. |
 | Admin | The single privileged role; only role that can see documents (D-0003). |
 | Platform user | Any non-admin authenticated user; queries the platform. |
+| Milestone | One numbered roadmap step (e.g. Foundation, Auth); has one spec and one branch (D-0022). Not a code module. |
 | Chunk | Unit of a parsed source stored and retrieved for grounding. |
 | Hybrid retrieval | Dense (Qdrant) + keyword (BM25) search, fused, then reranked (ADR-0002). |
 | Reranking | Re-scoring retrieved chunks with a cross-encoder model (Cohere). |

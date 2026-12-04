@@ -18,7 +18,7 @@ Every commit is crisp, short and follows Conventional Commits. No commit-msg hoo
 - **type** (required), one of:
   `feat` new behaviour · `fix` bug fix · `refactor` no behaviour change · `perf` · `test` · `docs` · `build` deps/tooling · `ci` · `chore` housekeeping · `style` formatting · `revert`
 - **scope** (optional, kebab-case): the module or area, e.g. `core`, `auth`, `ingestion`, `retrieval`, `agent`, `conversation`, `guardrails`, `evaluation`, `frontend`, `docker`, `adr`, `governance`.
-- **subject** (required): imperative mood, starts lowercase, no trailing period. Acronyms like JWT, RAG, OTel keep their case. Add a task or requirement ID in parentheses when it helps tracing: `(FND-003)`.
+- **subject** (required): imperative mood, starts lowercase, no trailing period. Acronyms like JWT, RAG, OTel keep their case. Add a task or requirement ID in parentheses when it helps tracing: `(Foundation/health-endpoint/003)`.
 - **Header ≤ 72 chars; aim for ≤ 50.** If it doesn't fit, the commit is doing too much: split it.
 - **Body**: only when the reason isn't obvious from the diff. One to three short lines, wrapped at 100 chars. Never list changed files.
 - **Breaking change**: `feat(api)!: drop v1 chat endpoints` and a `BREAKING CHANGE: <what to migrate>` footer.
@@ -45,7 +45,7 @@ The user is the only author. **Never** add `Co-Authored-By`, `Generated with Cla
 
 Good:
 
-- `feat(core): add /health dependency checks (FND-003)`
+- `feat(core): add /health dependency checks (Foundation/health-endpoint/003)`
 - `fix(retrieval): drop chunks without source metadata`
 - `refactor(ingestion): extract PDF parsing to adapter`
 - `build(backend): add asyncpg and neo4j drivers`

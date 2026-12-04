@@ -19,9 +19,9 @@ Alembic env with async engine; one empty baseline revision. Per-module tables ar
 Postgres, Qdrant, Redis, Neo4j; Langfuse (`observability` profile); Prometheus, Grafana, Loki, cAdvisor, OTel collector (`monitoring` profile).
 
 ## Implementation sequence
-FND-001 → FND-002 → FND-003 → FND-004 → FND-005 → FND-006 → FND-007 → FND-008 → FND-011 → FND-009 → FND-012 → FND-010.
+Foundation/001 → 002 → 003 → 004 → 005 → 006 → 007 → 008 → 011 → 009 → 012 → 010.
 
-A1 (D-0016): Neo4j added to core stack and health; instrumentation (OTel, Prometheus, JSON/security logs) in `core`; `monitoring` profile. FND-001 and FND-002 remain valid and complete.
+A1 (D-0016): Neo4j added to core stack and health; instrumentation (OTel, Prometheus, JSON/security logs) in `core`; `monitoring` profile. Foundation/001 and Foundation/002 remain valid and complete.
 
 ## Testing strategy
 Unit tests with fakes for all dependencies (`make verify`). Integration tests against Compose services in `make verify-integration` (CI job too). AC IDs in test names.

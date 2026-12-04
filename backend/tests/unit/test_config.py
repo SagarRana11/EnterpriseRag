@@ -85,7 +85,17 @@ def test_ac_fnd_03_startup_process_exits_nonzero_naming_key() -> None:
 def test_ac_fnd_03_env_example_lists_every_field() -> None:
     text = (ROOT / ".env.example").read_text()
     keys = set(re.findall(r"^([A-Z][A-Z0-9_]*)=", text, re.M))
-    assert keys == {name.upper() for name in Settings.model_fields}
+    compose_only = {
+        "POSTGRES_USER",
+        "POSTGRES_PASSWORD",
+        "POSTGRES_DB",
+        "POSTGRES_PORT",
+        "REDIS_PORT",
+        "QDRANT_PORT",
+        "NEO4J_HTTP_PORT",
+        "NEO4J_BOLT_PORT",
+    }
+    assert keys - compose_only == {name.upper() for name in Settings.model_fields}
 
 
 def test_ac_fnd_11_env_is_git_ignored() -> None:

@@ -14,6 +14,7 @@ Domain-independent Enterprise Conversational and Agentic RAG platform: ingest he
 | [LEARNINGS](.project/LEARNINGS.md) | Lessons discovered while building; avoid repeating mistakes |
 | [TECHNICAL_DEBT](.project/TECHNICAL_DEBT.md) | Register of known compromises, workarounds, deferred improvements |
 | [intake](.project/discovery/intake.md) | Original requirements interview |
+| [getting started](docs/getting-started.md) | Local setup; update when adding services, commands or setup steps (D-0024) |
 
 More: [architecture](.project/architecture.md), [ADRs](docs/adr/), [specs](.project/specs/), [workflows](.project/workflows/), [glossary](.project/glossary.md), [roadmap](.project/roadmap.md).
 Created when there is content: `.project/data-models.md`, `.project/known-issues.md`.

@@ -8,26 +8,40 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0008 Qdrant image not pinned
+- Type: tooling    Severity: low    Introduced: 2026-12-04, D-0024 (`docker-compose.yml`)
+- Description: `qdrant/qdrant:latest`; Qdrant version is TBD - Requires confirmation in tech-stack.
+- Impact: Non-reproducible local stack; client/server version drift.
+- Proposed fix: Owner picks a Qdrant version; pin image tag and record in tech-stack.md.
+- Target: Foundation/compose-stack/009.    Status: Open
+
+### TD-0007 `make verify-integration` runs migrations against whatever `.env` names
+- Type: tooling    Severity: medium    Introduced: 2026-12-04, Foundation/alembic-setup/004
+- Description: The target loads `../.env`; a developer `.env` pointing at another project's Postgres gets upgrade/downgrade run against it.
+- Impact: Harmless with the empty baseline; `downgrade base` will drop tables once real revisions exist.
+- Proposed fix: Point `.env` at the project's own Compose stack (backing services available since D-0024; `.env.example` now defaults to them), or have the target refuse unless the DB name/port matches the project stack.
+- Target: Foundation/compose-stack/009.    Status: Open
+
+### TD-0006 `/health` builds a new DB engine per call
+- Type: code    Severity: low    Introduced: 2026-12-04, Foundation/alembic-setup/004
+- Description: Postgres check creates and disposes an engine (and pool) each request.
+- Impact: Full connect per probe; fine at current scale.
+- Proposed fix: One app-lifetime engine on `app.state` via lifespan once request paths need the DB.
+- Target: first task needing request-path DB access.    Status: Open
+
 ### TD-0005 Integration tests need manually started containers
 - Type: test    Severity: medium    Introduced: 2026-12-04, FND-003
 - Description: `pytest -m integration` expects Postgres/Redis/Qdrant/Neo4j at the URLs in env; nothing starts them yet, and default `pytest` skips them.
 - Impact: Live health behaviour is not checked automatically.
 - Proposed fix: `make verify-integration` on the Compose stack, run in CI.
-- Target: FND-009, FND-010.    Status: Open
-
-### TD-0004 asyncpg has no type information
-- Type: tooling    Severity: low    Introduced: 2026-12-04, FND-003
-- Description: mypy override `ignore_missing_imports` for `asyncpg` in `backend/pyproject.toml`.
-- Impact: asyncpg calls are untyped (only the health check today).
-- Proposed fix: Use SQLAlchemy engine from `core/db.py` for the Postgres check once FND-004 lands, or add `asyncpg-stubs` (needs approval).
-- Target: FND-004.    Status: Open
+- Target: Foundation/compose-stack/009, Foundation/verify-and-ci/010.    Status: Open
 
 ### TD-0003 Append-only check only sees changes since its base ref
 - Type: tooling    Severity: low    Introduced: 2026-12-03, D-0019 (`scripts/check-append-only.py`)
 - Description: Compares against `BASE` (HEAD locally, push/PR base in CI). Edits committed before the check existed, or a base ref chosen too late, are not detected.
 - Impact: A tampered decision could slip through if committed without CI.
 - Proposed fix: Add a CI job that checks the full history of `decisions.md` once per PR, or a pre-commit hook.
-- Target: FND-010 (CI extension).    Status: Open
+- Target: Foundation/verify-and-ci/010 (CI extension).    Status: Open
 
 ### TD-0001 Status rule wording vs task markers
 - Type: docs    Severity: low    Introduced: 2026-12-03, governance bootstrap
@@ -37,6 +51,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Target: next governance change.    Status: Open
 
 ## Resolved
+
+### TD-0004 asyncpg has no type information
+- Type: tooling    Severity: low    Introduced: 2026-12-04, FND-003
+- Description: mypy override `ignore_missing_imports` for `asyncpg` in `backend/pyproject.toml`.
+- Impact: asyncpg calls are untyped (only the health check today).
+- Proposed fix: Use SQLAlchemy engine from `core/db.py` for the Postgres check once FND-004 lands, or add `asyncpg-stubs` (needs approval).
+- Target: Foundation/alembic-setup/004.    Status: Resolved 2026-12-04: `/health` Postgres check uses `core/db.create_engine` (SQLAlchemy); asyncpg override removed from pyproject; mypy strict clean.
 
 ### TD-0002 `httpx` and `httpx2` both declared as dev dependencies
 - Type: tooling    Severity: low    Introduced: 2026-12-03, FND-002 / D-0014
