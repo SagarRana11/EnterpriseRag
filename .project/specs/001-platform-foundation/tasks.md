@@ -28,12 +28,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: core/db.py, backend/alembic/, baseline revision, integration test
   - Verify: make verify-integration
   - Evidence: 2026-12-04 `uv run pytest -q` → 50 passed; integration test_migrations_live → 1 passed on disposable postgres:18.6 (asserts alembic_version after upgrade/downgrade/upgrade); ruff, ruff format, mypy strict clean; `make verify` exit 0. Evaluator (fresh context, re-ran commands): 0 blocker, 1 major (test did not assert version state) fixed; minor env.py dispose fixed; TD-0006 (engine per /health call), TD-0007 (verify-integration uses .env DB) logged. TD-0004 resolved.
-- [ ] Foundation/arq-worker/005 Arq worker and ping job (was FND-005)
+- [x] Foundation/arq-worker/005 Arq worker and ping job (was FND-005)
   - Covers: FR-FND-05, AC-FND-05
   - Depends on: Foundation/settings/002
   - Output: backend/app/worker.py, enqueue path, integration test
   - Verify: make verify-integration
-  - Evidence:
+  - Evidence: 2026-12-04: unit 55 passed (ruff, mypy clean); `uv run --env-file ../.env.example pytest -m integration tests/integration/test_worker_live.py` 1 passed (API POST /internal/jobs/ping -> real WorkerSettings -> GET result pong); CLI smoke `arq app.worker.WorkerSettings` returned pong; make verify exit 0. Evaluator 2 rounds: 1 major fixed (D-0025), minors fixed or TD-0009..0011. Full `make verify-integration` blocked by local .env/container credential mismatch (other tests).
 - [ ] Foundation/langfuse-tracing/006 Langfuse tracing wrapper (was FND-006)
   - Covers: FR-FND-06, AC-FND-06
   - Depends on: Foundation/settings/002

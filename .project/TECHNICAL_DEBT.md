@@ -66,3 +66,24 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Remove `httpx` if tests and future HTTP clients do not need it.
 - Target: FND-003 (when an HTTP client for health checks is chosen).    Status: Resolved 2026-12-04 (FND-003): `httpx` moved to runtime deps for the Qdrant health check; `httpx2` stays dev-only for TestClient (D-0014). Evidence: `backend/pyproject.toml`.
 
+
+### TD-0009 Internal job routes unauthenticated
+- Type: security    Severity: medium    Introduced: 2026-12-04, D-0025 (`backend/app/core/queue.py`)
+- Description: `/internal/jobs/*` has no auth; allowed only when `APP_ENV` is local, dev or test.
+- Impact: Anyone reaching a non-prod API can enqueue ping jobs and read job status.
+- Proposed fix: Require auth (admin role) once spec 002 lands.
+- Target: spec 002 (Auth).    Status: Open
+
+### TD-0010 Worker log lines printed twice
+- Type: code    Severity: low    Introduced: 2026-12-04, Foundation/arq-worker/005 (`backend/app/worker.py`)
+- Description: arq CLI configures its own logging; our `configure_logging` in the startup hook adds a second handler.
+- Impact: Duplicated, mixed-format worker logs.
+- Proposed fix: Pass a log config to arq or make `configure_logging` replace handlers.
+- Target: Foundation/instrumentation/011.    Status: Open
+
+### TD-0011 arq 0.25 uses deprecated redis `close()`
+- Type: dependency    Severity: low    Introduced: 2026-12-04, Foundation/arq-worker/005 (`backend/pyproject.toml`)
+- Description: `Worker.close()` calls redis `close()`, deprecated since redis-py 5.0.1; DeprecationWarning in tests.
+- Impact: Breaks if redis-py removes `close()`.
+- Proposed fix: Upgrade arq when a release uses `aclose()`; else pin redis below the removal version.
+- Target: Foundation/verify-and-ci/010.    Status: Open

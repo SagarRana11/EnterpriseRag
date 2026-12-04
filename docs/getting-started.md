@@ -41,6 +41,12 @@ uv run --env-file ../.env uvicorn app.main:app --reload
 curl localhost:8000/health
 ```
 
+Worker (second terminal):
+```bash
+cd backend
+uv run --env-file ../.env arq app.worker.WorkerSettings
+```
+
 ## 4. Checks
 ```bash
 make verify                # doc checks
@@ -49,4 +55,4 @@ cd backend && uv run ruff check . && uv run mypy . && uv run pytest
 ```
 
 ## Not yet available
-Worker (Arq), frontend, Langfuse and monitoring profiles: added by spec 001 tasks 005–012.
+Frontend, Langfuse and monitoring profiles: added by spec 001 tasks 006–012.

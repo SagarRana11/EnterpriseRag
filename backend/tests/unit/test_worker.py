@@ -1,0 +1,73 @@
+"""AC-FND-05: worker wiring and ping job, without Redis."""
+
+import asyncio
+import importlib
+
+import pytest
+from pydantic import SecretStr
+
+from app.core.config import Settings
+from app.core.jobs import ping
+from app.core.queue import PING_JOB, redis_settings
+
+ENV = {
+    "DATABASE_URL": "postgresql+asyncpg://u:p@db/rag",
+    "REDIS_URL": "redis://cache:6380/2",
+    "QDRANT_URL": "http://q",
+    "NEO4J_URL": "bolt://n",
+    "NEO4J_USER": "u",
+    "NEO4J_PASSWORD": "p",
+}
+
+
+def test_ac_fnd_05_ping_returns_pong() -> None:
+    assert asyncio.run(ping({})) == "pong"
+
+
+def test_ac_fnd_05_redis_settings_from_url() -> None:
+    s = Settings(
+        database_url="x",
+        redis_url="redis://cache:6380/2",
+        qdrant_url="x",
+        neo4j_url="x",
+        neo4j_user="u",
+        neo4j_password=SecretStr("p"),
+    )
+    rs = redis_settings(s)
+    assert (rs.host, rs.port, rs.database) == ("cache", 6380, 2)
+
+
+def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch) -> None:
+    for k, v in ENV.items():
+        monkeypatch.setenv(k, v)
+    worker = importlib.reload(importlib.import_module("app.worker"))
+    names = [f.__name__ for f in worker.WorkerSettings.functions]
+    assert names == [PING_JOB]
+    assert worker.WorkerSettings.redis_settings.host == "cache"
+
+
+def _client_env(monkeypatch: pytest.MonkeyPatch, app_env: str) -> None:
+    for k, v in ENV.items():
+        monkeypatch.setenv(k, v)
+    monkeypatch.setenv("APP_ENV", app_env)
+
+
+def test_ac_fnd_05_api_starts_without_redis_pool(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _client_env(monkeypatch, "test")
+    with TestClient(app):
+        assert app.state.queue is None  # lazy: no Redis contact at startup (D-0025)
+
+
+def test_ac_fnd_05_job_routes_hidden_in_prod(monkeypatch: pytest.MonkeyPatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+
+    _client_env(monkeypatch, "prod")
+    with TestClient(app) as client:
+        assert client.post("/internal/jobs/ping").status_code == 404
+        assert client.get("/internal/jobs/abc").status_code == 404
