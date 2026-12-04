@@ -1,8 +1,16 @@
 # Core stack (FR-FND-07, FR-FND-11): api, worker, frontend + backing services.
-# Profile `observability`: self-hosted Langfuse v3 (ADR-0004). Opt-in, not counted in the budget.
+# Profile `observability`: self-hosted Langfuse v3 (ADR-0004). Profile `monitoring`: Prometheus,
+# Grafana, Loki, cAdvisor, OTel collector (FR-FND-12). Both opt-in, not counted in the budget.
 # Every core service has a memory limit; the sum must stay <= 6 GB (AC-FND-15,
 # `make check-compose`). Host ports come from .env (see .env.example) to avoid clashes.
 name: enterpriserag
+
+# json-file so the monitoring collector can tail app logs (the daemon default may be `local`,
+# a binary format). Rotation keeps disk use bounded.
+x-app-logging: &app-logging
+  driver: json-file
+  # `labels` writes the compose service name into each line; the collector maps it to service.name.
+  options: {max-size: 10m, max-file: "3", labels: com.docker.compose.service}
 
 x-app-env: &app-env
   APP_ENV: ${APP_ENV:-local}
@@ -44,6 +52,7 @@ x-langfuse-env: &langfuse-env
 services:
   api:
     build: ./backend
+    logging: *app-logging
     environment: *app-env
     ports:
       - "127.0.0.1:${API_PORT:-8000}:8000"
@@ -61,6 +70,7 @@ services:
 
   worker:
     build: ./backend
+    logging: *app-logging
     command: ["arq", "app.worker.WorkerSettings"]
     environment: *app-env
     depends_on:
@@ -77,6 +87,7 @@ services:
 
   frontend:
     build: ${FRONTEND_DIR:-../RAG_FRONTEND}
+    logging: *app-logging
     environment:
       API_URL: http://api:8000
     ports:
@@ -220,6 +231,77 @@ services:
       timeout: 3s
       retries: 30
 
+  # --- profile: monitoring (configs in monitoring/) ---
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.16.0
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
+    depends_on:
+      prometheus: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  loki:
+    profiles: [monitoring]
+    image: grafana/loki:3.7.11
+    # Image default local-config.yaml: single binary, filesystem storage, OTLP ingest at /otlp.
+    # No shell in the image: health is Prometheus target `loki` (TD-0016).
+    volumes:
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3101}:3100"
+
+  cadvisor:
+    profiles: [monitoring]
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    privileged: true  # reads cgroups of all containers
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  otel-collector:
+    profiles: [monitoring]
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    user: "0"  # Docker's container log files are root-only (TD-0016)
+    volumes:
+      - ./monitoring/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    ports:
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318"  # host-run backend can export here
+    depends_on:
+      - loki
+
 volumes:
   postgres-data:
   redis-data:
@@ -227,3 +309,6 @@ volumes:
   neo4j-data:
   clickhouse-data:
   minio-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:

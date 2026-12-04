@@ -64,12 +64,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: core/telemetry.py, core/metrics.py, JSON logging in core/logging.py, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_14
   - Evidence: 2026-12-05: `uv run pytest tests/unit -k ac_fnd_14` 13 passed (metrics count+latency by route template, unknown routes/methods bounded, OTel server span via in-memory exporter, /metrics and /health not traced, OTLP only with endpoint, JSON logs incl. extras/exc_info, security event_type, single JSON handler + arq fix, Langfuse reuses core provider); unit 97 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blockers; 1 major resolved by D-0029 (TD-0013); minors fixed. TD-0010, TD-0012 resolved. No live OTLP/Prometheus run (009/012).
-- [ ] Foundation/monitoring-profile/012 Monitoring Compose profile (was FND-012)
+- [x] Foundation/monitoring-profile/012 Monitoring Compose profile (was FND-012)
   - Covers: FR-FND-12, AC-FND-13
   - Depends on: Foundation/compose-stack/009, Foundation/instrumentation/011
   - Output: monitoring/ configs (prometheus, grafana provisioning, loki, otel-collector), compose profile
   - Verify: docker compose --profile monitoring up -d --wait && curl -f localhost:9090/-/ready
-  - Evidence:
+  - Evidence: 2026-12-05: images pinned after pull (prometheus v3.16.0, grafana 13.3.2, loki 3.7.11, cadvisor v0.55.1, otelcol-contrib 0.166.0); promtool check config SUCCESS; otelcol validate OK. Live (separate project, alt ports, api/worker OTLP -> collector): `docker compose --profile monitoring up -d --wait` prometheus, grafana, cadvisor healthy, loki + collector running; /-/ready 200; Prometheus targets api, cadvisor, loki, otel-collector, prometheus all up=1; http_requests_total scraped from api; collector received app spans; app JSON logs in Loki labelled service_name api/worker/frontend; Grafana datasources Prometheus + Loki provisioned. test_monitoring_config.py 5 cases; unit 107 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blockers; 1 major fixed (service label on logs); minors fixed (component renames, dead health_check removed, Grafana password required) or TD-0016 (no Docker healthcheck for shell-less Loki/collector: health = Prometheus `up`, accepted by D-0030).
 - [ ] Foundation/verify-and-ci/010 Extend make verify and CI (was FND-010)
   - Covers: FR-FND-09, AC-FND-09, NFR-FND-03
   - Depends on: Foundation/001..009, Foundation/instrumentation/011, Foundation/monitoring-profile/012

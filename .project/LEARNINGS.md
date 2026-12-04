@@ -15,6 +15,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0010 Docker daemon log driver may be `local`, not `json-file`
+Date: 2026-12-05    Area: tooling
+What happened: The collector's filelog receiver read nothing: this Docker daemon defaults to the binary `local` driver, so no `*-json.log` files exist.
+Lesson: Set `logging: driver: json-file` explicitly on services whose logs must be tailed; check `docker info --format '{{.LoggingDriver}}'`.
+Refs: Foundation/monitoring-profile/012, docker-compose.yml
+
 ### L-0009 Verify image tags exist before pinning
 Date: 2026-12-05    Area: tooling
 What happened: A guessed `minio/minio:RELEASE...` tag failed to pull; Docker Hub `minio/minio` no longer exists. Fixed by pinning a digest of an image already proven locally.

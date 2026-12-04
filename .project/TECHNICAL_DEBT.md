@@ -115,3 +115,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Larger blast radius if Langfuse is compromised; worker failure not visible in `docker compose ps`.
 - Proposed fix: Dedicated database and role via a Postgres init script; add a verified worker healthcheck.
 - Target: before any shared/non-local deployment.    Status: Open
+
+### TD-0016 Monitoring profile shortcuts
+- Type: security    Severity: low    Introduced: 2026-12-05, Foundation/monitoring-profile/012 (`docker-compose.yml`, `monitoring/`)
+- Description: Loki and OTel collector images have no shell, so no Docker healthcheck (health = Prometheus `up`); collector runs as root to read Docker log files and tails every `json-file` container on the host (non-app ones as service_name unknown); cAdvisor is privileged; no trace backend, spans go to the debug exporter; Grafana has no dashboards yet.
+- Impact: `docker compose ps` cannot show Loki/collector health; other local projects' json-file logs may land in Loki; local-only privilege.
+- Proposed fix: Healthcheck sidecar or collector `healthcheckv2`; filter by container label; dashboards as code; trace backend if needed (new ADR).
+- Target: before any shared/non-local deployment.    Status: Open

@@ -103,6 +103,11 @@ def test_ac_fnd_03_env_example_lists_every_field() -> None:
         "CLICKHOUSE_PASSWORD",
         "MINIO_ROOT_PASSWORD",
         "COMPOSE_OTEL_EXPORTER_OTLP_ENDPOINT",
+        "PROMETHEUS_PORT",
+        "GRAFANA_PORT",
+        "LOKI_PORT",
+        "OTEL_HTTP_PORT",
+        "GRAFANA_ADMIN_PASSWORD",
     }
     assert keys - compose_only == {name.upper() for name in Settings.model_fields}
 

@@ -13,7 +13,7 @@ cp .env.example .env
 ```
 Edit `.env`:
 - Set `POSTGRES_PASSWORD` (URL-safe characters only) and `NEO4J_PASSWORD`. The password in `DATABASE_URL` must equal `POSTGRES_PASSWORD`.
-- Set the Langfuse-profile secrets (`LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_NEXTAUTH_SECRET`, `CLICKHOUSE_PASSWORD`, `MINIO_ROOT_PASSWORD`); Compose requires them even with the profile off. Generate with `openssl rand -hex 32`.
+- Set the profile secrets (`LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_NEXTAUTH_SECRET`, `CLICKHOUSE_PASSWORD`, `MINIO_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`); Compose requires them even with the profiles off. Generate with `openssl rand -hex 32`.
 - If a host port is taken (another project's Postgres on 5432, Redis on 6379), change the `*_PORT` value **and** the matching URL.
 - Optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse; leave blank to disable tracing.
 - Optional: set `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`) to export OpenTelemetry spans; blank keeps them in-process. Logs are JSON on stdout. Prometheus metrics: `GET /metrics` (internal only, D-0029).
@@ -34,6 +34,15 @@ docker compose --profile observability up -d --wait
 open http://localhost:3010            # LANGFUSE_PORT; create a project, put its keys in .env
 ```
 
+Monitoring (profile `monitoring`: Prometheus, Grafana, Loki, cAdvisor, OTel collector; opt-in):
+```bash
+# in .env: COMPOSE_OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 to send api/worker spans
+docker compose --profile monitoring up -d --wait
+open http://localhost:9090/targets    # PROMETHEUS_PORT: api, cadvisor, loki, otel-collector up
+open http://localhost:3002            # GRAFANA_PORT: admin / GRAFANA_ADMIN_PASSWORD; Loki: `{service_name="api"}` (also worker, frontend)
+```
+The collector tails Docker `json-file` logs (api, worker, frontend use that driver) and ships them to Loki; spans are received and counted, with no trace UI yet (ADR-0004). A backend run on the host can export to `http://localhost:4318` (`OTEL_HTTP_PORT`).
+
 Backing services only (for running the backend on the host, step 3):
 ```bash
 docker compose up -d --wait postgres redis qdrant neo4j
@@ -48,6 +57,7 @@ docker compose up -d --wait postgres redis qdrant neo4j
 | api | 8000 | `/health`, `/metrics` |
 | frontend | 3001 | built from `FRONTEND_DIR` (default `../RAG_FRONTEND`) |
 | Langfuse (profile) | 3010 | ClickHouse, MinIO internal only |
+| Prometheus / Grafana / Loki / OTLP (profile `monitoring`) | 9090 / 3002 / 3101 / 4318 | cAdvisor internal only |
 
 Stop: `docker compose down`. Wipe data too: `docker compose down -v`.
 
@@ -82,5 +92,3 @@ cd backend && uv run ruff check . && uv run mypy . && uv run pytest
 cd ../RAG_FRONTEND && make verify   # frontend checks
 ```
 
-## Not yet available
-Monitoring profile (Prometheus, Grafana, Loki, cAdvisor, OTel collector): task 012.

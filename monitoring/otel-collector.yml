@@ -1,0 +1,52 @@
+# Profile `monitoring`: receives app spans over OTLP and ships container logs to Loki.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  # Docker json-file logs: our api, worker, frontend set that driver; any other json-file
+  # container on the same Docker host is picked up too, as service_name "unknown" (TD-0016).
+  file_log:
+    include: [/var/lib/docker/containers/*/*-json.log]
+    start_at: end
+    operators:
+      - type: container
+        format: docker
+        add_metadata_from_filepath: false
+
+processors:
+  # json-file `labels` option puts the compose service under attrs; promote it for Loki.
+  transform/service:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - set(resource.attributes["service.name"], log.attributes["attrs"]["com.docker.compose.service"]) where log.attributes["attrs"] != nil
+          - delete_key(log.attributes, "attrs")
+  batch: {}
+
+exporters:
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+  # No trace backend in ADR-0004; spans are counted and dropped (otelcol_exporter_sent_spans in Prometheus).
+  debug:
+    verbosity: basic
+
+service:
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    logs:
+      receivers: [otlp, file_log]
+      processors: [transform/service, batch]
+      exporters: [otlp_http/loki]

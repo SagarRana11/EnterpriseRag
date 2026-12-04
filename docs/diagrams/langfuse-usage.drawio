@@ -1,0 +1,55 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="langfuse" name="Langfuse Usage">
+    <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="title" value="&lt;b&gt;Langfuse Usage Design — EnterpriseRAG (ADR-0004, FR-FND-06, TD-0012)&lt;/b&gt;" style="text;html=1;fontSize=18;align=left;" vertex="1" parent="1"><mxGeometry x="40" y="10" width="900" height="30" as="geometry"/></mxCell>
+
+        <!-- Config -->
+        <mxCell id="cfg" value="&lt;b&gt;.env / Settings (config.py)&lt;/b&gt;&lt;br&gt;LANGFUSE_PUBLIC_KEY&lt;br&gt;LANGFUSE_SECRET_KEY (SecretStr)&lt;br&gt;LANGFUSE_HOST (default :3000)&lt;br&gt;APP_ENV → environment&lt;br&gt;blank value = unset" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="40" y="70" width="240" height="120" as="geometry"/></mxCell>
+
+        <!-- Backend container -->
+        <mxCell id="be" value="Backend processes (api + arq worker)" style="swimlane;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;startSize=26;" vertex="1" parent="1"><mxGeometry x="330" y="60" width="640" height="560" as="geometry"/></mxCell>
+        <mxCell id="entry" value="&lt;b&gt;Startup&lt;/b&gt;&lt;br&gt;main.py lifespan / worker.py startup&lt;br&gt;1. configure_telemetry()&lt;br&gt;2. configure_tracing(settings)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;align=left;spacingLeft=8;" vertex="1" parent="be"><mxGeometry x="20" y="40" width="260" height="80" as="geometry"/></mxCell>
+        <mxCell id="dec" value="both keys set?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="be"><mxGeometry x="80" y="150" width="140" height="70" as="geometry"/></mxCell>
+        <mxCell id="off" value="&lt;b&gt;_client = None&lt;/b&gt;&lt;br&gt;log: tracing disabled&lt;br&gt;@traced = no-op passthrough" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;" vertex="1" parent="be"><mxGeometry x="20" y="260" width="180" height="70" as="geometry"/></mxCell>
+        <mxCell id="on" value="&lt;b&gt;_langfuse_client()&lt;/b&gt;&lt;br&gt;Langfuse(public, secret, host,&lt;br&gt;environment=app_env,&lt;br&gt;tracer_provider=shared)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="be"><mxGeometry x="220" y="260" width="200" height="80" as="geometry"/></mxCell>
+        <mxCell id="otel" value="&lt;b&gt;telemetry.py&lt;/b&gt;&lt;br&gt;single OTel TracerProvider&lt;br&gt;(shared, TD-0012)" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;" vertex="1" parent="be"><mxGeometry x="440" y="40" width="180" height="70" as="geometry"/></mxCell>
+        <mxCell id="trc" value="&lt;b&gt;@traced(name)&lt;/b&gt; decorator&lt;br&gt;sync + async fns (generators rejected)&lt;br&gt;client.start_as_current_observation(name)&lt;br&gt;&lt;font color=&quot;#b85450&quot;&gt;span NAME only — no inputs/outputs&lt;br&gt;(no document content in telemetry)&lt;/font&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#82b366;align=left;spacingLeft=8;" vertex="1" parent="be"><mxGeometry x="20" y="380" width="300" height="100" as="geometry"/></mxCell>
+        <mxCell id="mods" value="&lt;b&gt;Traced code&lt;/b&gt;&lt;br&gt;ingestion / retrieval /&lt;br&gt;LLM calls / jobs" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="be"><mxGeometry x="360" y="395" width="160" height="70" as="geometry"/></mxCell>
+        <mxCell id="shut" value="shutdown_tracing()&lt;br&gt;client.shutdown() → flush" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="be"><mxGeometry x="20" y="500" width="200" height="45" as="geometry"/></mxCell>
+
+        <!-- Langfuse profile -->
+        <mxCell id="lf" value="Compose profile: observability (opt-in, outside 6 GB budget)" style="swimlane;html=1;fillColor=#d5e8d4;strokeColor=#82b366;startSize=26;" vertex="1" parent="1"><mxGeometry x="1030" y="60" width="520" height="400" as="geometry"/></mxCell>
+        <mxCell id="lfw" value="&lt;b&gt;langfuse-web 3.227.1&lt;/b&gt;&lt;br&gt;ingestion API + UI&lt;br&gt;127.0.0.1:${LANGFUSE_PORT:-3010} → 3000" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="lf"><mxGeometry x="20" y="40" width="220" height="70" as="geometry"/></mxCell>
+        <mxCell id="lfk" value="&lt;b&gt;langfuse-worker 3.227.1&lt;/b&gt;&lt;br&gt;async event processing" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;" vertex="1" parent="lf"><mxGeometry x="280" y="40" width="220" height="70" as="geometry"/></mxCell>
+        <mxCell id="pg" value="Postgres (core)&lt;br&gt;schema=langfuse" style="shape=cylinder3;whiteSpace=wrap;html=1;size=10;fillColor=#ffffff;" vertex="1" parent="lf"><mxGeometry x="20" y="170" width="140" height="80" as="geometry"/></mxCell>
+        <mxCell id="rd" value="Redis (core)&lt;br&gt;DB index 1" style="shape=cylinder3;whiteSpace=wrap;html=1;size=10;fillColor=#ffffff;" vertex="1" parent="lf"><mxGeometry x="190" y="170" width="140" height="80" as="geometry"/></mxCell>
+        <mxCell id="ch" value="ClickHouse&lt;br&gt;traces/observations" style="shape=cylinder3;whiteSpace=wrap;html=1;size=10;fillColor=#ffffff;" vertex="1" parent="lf"><mxGeometry x="360" y="170" width="140" height="80" as="geometry"/></mxCell>
+        <mxCell id="s3" value="MinIO (S3)&lt;br&gt;bucket langfuse/events/" style="shape=cylinder3;whiteSpace=wrap;html=1;size=10;fillColor=#ffffff;" vertex="1" parent="lf"><mxGeometry x="190" y="290" width="140" height="80" as="geometry"/></mxCell>
+        <mxCell id="sec" value="Secrets: SALT, ENCRYPTION_KEY,&lt;br&gt;NEXTAUTH_SECRET, CLICKHOUSE_PASSWORD&lt;br&gt;TELEMETRY_ENABLED=false" style="text;html=1;fontSize=10;align=left;" vertex="1" parent="lf"><mxGeometry x="350" y="300" width="170" height="60" as="geometry"/></mxCell>
+
+        <mxCell id="dev" value="Developer&lt;br&gt;(browser UI)" style="shape=umlActor;verticalLabelPosition=bottom;html=1;" vertex="1" parent="1"><mxGeometry x="1150" y="520" width="30" height="60" as="geometry"/></mxCell>
+        <mxCell id="otlp" value="OTel collector (profile: monitoring)&lt;br&gt;only if OTEL_EXPORTER_OTLP_ENDPOINT set" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;dashed=1;" vertex="1" parent="1"><mxGeometry x="1030" y="640" width="260" height="60" as="geometry"/></mxCell>
+
+        <!-- Edges -->
+        <mxCell id="e1" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="cfg" target="entry"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e2" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="be" source="entry" target="dec"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e3" value="no" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="be" source="dec" target="off"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e4" value="yes" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="be" source="dec" target="on"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e5" value="reuses provider" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;" edge="1" parent="be" source="otel" target="on"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e6" value="sets _client" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="be" source="on" target="trc"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e7" value="wraps" style="html=1;" edge="1" parent="be" source="trc" target="mods"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e8" value="spans (batched, HTTP)&lt;br&gt;LANGFUSE_HOST=http://langfuse-web:3000" style="edgeStyle=orthogonalEdgeStyle;html=1;strokeColor=#82b366;strokeWidth=2;" edge="1" parent="1" source="on" target="lfw"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e9" style="html=1;" edge="1" parent="lf" source="lfw" target="pg"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e10" style="html=1;" edge="1" parent="lf" source="lfw" target="rd"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e11" value="raw events" style="html=1;" edge="1" parent="lf" source="lfw" target="s3"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e12" value="queue" style="html=1;" edge="1" parent="lf" source="lfk" target="rd"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e13" value="write" style="html=1;" edge="1" parent="lf" source="lfk" target="ch"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e14" value="http://localhost:3010" style="edgeStyle=orthogonalEdgeStyle;html=1;" edge="1" parent="1" source="dev" target="lf"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell id="e15" value="other OTel spans" style="edgeStyle=orthogonalEdgeStyle;html=1;dashed=1;" edge="1" parent="1" source="otel" target="otlp"><mxGeometry relative="1" as="geometry"/></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
