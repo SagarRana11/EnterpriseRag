@@ -1,6 +1,7 @@
 # Tech Stack
 
 All choices confirmed by owner (intake, D-0002). Runtimes: Python 3.12, Node 22 LTS (D-0012). Library versions: pin here when scaffolded.
+Scaffolded (2026-12-04): Next.js 16.5, React 19.3, TypeScript 6.0, ESLint 9, Prettier 3.10, Vitest 5.1 (RAG_FRONTEND/package.json, D-0028); backend versions in backend/pyproject.toml.
 
 | Concern | Choice | Notes |
 |---|---|---|

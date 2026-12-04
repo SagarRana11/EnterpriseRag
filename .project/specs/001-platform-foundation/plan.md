@@ -1,7 +1,7 @@
 # Plan: Platform Foundation (FND)
 
 ## Technical approach
-Monorepo: `backend/` (uv project, Python 3.12), `frontend/` (Next.js App Router, TypeScript, Node 22), `docker-compose.yml` at root. Follow layout in [conventions](../../conventions.md).
+Repos: `RAG_PROJ` holds `backend/` (uv project, Python 3.12) and `docker-compose.yml` at root; the frontend (Next.js App Router, TypeScript, Node 22) is the sibling repo `RAG_FRONTEND` (D-0028). Follow layout in [conventions](../../conventions.md).
 
 ## Affected modules
 All module packages created empty except `core`.

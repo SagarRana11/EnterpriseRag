@@ -7,3 +7,14 @@
 .DS_Store
 .idea/
 .vscode/
+
+# Build output / dependencies
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/

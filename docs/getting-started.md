@@ -48,12 +48,21 @@ cd backend
 uv run --env-file ../.env arq app.worker.WorkerSettings
 ```
 
+Frontend lives in the sibling repo `RAG_FRONTEND` (D-0028); clone it next to `RAG_PROJ`. Node 22, third terminal; `/api/health` is proxied to `API_URL` (default `http://localhost:8000`):
+```bash
+cd ../RAG_FRONTEND
+cp .env.example .env   # optional; only API_URL
+npm ci
+npm run dev        # http://localhost:3000 shows backend health
+```
+
 ## 4. Checks
 ```bash
 make verify                # doc checks + module boundary check
 make verify-integration    # backend integration tests against the Compose services
 cd backend && uv run ruff check . && uv run mypy . && uv run pytest
+cd ../RAG_FRONTEND && make verify   # frontend checks
 ```
 
 ## Not yet available
-Frontend, Langfuse and monitoring profiles: added by spec 001 tasks 006–012.
+Dockerized api, worker and frontend; Langfuse and monitoring profiles: added by spec 001 tasks 009–012.

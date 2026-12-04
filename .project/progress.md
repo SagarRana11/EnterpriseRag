@@ -4,14 +4,14 @@
 Phase: Phase 1, roadmap step 1 (Foundation): implementing
 Active spec: specs/001-platform-foundation (Approved, A1)
 Active milestone: Foundation (branch feat/foundation)
-Active task: Foundation/frontend-skeleton/008 [ ] (Foundation/001..007 [x])
+Active task: Foundation/instrumentation/011 [ ] (Foundation/001..008 [x]; order per plan: 011 -> 009 -> 012 -> 010)
 Blockers: none
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 2); cache threshold/TTL/vector mechanism (Phase 2, D-0018); compliance
-Next action: Foundation/frontend-skeleton/008 (Next.js skeleton, health page, Vitest, AC-FND-08). Owner: align .env with .env.example and recreate containers so `make verify-integration` passes.
+Next action: Foundation/instrumentation/011 (OTel, Prometheus metrics, JSON + security logs, AC-FND-14; resolve TD-0010, TD-0012). Owner: approve commits for 008 (RAG_PROJ docs + RAG_FRONTEND initial commit); add RAG_FRONTEND remote. Owner: align .env with .env.example and recreate containers so `make verify-integration` passes.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-04 (session 7)
-Done: Foundation/boundary-check/007: scripts/check-boundaries.py in make verify; D-0026 (core must not import modules). Foundation/langfuse-tracing/006: core/tracing.py `@traced` (names only, no I/O captured), Langfuse settings, wired in API + worker; evaluator 0 blocker/major, 4 minors fixed; TD-0012 (Langfuse takes global OTel provider; fix in 011). Tests: 64 unit passed.
+Done: Foundation/frontend-skeleton/008: Next.js 16 frontend in sibling repo RAG_FRONTEND (D-0028), health page via /api/health route proxy, Vitest 9 tests; D-0027 (companion deps). Foundation/boundary-check/007: scripts/check-boundaries.py in make verify; D-0026 (core must not import modules). Foundation/langfuse-tracing/006: core/tracing.py `@traced` (names only, no I/O captured), Langfuse settings, wired in API + worker; evaluator 0 blocker/major, 4 minors fixed; TD-0012 (Langfuse takes global OTel provider; fix in 011). Tests: 64 unit passed.
 Also: Foundation/arq-worker/005: arq added; core/jobs.py ping, core/queue.py (lazy pool, POST /internal/jobs/ping, GET /internal/jobs/{id}, non-prod only), app/worker.py. D-0025 (owner: lazy pool + internal route). Evaluator 2 rounds: 0 blockers; TD-0009..0011.
 Tests run: pytest 55 passed; worker integration 1 passed (.env.example); ruff, mypy clean; make verify exit 0. Other integration tests fail: local credential mismatch.
 Files modified: backend/app/{worker.py,main.py,core/jobs.py,core/queue.py,core/tracing.py,core/config.py}, .env.example, tests, pyproject.toml, uv.lock, docs/getting-started.md, decisions.md, TECHNICAL_DEBT.md, tasks.md

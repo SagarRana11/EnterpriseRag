@@ -46,12 +46,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: scripts/check-boundaries.py, fixture test
   - Verify: make check-boundaries
   - Evidence: 2026-12-04: make check-boundaries 0 violations on backend/app; deliberate auth->retrieval.api import -> exit 2 with file:line; test_boundaries.py 22 cases (internal imports fail incl. relative/nested-in-function, service/schemas pass, core->modules fails per D-0026, syntax error reported); unit 84 passed; make verify exit 0. Evaluator: 0 blocker/major; minors fixed (sorted output, syntax errors, limits documented).
-- [ ] Foundation/frontend-skeleton/008 Frontend skeleton (was FND-008)
+- [x] Foundation/frontend-skeleton/008 Frontend skeleton (was FND-008)
   - Covers: FR-FND-08, AC-FND-08
   - Depends on: Foundation/health-endpoint/003
-  - Output: frontend/ Next.js TS app, health page, Vitest test
-  - Verify: cd frontend && npm test
-  - Evidence:
+  - Output: sibling repo RAG_FRONTEND (D-0028): Next.js TS app, health page, Vitest test
+  - Verify: cd ../RAG_FRONTEND && npm test
+  - Evidence: 2026-12-04: `npm test` 9 passed (HealthStatus healthy/503 unhealthy/unreachable incl. 500, bad shape, non-JSON/loading; /api/health proxy forwards status+body, reads API_URL at request time, 502 when down); lint, tsc, prettier clean; build OK; npm audit 0; live: next start + uvicorn -> /api/health 503 body passed through, /api/other 404. Evaluator: 0 blockers; 2 majors fixed (D-0027 deps; runtime route handler instead of build-time rewrite); minors fixed. Local Node 26, target 22 unverified locally. Moved to repo RAG_FRONTEND (D-0028); `make verify` there: 9 tests passed, build OK, audit 0.
 - [ ] Foundation/compose-stack/009 Docker Compose stack (was FND-009)
   - Covers: FR-FND-07, AC-FND-07, NFR-FND-04, FR-FND-11, NFR-FND-05, AC-FND-15
   - Depends on: Foundation/health-endpoint/003, Foundation/arq-worker/005, Foundation/frontend-skeleton/008
