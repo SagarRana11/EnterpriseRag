@@ -50,7 +50,7 @@ uv run --env-file ../.env arq app.worker.WorkerSettings
 
 ## 4. Checks
 ```bash
-make verify                # doc checks
+make verify                # doc checks + module boundary check
 make verify-integration    # backend integration tests against the Compose services
 cd backend && uv run ruff check . && uv run mypy . && uv run pytest
 ```

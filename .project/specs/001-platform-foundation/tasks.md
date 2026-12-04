@@ -40,12 +40,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: core/tracing.py, unit tests with fake client
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_06
   - Evidence: 2026-12-04: `uv run pytest tests/unit -k ac_fnd_06` 9 passed (fake client: no-op without keys incl. blank, spans with keys, errors propagate, generators rejected, one startup log line); full unit 64 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blocker/major, 4 minors fixed; TD-0012.
-- [ ] Foundation/boundary-check/007 Module boundary check (was FND-007)
+- [x] Foundation/boundary-check/007 Module boundary check (was FND-007)
   - Covers: NFR-FND-02, AC-FND-10
   - Depends on: Foundation/scaffold-backend/001
   - Output: scripts/check-boundaries.py, fixture test
   - Verify: make check-boundaries
-  - Evidence:
+  - Evidence: 2026-12-04: make check-boundaries 0 violations on backend/app; deliberate auth->retrieval.api import -> exit 2 with file:line; test_boundaries.py 22 cases (internal imports fail incl. relative/nested-in-function, service/schemas pass, core->modules fails per D-0026, syntax error reported); unit 84 passed; make verify exit 0. Evaluator: 0 blocker/major; minors fixed (sorted output, syntax errors, limits documented).
 - [ ] Foundation/frontend-skeleton/008 Frontend skeleton (was FND-008)
   - Covers: FR-FND-08, AC-FND-08
   - Depends on: Foundation/health-endpoint/003
