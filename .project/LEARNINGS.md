@@ -15,6 +15,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0008 OTel FastAPI `excluded_urls` matches the full URL
+Date: 2026-12-05    Area: library:opentelemetry
+What happened: `^/metrics$` did not exclude `/metrics`; patterns are regex-searched against `http://host/metrics`.
+Lesson: Anchor only the end (`/metrics$`) and cover exclusions with a span test.
+Refs: Foundation/instrumentation/011, backend/app/core/telemetry.py
+
 ### L-0007 OTel global provider needs a fresh `Once` to reset in tests
 Date: 2026-12-04    Area: library:opentelemetry
 What happened: Restoring `trace._TRACER_PROVIDER_SET_ONCE` by reference did not undo Langfuse's provider takeover; the `Once` object is mutated in place.

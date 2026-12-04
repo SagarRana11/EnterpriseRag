@@ -28,8 +28,12 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "http://localhost:3000"
+    # OTel spans are exported only when an endpoint is set (FR-FND-13).
+    otel_exporter_otlp_endpoint: str | None = None
 
-    @field_validator("langfuse_public_key", "langfuse_secret_key", mode="before")
+    @field_validator(
+        "langfuse_public_key", "langfuse_secret_key", "otel_exporter_otlp_endpoint", mode="before"
+    )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value

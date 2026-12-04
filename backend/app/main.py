@@ -7,8 +7,11 @@ from fastapi import FastAPI
 from app.core.config import load_settings
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
+from app.core.metrics import metrics_middleware
+from app.core.metrics import router as metrics_router
 from app.core.queue import close_queue
 from app.core.queue import router as jobs_router
+from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import router as auth_router
@@ -24,7 +27,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()  # fails fast, naming missing keys (FR-FND-03)
     configure_logging(settings.log_level)
     app.state.settings = settings
-    configure_tracing(settings)
+    configure_telemetry(settings, service_name="enterprise-rag-api")
+    configure_tracing(settings)  # after telemetry: Langfuse reuses its provider
     app.state.queue = None
     app.state.queue_lock = asyncio.Lock()
     try:
@@ -34,12 +38,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             await close_queue(app.state)
         finally:
             shutdown_tracing()
+            shutdown_telemetry()
 
 
 app = FastAPI(title="EnterpriseRag", lifespan=lifespan)
 
+app.middleware("http")(metrics_middleware)
+instrument_app(app)
+
 for router in (
     health_router,
+    metrics_router,
     jobs_router,
     auth_router,
     ingestion_router,

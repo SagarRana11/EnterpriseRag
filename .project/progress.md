@@ -4,12 +4,17 @@
 Phase: Phase 1, roadmap step 1 (Foundation): implementing
 Active spec: specs/001-platform-foundation (Approved, A1)
 Active milestone: Foundation (branch feat/foundation)
-Active task: Foundation/instrumentation/011 [ ] (Foundation/001..008 [x]; order per plan: 011 -> 009 -> 012 -> 010)
+Active task: Foundation/compose-stack/009 [ ] (Foundation/001..008, 011 [x]; order per plan: 009 -> 012 -> 010)
 Blockers: none
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 2); cache threshold/TTL/vector mechanism (Phase 2, D-0018); compliance
-Next action: Foundation/instrumentation/011 (OTel, Prometheus metrics, JSON + security logs, AC-FND-14; resolve TD-0010, TD-0012). Owner: approve commits for 008 (RAG_PROJ docs + RAG_FRONTEND initial commit); add RAG_FRONTEND remote. Owner: align .env with .env.example and recreate containers so `make verify-integration` passes.
+Next action: Foundation/compose-stack/009 (Dockerfiles, api/worker/frontend in Compose, observability profile, memory limits AC-FND-15). Owner: approve commit for 011. Owner: approve commits for 008 (RAG_PROJ docs + RAG_FRONTEND initial commit); add RAG_FRONTEND remote. Owner: align .env with .env.example and recreate containers so `make verify-integration` passes.
 
 ## Session log (newest first, keep last 5)
+### 2026-12-05 (session 8)
+Done: Foundation/instrumentation/011: core/telemetry.py (one OTel TracerProvider, OTLP export only with OTEL_EXPORTER_OTLP_ENDPOINT, FastAPI instrumented, /health,/metrics excluded), core/metrics.py (/metrics, request count + latency by route template), JSON logging + `security` logger (event_type=security). TD-0010, TD-0012 resolved; TD-0013 added. D-0029 (owner: /metrics JWT-exempt, internal only). L-0008. Deps from A1 list: opentelemetry-sdk, -instrumentation-fastapi, -exporter-otlp-proto-http, prometheus-client. Evaluator: 0 blockers, 1 major (D-0029), minors fixed.
+Tests run: unit 97 passed; ruff, mypy clean; make verify exit 0.
+Files modified: backend/app/core/{telemetry,metrics,logging,tracing,config}.py, app/{main,worker}.py, tests/unit/test_instrumentation.py, pyproject.toml, uv.lock, .env.example, docs/getting-started.md, decisions.md, TECHNICAL_DEBT.md, LEARNINGS.md, tasks.md
+
 ### 2026-12-04 (session 7)
 Done: Foundation/frontend-skeleton/008: Next.js 16 frontend in sibling repo RAG_FRONTEND (D-0028), health page via /api/health route proxy, Vitest 9 tests; D-0027 (companion deps). Foundation/boundary-check/007: scripts/check-boundaries.py in make verify; D-0026 (core must not import modules). Foundation/langfuse-tracing/006: core/tracing.py `@traced` (names only, no I/O captured), Langfuse settings, wired in API + worker; evaluator 0 blocker/major, 4 minors fixed; TD-0012 (Langfuse takes global OTel provider; fix in 011). Tests: 64 unit passed.
 Also: Foundation/arq-worker/005: arq added; core/jobs.py ping, core/queue.py (lazy pool, POST /internal/jobs/ping, GET /internal/jobs/{id}, non-prod only), app/worker.py. D-0025 (owner: lazy pool + internal route). Evaluator 2 rounds: 0 blockers; TD-0009..0011.
@@ -33,9 +38,3 @@ Done: D-0018 Redis caching scope (Phase 2); D-0019 append-only decisions/ADRs + 
 Tests run: make verify -> exit 0 (trace 0 errors, links 0 broken, append-only 0 errors)
 Files modified: .project/decisions.md, constitution.md, LEARNINGS.md, TECHNICAL_DEBT.md, discovery/scope.md, roadmap.md, architecture.md, tech-stack.md, workflows/*, AGENTS.md, Makefile, scripts/check-append-only.py, .github/workflows/verify.yml
 Notes: resume at FND-003. Spec 002 (Auth) is drafted only after spec 001 completes, with an owner interview first.
-
-### 2026-12-03 (session 3)
-Done: httpx2 (D-0014); scope discovery interview, 12 areas (D-0015, D-0016); overview, tech-stack, architecture, roadmap revised; ADR-0003 (GraphRAG/Neo4j), ADR-0004 (observability) Proposed; spec 001 amendment A1 (FR-FND-10..13, NFR-FND-05, AC-FND-12..15, tasks FND-011, FND-012)
-Tests run: make verify -> exit 0; trace check on A1 copy as Approved -> 0 errors; pytest unit -> 33 passed
-Files modified: .project/discovery/scope.md, overview.md, tech-stack.md, architecture.md, roadmap.md, decisions.md, specs/001-*, docs/adr/0003-*, 0004-*
-

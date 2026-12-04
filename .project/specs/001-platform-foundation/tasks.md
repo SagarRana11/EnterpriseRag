@@ -58,12 +58,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: Dockerfiles, docker-compose.yml with observability profile
   - Verify: docker compose up -d --wait && curl -f localhost:8000/health
   - Evidence:
-- [ ] Foundation/instrumentation/011 Instrumentation: OTel, Prometheus metrics, JSON + security logs (was FND-011)
+- [x] Foundation/instrumentation/011 Instrumentation: OTel, Prometheus metrics, JSON + security logs (was FND-011)
   - Covers: FR-FND-13, AC-FND-14
   - Depends on: Foundation/health-endpoint/003
   - Output: core/telemetry.py, core/metrics.py, JSON logging in core/logging.py, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_14
-  - Evidence:
+  - Evidence: 2026-12-05: `uv run pytest tests/unit -k ac_fnd_14` 13 passed (metrics count+latency by route template, unknown routes/methods bounded, OTel server span via in-memory exporter, /metrics and /health not traced, OTLP only with endpoint, JSON logs incl. extras/exc_info, security event_type, single JSON handler + arq fix, Langfuse reuses core provider); unit 97 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blockers; 1 major resolved by D-0029 (TD-0013); minors fixed. TD-0010, TD-0012 resolved. No live OTLP/Prometheus run (009/012).
 - [ ] Foundation/monitoring-profile/012 Monitoring Compose profile (was FND-012)
   - Covers: FR-FND-12, AC-FND-13
   - Depends on: Foundation/compose-stack/009, Foundation/instrumentation/011

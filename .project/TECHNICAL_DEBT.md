@@ -79,7 +79,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: arq CLI configures its own logging; our `configure_logging` in the startup hook adds a second handler.
 - Impact: Duplicated, mixed-format worker logs.
 - Proposed fix: Pass a log config to arq or make `configure_logging` replace handlers.
-- Target: Foundation/instrumentation/011.    Status: Open
+- Target: Foundation/instrumentation/011.    Status: Resolved (2026-12-05, Foundation/instrumentation/011: `configure_logging` clears arq handlers, keeps propagation; test_ac_fnd_14_configure_logging_single_json_handler)
 
 ### TD-0011 arq 0.25 uses deprecated redis `close()`
 - Type: dependency    Severity: low    Introduced: 2026-12-04, Foundation/arq-worker/005 (`backend/pyproject.toml`)
@@ -93,4 +93,11 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: With keys set, `Langfuse()` replaces the global OTel `TracerProvider` (verified: ProxyTracerProvider -> TracerProvider).
 - Impact: Foundation/instrumentation/011 OTel setup may conflict or send app spans to Langfuse.
 - Proposed fix: In 011 build one `TracerProvider` in core and pass it to Langfuse via `tracer_provider=`.
-- Target: Foundation/instrumentation/011.    Status: Open
+- Target: Foundation/instrumentation/011.    Status: Resolved (2026-12-05, Foundation/instrumentation/011: core/telemetry.py owns the provider, Langfuse gets `tracer_provider=`; test_ac_fnd_14_langfuse_reuses_core_provider)
+
+### TD-0013 `/metrics` reachable by anyone who can reach the API
+- Type: security    Severity: medium    Introduced: 2026-12-05, Foundation/instrumentation/011 (`backend/app/core/metrics.py`)
+- Description: Per D-0029 `/metrics` has no auth; internal-only exposure is not yet enforced anywhere.
+- Impact: Route names and traffic volumes visible if the API port is public.
+- Proposed fix: Block `/metrics` at the reverse proxy / network policy in deployment configs.
+- Target: deployment milestone (TBD).    Status: Open

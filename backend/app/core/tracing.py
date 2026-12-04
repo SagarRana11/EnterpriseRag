@@ -31,12 +31,16 @@ _client: TraceClient | None = None
 def _langfuse_client(settings: Settings) -> TraceClient:
     from langfuse import Langfuse
 
+    from app.core.telemetry import tracer_provider
+
     assert settings.langfuse_secret_key is not None  # noqa: S101  # guarded by configure_tracing
     client = Langfuse(
         public_key=settings.langfuse_public_key,
         secret_key=settings.langfuse_secret_key.get_secret_value(),
         host=settings.langfuse_host,
         environment=settings.app_env,
+        # Share core's provider; Langfuse's default filter exports only LLM spans (TD-0012).
+        tracer_provider=tracer_provider(),
     )
     return cast(TraceClient, client)
 
