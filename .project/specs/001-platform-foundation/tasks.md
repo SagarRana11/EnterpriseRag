@@ -52,12 +52,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: sibling repo RAG_FRONTEND (D-0028): Next.js TS app, health page, Vitest test
   - Verify: cd ../RAG_FRONTEND && npm test
   - Evidence: 2026-12-04: `npm test` 9 passed (HealthStatus healthy/503 unhealthy/unreachable incl. 500, bad shape, non-JSON/loading; /api/health proxy forwards status+body, reads API_URL at request time, 502 when down); lint, tsc, prettier clean; build OK; npm audit 0; live: next start + uvicorn -> /api/health 503 body passed through, /api/other 404. Evaluator: 0 blockers; 2 majors fixed (D-0027 deps; runtime route handler instead of build-time rewrite); minors fixed. Local Node 26, target 22 unverified locally. Moved to repo RAG_FRONTEND (D-0028); `make verify` there: 9 tests passed, build OK, audit 0.
-- [ ] Foundation/compose-stack/009 Docker Compose stack (was FND-009)
+- [x] Foundation/compose-stack/009 Docker Compose stack (was FND-009)
   - Covers: FR-FND-07, AC-FND-07, NFR-FND-04, FR-FND-11, NFR-FND-05, AC-FND-15
   - Depends on: Foundation/health-endpoint/003, Foundation/arq-worker/005, Foundation/frontend-skeleton/008
   - Output: Dockerfiles, docker-compose.yml with observability profile
   - Verify: docker compose up -d --wait && curl -f localhost:8000/health
-  - Evidence:
+  - Evidence: 2026-12-05: live under separate project (.env.example, alt ports): `docker compose up -d --build --wait` all 7 core services healthy; /health 200 all deps ok; frontend /api/health proxied 200; POST /internal/jobs/ping -> worker -> pong; worker logs single JSON lines; alembic ran on api start; `--profile observability` Langfuse 3.227.1 /api/public/health 200; api/frontend non-root; ports 127.0.0.1 only. AC-FND-15: `make check-compose` core limits 4.62 GiB (test_compose_budget.py 5 cases). Unit 102 passed; ruff, mypy clean; make verify exit 0. Evaluator (own live run): 0 blocker/major; minors fixed or TD-0014, TD-0015.
 - [x] Foundation/instrumentation/011 Instrumentation: OTel, Prometheus metrics, JSON + security logs (was FND-011)
   - Covers: FR-FND-13, AC-FND-14
   - Depends on: Foundation/health-endpoint/003

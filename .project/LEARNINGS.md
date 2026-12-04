@@ -15,6 +15,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0009 Verify image tags exist before pinning
+Date: 2026-12-05    Area: tooling
+What happened: A guessed `minio/minio:RELEASE...` tag failed to pull; Docker Hub `minio/minio` no longer exists. Fixed by pinning a digest of an image already proven locally.
+Lesson: Pin only tags/digests confirmed by a pull or a working local container (C-AI-1); never guess release tags.
+Refs: Foundation/compose-stack/009, docker-compose.yml
+
 ### L-0008 OTel FastAPI `excluded_urls` matches the full URL
 Date: 2026-12-05    Area: library:opentelemetry
 What happened: `^/metrics$` did not exclude `/metrics`; patterns are regex-searched against `http://host/metrics`.

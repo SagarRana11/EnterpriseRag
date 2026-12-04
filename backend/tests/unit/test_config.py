@@ -94,6 +94,15 @@ def test_ac_fnd_03_env_example_lists_every_field() -> None:
         "QDRANT_PORT",
         "NEO4J_HTTP_PORT",
         "NEO4J_BOLT_PORT",
+        "API_PORT",
+        "FRONTEND_PORT",
+        "LANGFUSE_PORT",
+        "LANGFUSE_SALT",
+        "LANGFUSE_ENCRYPTION_KEY",
+        "LANGFUSE_NEXTAUTH_SECRET",
+        "CLICKHOUSE_PASSWORD",
+        "MINIO_ROOT_PASSWORD",
+        "COMPOSE_OTEL_EXPORTER_OTLP_ENDPOINT",
     }
     assert keys - compose_only == {name.upper() for name in Settings.model_fields}
 

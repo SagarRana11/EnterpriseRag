@@ -4,14 +4,14 @@
 Phase: Phase 1, roadmap step 1 (Foundation): implementing
 Active spec: specs/001-platform-foundation (Approved, A1)
 Active milestone: Foundation (branch feat/foundation)
-Active task: Foundation/compose-stack/009 [ ] (Foundation/001..008, 011 [x]; order per plan: 009 -> 012 -> 010)
+Active task: Foundation/monitoring-profile/012 [ ] (Foundation/001..009, 011 [x]; order per plan: 012 -> 010)
 Blockers: none
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 2); cache threshold/TTL/vector mechanism (Phase 2, D-0018); compliance
-Next action: Foundation/compose-stack/009 (Dockerfiles, api/worker/frontend in Compose, observability profile, memory limits AC-FND-15). Owner: approve commit for 011. Owner: approve commits for 008 (RAG_PROJ docs + RAG_FRONTEND initial commit); add RAG_FRONTEND remote. Owner: align .env with .env.example and recreate containers so `make verify-integration` passes.
+Next action: Foundation/monitoring-profile/012 (Prometheus, Grafana, Loki, cAdvisor, OTel collector profile, AC-FND-13). Owner: add Langfuse-profile secrets and API/FRONTEND ports to .env (see .env.example). Owner: approve commits for 008 (RAG_PROJ docs + RAG_FRONTEND initial commit); add RAG_FRONTEND remote. Owner: align .env with .env.example and recreate containers so `make verify-integration` passes.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-05 (session 8)
-Done: Foundation/instrumentation/011: core/telemetry.py (one OTel TracerProvider, OTLP export only with OTEL_EXPORTER_OTLP_ENDPOINT, FastAPI instrumented, /health,/metrics excluded), core/metrics.py (/metrics, request count + latency by route template), JSON logging + `security` logger (event_type=security). TD-0010, TD-0012 resolved; TD-0013 added. D-0029 (owner: /metrics JWT-exempt, internal only). L-0008. Deps from A1 list: opentelemetry-sdk, -instrumentation-fastapi, -exporter-otlp-proto-http, prometheus-client. Evaluator: 0 blockers, 1 major (D-0029), minors fixed.
+Done: Foundation/compose-stack/009: backend + frontend Dockerfiles, api/worker/frontend in Compose (in-network URLs, migrations on api start), `observability` profile (Langfuse 3.227.1, ClickHouse, MinIO), memory limits 4.62 GiB checked by `make check-compose`; live-validated under a separate project; TD-0014, TD-0015, L-0009. Foundation/instrumentation/011: core/telemetry.py (one OTel TracerProvider, OTLP export only with OTEL_EXPORTER_OTLP_ENDPOINT, FastAPI instrumented, /health,/metrics excluded), core/metrics.py (/metrics, request count + latency by route template), JSON logging + `security` logger (event_type=security). TD-0010, TD-0012 resolved; TD-0013 added. D-0029 (owner: /metrics JWT-exempt, internal only). L-0008. Deps from A1 list: opentelemetry-sdk, -instrumentation-fastapi, -exporter-otlp-proto-http, prometheus-client. Evaluator: 0 blockers, 1 major (D-0029), minors fixed.
 Tests run: unit 97 passed; ruff, mypy clean; make verify exit 0.
 Files modified: backend/app/core/{telemetry,metrics,logging,tracing,config}.py, app/{main,worker}.py, tests/unit/test_instrumentation.py, pyproject.toml, uv.lock, .env.example, docs/getting-started.md, decisions.md, TECHNICAL_DEBT.md, LEARNINGS.md, tasks.md
 

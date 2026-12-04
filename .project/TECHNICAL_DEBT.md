@@ -101,3 +101,17 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Route names and traffic volumes visible if the API port is public.
 - Proposed fix: Block `/metrics` at the reverse proxy / network policy in deployment configs.
 - Target: deployment milestone (TBD).    Status: Open
+
+### TD-0014 Floating base and service image tags
+- Type: dependency    Severity: low    Introduced: 2026-12-05, Foundation/compose-stack/009 (`backend/Dockerfile`, `../RAG_FRONTEND/Dockerfile`, `docker-compose.yml`)
+- Description: `python:3.12-slim`, `ghcr.io/astral-sh/uv:0.9`, `node:22-alpine`, `neo4j:5-community` are not pinned to a patch version or digest (Qdrant: TD-0008).
+- Impact: Rebuilds can pick up changed images; non-reproducible builds.
+- Proposed fix: Pin patch versions or digests; let a dependency bot bump them.
+- Target: Foundation/verify-and-ci/010 or later.    Status: Open
+
+### TD-0015 Langfuse shares the core Postgres database and role
+- Type: security    Severity: low    Introduced: 2026-12-05, Foundation/compose-stack/009 (`docker-compose.yml`)
+- Description: Profile `observability` puts Langfuse in schema `langfuse` of the `rag` database with the app's credentials; `langfuse-worker` has no healthcheck.
+- Impact: Larger blast radius if Langfuse is compromised; worker failure not visible in `docker compose ps`.
+- Proposed fix: Dedicated database and role via a Postgres init script; add a verified worker healthcheck.
+- Target: before any shared/non-local deployment.    Status: Open
