@@ -24,6 +24,15 @@ class Settings(BaseSettings):
     neo4j_password: SecretStr = Field(min_length=1)
     # Spec 001 proposes 2 s; final value TBD - Requires confirmation.
     health_check_timeout_s: float = Field(default=2.0, gt=0)
+    # Tracing is off unless both keys are set (FR-FND-06).
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: str = "http://localhost:3000"
+
+    @field_validator("langfuse_public_key", "langfuse_secret_key", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        return None if isinstance(value, str) and not value.strip() else value
 
     @field_validator("log_level", mode="before")
     @classmethod

@@ -6,15 +6,22 @@ from app.core.config import load_settings
 from app.core.jobs import ping
 from app.core.logging import configure_logging
 from app.core.queue import redis_settings
+from app.core.tracing import configure_tracing, shutdown_tracing
 
 _settings = load_settings()  # fails fast, naming missing keys (FR-FND-03)
 
 
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging(_settings.log_level)
+    configure_tracing(_settings)
+
+
+async def shutdown(ctx: dict[str, Any]) -> None:
+    shutdown_tracing()
 
 
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [ping]
     on_startup = startup
+    on_shutdown = shutdown
     redis_settings = redis_settings(_settings)

@@ -9,6 +9,7 @@ from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.queue import close_queue
 from app.core.queue import router as jobs_router
+from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import router as auth_router
 from app.modules.conversation.api import router as conversation_router
@@ -23,12 +24,16 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = load_settings()  # fails fast, naming missing keys (FR-FND-03)
     configure_logging(settings.log_level)
     app.state.settings = settings
+    configure_tracing(settings)
     app.state.queue = None
     app.state.queue_lock = asyncio.Lock()
     try:
         yield
     finally:
-        await close_queue(app.state)
+        try:
+            await close_queue(app.state)
+        finally:
+            shutdown_tracing()
 
 
 app = FastAPI(title="EnterpriseRag", lifespan=lifespan)

@@ -15,6 +15,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0007 OTel global provider needs a fresh `Once` to reset in tests
+Date: 2026-12-04    Area: library:opentelemetry
+What happened: Restoring `trace._TRACER_PROVIDER_SET_ONCE` by reference did not undo Langfuse's provider takeover; the `Once` object is mutated in place.
+Lesson: In tests, monkeypatch `_TRACER_PROVIDER` and replace `_TRACER_PROVIDER_SET_ONCE` with a new `Once()`; verify with a follow-up assertion.
+Refs: Foundation/langfuse-tracing/006, TD-0012, backend/tests/unit/test_tracing.py
+
 ### L-0006 FastAPI `app.routes` hides included routers' paths
 Date: 2026-12-04    Area: library:fastapi
 What happened: A test checking `"/health" in {r.path for r in app.routes}` failed: this FastAPI version wraps included routers as `_IncludedRouter` without `path`.

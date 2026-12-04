@@ -87,3 +87,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Breaks if redis-py removes `close()`.
 - Proposed fix: Upgrade arq when a release uses `aclose()`; else pin redis below the removal version.
 - Target: Foundation/verify-and-ci/010.    Status: Open
+
+### TD-0012 Langfuse installs the global OpenTelemetry tracer provider
+- Type: architecture    Severity: medium    Introduced: 2026-12-04, Foundation/langfuse-tracing/006 (`backend/app/core/tracing.py`)
+- Description: With keys set, `Langfuse()` replaces the global OTel `TracerProvider` (verified: ProxyTracerProvider -> TracerProvider).
+- Impact: Foundation/instrumentation/011 OTel setup may conflict or send app spans to Langfuse.
+- Proposed fix: In 011 build one `TracerProvider` in core and pass it to Langfuse via `tracer_provider=`.
+- Target: Foundation/instrumentation/011.    Status: Open

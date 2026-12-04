@@ -14,6 +14,7 @@ cp .env.example .env
 Edit `.env`:
 - Set `POSTGRES_PASSWORD` and `NEO4J_PASSWORD`. The password in `DATABASE_URL` must equal `POSTGRES_PASSWORD`.
 - If a host port is taken (another project's Postgres on 5432, Redis on 6379), change the `*_PORT` value **and** the matching URL.
+- Optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse; leave blank to disable tracing.
 
 The backend reads process env only, never `.env` implicitly; pass it with `uv run --env-file ../.env` (L-0002).
 

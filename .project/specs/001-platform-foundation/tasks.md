@@ -34,12 +34,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: backend/app/worker.py, enqueue path, integration test
   - Verify: make verify-integration
   - Evidence: 2026-12-04: unit 55 passed (ruff, mypy clean); `uv run --env-file ../.env.example pytest -m integration tests/integration/test_worker_live.py` 1 passed (API POST /internal/jobs/ping -> real WorkerSettings -> GET result pong); CLI smoke `arq app.worker.WorkerSettings` returned pong; make verify exit 0. Evaluator 2 rounds: 1 major fixed (D-0025), minors fixed or TD-0009..0011. Full `make verify-integration` blocked by local .env/container credential mismatch (other tests).
-- [ ] Foundation/langfuse-tracing/006 Langfuse tracing wrapper (was FND-006)
+- [x] Foundation/langfuse-tracing/006 Langfuse tracing wrapper (was FND-006)
   - Covers: FR-FND-06, AC-FND-06
   - Depends on: Foundation/settings/002
   - Output: core/tracing.py, unit tests with fake client
   - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_06
-  - Evidence:
+  - Evidence: 2026-12-04: `uv run pytest tests/unit -k ac_fnd_06` 9 passed (fake client: no-op without keys incl. blank, spans with keys, errors propagate, generators rejected, one startup log line); full unit 64 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blocker/major, 4 minors fixed; TD-0012.
 - [ ] Foundation/boundary-check/007 Module boundary check (was FND-007)
   - Covers: NFR-FND-02, AC-FND-10
   - Depends on: Foundation/scaffold-backend/001
