@@ -31,12 +31,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     configure_telemetry(settings, service_name="enterprise-rag-api")
     configure_tracing(settings)  # after telemetry: Langfuse reuses its provider
+    app.state.db_engine = create_engine(settings)  # lazy: connects on first use
     if settings.admin_email is not None:
-        engine = create_engine(settings)
-        try:
-            await seed_admin(engine, settings)  # FR-AUTH-02
-        finally:
-            await engine.dispose()
+        await seed_admin(app.state.db_engine, settings)  # FR-AUTH-02
     app.state.queue = None
     app.state.queue_lock = asyncio.Lock()
     try:
@@ -45,6 +42,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             await close_queue(app.state)
         finally:
+            await app.state.db_engine.dispose()
             shutdown_tracing()
             shutdown_telemetry()
 

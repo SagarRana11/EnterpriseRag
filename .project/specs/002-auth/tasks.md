@@ -28,12 +28,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: auth.service seed function, main.py lifespan, unit + integration tests
   - Verify: cd backend && uv run pytest -k ac_auth_02
   - Evidence: 2026-12-06 red first (2 failed); unit 137 passed; integration (seed + schema + migrations) 10 passed on disposable postgres:18.6; `make verify` exit 0. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 1 major fixed (TD-0018 marked Resolved); minors fixed: advisory lock serialises replica seeding, concurrent-seed test, Phase 1 any-tenant admin check commented (D-0032); answered: half-set ADMIN pair rejected by settings (001); skipped: main.py checks admin_email only (seed re-checks both).
-- [ ] Auth/login-tokens/005 Login, access JWT, refresh rotation with reuse detection, logout, /auth/me
+- [x] Auth/login-tokens/005 Login, access JWT, refresh rotation with reuse detection, logout, /auth/me
   - Covers: FR-AUTH-03, FR-AUTH-04, FR-AUTH-05, FR-AUTH-06, FR-AUTH-11, BR-AUTH-05, AC-AUTH-03, AC-AUTH-04, AC-AUTH-05
   - Depends on: Auth/admin-seed/004
   - Output: modules/auth/{api,service,schemas,repository}.py, tests
-  - Verify: cd backend && uv run pytest -k "ac_auth_03 or ac_auth_04 or ac_auth_05"
-  - Evidence:
+  - Verify: cd backend && uv run pytest -k "ac_auth_03 or ac_auth_04 or ac_auth_05 or fr_auth_04 or fr_auth_11"
+  - Evidence: 2026-12-06 red first (collection error); unit 163 passed; integration (tokens + seed + schema + migrations) 13 passed on disposable postgres:18.6 incl. concurrent refresh (one wins, family revoked); `make verify` exit 0. Async tests via local `sync` wrapper (no pytest-asyncio dep). /auth/logout requires bearer (FR-AUTH-07) and revokes only the caller's token. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 5 minor; fixed: access-token tenant_id claim must match user row; accepted: malformed email → 422 (format only, no existence leak), refresh after logout counts as reuse and revokes all user tokens (FR-AUTH-05 literal), zero exp leeway (single host; revisit Phase 2); deferred to 006: expose current-user dependency for other modules.
 - [ ] Auth/require-user/006 JWT dependency, role guard, must-change-password gate; protect internal jobs
   - Covers: FR-AUTH-07, FR-AUTH-10, FR-AUTH-14, NFR-AUTH-03, AC-AUTH-06, AC-AUTH-11
   - Depends on: Auth/login-tokens/005
