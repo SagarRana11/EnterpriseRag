@@ -22,6 +22,7 @@ def _settings(url: str) -> Settings:
         neo4j_url="bolt://x",
         neo4j_user="u",
         neo4j_password=SecretStr("p"),
+        jwt_secret=SecretStr("x" * 32),
     )
 
 

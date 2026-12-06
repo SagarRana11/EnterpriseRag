@@ -14,6 +14,8 @@ cp .env.example .env
 Edit `.env`:
 - Set `POSTGRES_PASSWORD` (URL-safe characters only) and `NEO4J_PASSWORD`. The password in `DATABASE_URL` must equal `POSTGRES_PASSWORD`.
 - Set the profile secrets (`LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_NEXTAUTH_SECRET`, `CLICKHOUSE_PASSWORD`, `MINIO_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`); Compose requires them even with the profiles off. Generate with `openssl rand -hex 32`.
+- Set `JWT_SECRET` (required, at least 32 bytes; `openssl rand -hex 32`). The api and `docker compose` refuse to start without it; an existing `.env` must add it.
+- Optional: set both `ADMIN_EMAIL` and `ADMIN_PASSWORD` (one alone is rejected) to create the first Admin on api start (only when no Admin exists). Other auth settings have working defaults; see the Auth block in `.env.example`.
 - If a host port is taken (another project's Postgres on 5432, Redis on 6379), change the `*_PORT` value **and** the matching URL.
 - Optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse; leave blank to disable tracing.
 - Optional: set `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`) to export OpenTelemetry spans; blank keeps them in-process. Logs are JSON on stdout. Prometheus metrics: `GET /metrics` (internal only, D-0029).

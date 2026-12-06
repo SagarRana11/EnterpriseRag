@@ -17,6 +17,7 @@ ENV = {
     "NEO4J_URL": "bolt://n",
     "NEO4J_USER": "u",
     "NEO4J_PASSWORD": "p",
+    "JWT_SECRET": "x" * 32,
 }
 
 
@@ -32,6 +33,7 @@ def test_ac_fnd_05_redis_settings_from_url() -> None:
         neo4j_url="x",
         neo4j_user="u",
         neo4j_password=SecretStr("p"),
+        jwt_secret=SecretStr("x" * 32),
     )
     rs = redis_settings(s)
     assert (rs.host, rs.port, rs.database) == ("cache", 6380, 2)

@@ -4,12 +4,12 @@ Task IDs: `Milestone/task-name/NNN` (D-0023).
 
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
-- [ ] Auth/deps-and-settings/001 Add pyjwt, pwdlib[argon2], email-validator; auth settings
+- [x] Auth/deps-and-settings/001 Add pyjwt, pwdlib[argon2], email-validator; auth settings
   - Covers: NFR-AUTH-02, AC-AUTH-13
   - Depends on: -
   - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k ac_auth_13
-  - Evidence:
+  - Evidence: 2026-12-06 red first (6 failed); `uv run pytest tests/unit -k ac_auth_13` → 10 passed; `make verify` exit 0 (unit 118 passed, ruff/mypy clean, pip-audit + npm audit clean, frontend verify); `docker compose --env-file .env.example config -q` ok. Deps: pyjwt 2.15.1, pwdlib 0.4.2 (argon2), email-validator 2.4.0. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 5 minor; fixed: ADMIN_EMAIL typed EmailStr, half-set ADMIN pair rejected (load_settings now reports model-level errors), getting-started notes existing .env needs JWT_SECRET and points to .env.example; test_health noqa cosmetic skipped. Argon2id half of AC-AUTH-13 in Auth/password-hashing/003.
 - [ ] Auth/schema-migration/002 Tenants, users, refresh_tokens tables + default tenant
   - Covers: FR-AUTH-01, AC-AUTH-01, BR-AUTH-02
   - Depends on: Auth/deps-and-settings/001

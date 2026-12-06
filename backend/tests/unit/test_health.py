@@ -96,6 +96,7 @@ def test_ac_fnd_02_build_checks_covers_dependencies() -> None:
         neo4j_url="bolt://h",
         neo4j_user="u",
         neo4j_password="p",  # type: ignore[arg-type]  # noqa: S106
+        jwt_secret="x" * 32,  # type: ignore[arg-type]
     )
     assert set(build_checks(settings)) == set(DEPENDENCIES)
 

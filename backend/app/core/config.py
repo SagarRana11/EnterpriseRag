@@ -1,6 +1,7 @@
-from typing import Literal
+from typing import Literal, Self
+from uuid import UUID
 
-from pydantic import Field, SecretStr, ValidationError, field_validator
+from pydantic import EmailStr, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -31,12 +32,45 @@ class Settings(BaseSettings):
     # OTel spans are exported only when an endpoint is set (FR-FND-13).
     otel_exporter_otlp_endpoint: str | None = None
 
+    # Auth (spec 002, D-0033).
+    jwt_secret: SecretStr
+    access_token_minutes: int = Field(default=15, gt=0)
+    refresh_token_days: int = Field(default=7, gt=0)
+    # First Admin is seeded only when both are set (FR-AUTH-02).
+    admin_email: EmailStr | None = None
+    admin_password: SecretStr | None = None
+    auth_lockout_threshold: int = Field(default=5, gt=0)
+    auth_lockout_minutes: int = Field(default=15, gt=0)
+    rate_limit_per_minute: int = Field(default=20, gt=0)
+    login_rate_limit_per_minute: int = Field(default=10, gt=0)
+    # Phase 1 serves one seeded tenant (D-0032).
+    default_tenant_id: UUID = UUID("00000000-0000-0000-0000-000000000001")
+
     @field_validator(
-        "langfuse_public_key", "langfuse_secret_key", "otel_exporter_otlp_endpoint", mode="before"
+        "langfuse_public_key",
+        "langfuse_secret_key",
+        "otel_exporter_otlp_endpoint",
+        "admin_email",
+        "admin_password",
+        mode="before",
     )
     @classmethod
     def _blank_is_unset(cls, value: object) -> object:
         return None if isinstance(value, str) and not value.strip() else value
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def _jwt_secret_min_bytes(cls, value: SecretStr) -> SecretStr:
+        # NFR-AUTH-02: HS256 key of at least 256 bits.
+        if len(value.get_secret_value().encode()) < 32:
+            raise ValueError("must be at least 32 bytes")
+        return value
+
+    @model_validator(mode="after")
+    def _admin_pair_complete(self) -> Self:
+        if (self.admin_email is None) != (self.admin_password is None):
+            raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be set together")
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod
@@ -54,5 +88,9 @@ def load_settings() -> Settings:
     try:
         return Settings()  # type: ignore[call-arg]  # L-0003
     except ValidationError as exc:
-        problems = sorted(f"{str(err['loc'][0]).upper()} ({err['type']})" for err in exc.errors())
+        # Model-level rules (no field loc) report their message instead of a key name.
+        problems = sorted(
+            f"{str(err['loc'][0]).upper()} ({err['type']})" if err["loc"] else err["msg"]
+            for err in exc.errors()
+        )
         raise ConfigError("Invalid configuration: " + ", ".join(problems)) from None

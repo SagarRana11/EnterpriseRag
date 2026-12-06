@@ -31,6 +31,7 @@ def _settings(endpoint: str | None = None) -> Settings:
         neo4j_url="x",
         neo4j_user="u",
         neo4j_password=SecretStr("p"),
+        jwt_secret=SecretStr("x" * 32),
         otel_exporter_otlp_endpoint=endpoint,
     )
 
