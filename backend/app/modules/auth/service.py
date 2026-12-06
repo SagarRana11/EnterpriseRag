@@ -15,8 +15,8 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
 from app.modules.auth.models import RefreshToken, Role, Tenant, User
-from app.modules.auth.repository import AuthRepository, SqlAuthRepository
-from app.modules.auth.schemas import CurrentUser, TokenPair
+from app.modules.auth.repository import AuthRepository, DuplicateEmailError, SqlAuthRepository
+from app.modules.auth.schemas import CurrentUser, TokenPair, UserOut
 from app.modules.auth.security import (
     create_access_token,
     decode_access_token,
@@ -28,6 +28,15 @@ from app.modules.auth.security import (
 
 __all__ = [
     "AuthError",
+    "ConflictError",
+    "NotFoundError",
+    "UserOut",
+    "change_password",
+    "create_user",
+    "get_user",
+    "list_users",
+    "reset_password",
+    "update_user",
     "CurrentUser",
     "TenantMissingError",
     "TokenPair",
@@ -53,6 +62,14 @@ _SEED_LOCK_KEY = 0x0A0D_5EED
 
 class AuthError(Exception):
     """Credentials or token rejected. Callers answer with one generic 401."""
+
+
+class ConflictError(Exception):
+    """Request conflicts with current state: duplicate email or BR-AUTH-03."""
+
+
+class NotFoundError(Exception):
+    """No such user in the caller's tenant."""
 
 
 class TenantMissingError(RuntimeError):
@@ -197,6 +214,127 @@ async def current_user(
         tenant_id=user.tenant_id,
         must_change_password=user.must_change_password,
     )
+
+
+def _user_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        role=user.role.value,
+        tenant_id=user.tenant_id,
+        is_active=user.is_active,
+        must_change_password=user.must_change_password,
+    )
+
+
+async def create_user(
+    repo: AuthRepository, admin: CurrentUser, email: str, password: str, role: Role | str
+) -> UserOut:
+    """FR-AUTH-08 / BR-AUTH-01: Admin creates a user with a temporary password."""
+    user = User(
+        tenant_id=admin.tenant_id,
+        email=email.lower(),
+        password_hash=hash_password(password),
+        role=Role(role),
+        is_active=True,
+        must_change_password=True,
+        failed_logins=0,
+    )
+    try:
+        await repo.add_user(user)
+    except DuplicateEmailError as exc:
+        raise ConflictError("email already exists") from exc
+    await repo.commit()
+    return _user_out(user)
+
+
+async def list_users(repo: AuthRepository, admin: CurrentUser) -> list[UserOut]:
+    return [_user_out(u) for u in await repo.list_users(admin.tenant_id)]
+
+
+async def _tenant_user(
+    repo: AuthRepository, admin: CurrentUser, user_id: uuid.UUID, *, lock: bool = True
+) -> User:
+    user = await (repo.user_by_id_for_update(user_id) if lock else repo.user_by_id(user_id))
+    if user is None or user.tenant_id != admin.tenant_id:
+        raise NotFoundError
+    return user
+
+
+async def get_user(repo: AuthRepository, admin: CurrentUser, user_id: uuid.UUID) -> UserOut:
+    return _user_out(await _tenant_user(repo, admin, user_id, lock=False))
+
+
+async def update_user(
+    repo: AuthRepository,
+    admin: CurrentUser,
+    user_id: uuid.UUID,
+    *,
+    role: Role | str | None,
+    is_active: bool | None,
+    now: datetime | None = None,
+) -> UserOut:
+    """FR-AUTH-08: change role or enable/disable, guarding BR-AUTH-03."""
+    new_role = Role(role) if role is not None else None
+    admin_ids = await repo.active_admin_ids_for_update(admin.tenant_id)
+    if admin.id not in admin_ids:
+        # Caller was demoted or disabled after require_admin ran; the lock makes this final.
+        raise ConflictError("caller is no longer an active admin")
+    user = await _tenant_user(repo, admin, user_id)
+    demoting = user.role == Role.ADMIN and new_role == Role.USER
+    disabling = user.is_active and is_active is False
+    if demoting or disabling:
+        if user.id == admin.id:
+            raise ConflictError("admins cannot demote or disable themselves")
+        if user.is_active and user.role == Role.ADMIN and admin_ids == [user.id]:
+            raise ConflictError("the last active admin cannot be demoted or disabled")
+    if new_role is not None:
+        user.role = new_role
+    if is_active is not None:
+        user.is_active = is_active
+    if disabling:
+        await repo.revoke_user_tokens(user.id, now or _utcnow())  # BR-AUTH-05
+    await repo.commit()
+    return _user_out(user)
+
+
+async def reset_password(
+    repo: AuthRepository,
+    admin: CurrentUser,
+    user_id: uuid.UUID,
+    password: str,
+    now: datetime | None = None,
+) -> None:
+    """FR-AUTH-08: temporary password, forced change, sessions revoked, lockout cleared."""
+    user = await _tenant_user(repo, admin, user_id)
+    user.password_hash = hash_password(password)
+    user.must_change_password = True
+    user.failed_logins = 0
+    user.locked_until = None
+    await repo.revoke_user_tokens(user.id, now or _utcnow())
+    await repo.commit()
+
+
+async def change_password(
+    repo: AuthRepository,
+    settings: Settings,
+    caller: CurrentUser,
+    current_password: str,
+    new_password: str,
+    now: datetime | None = None,
+) -> TokenPair:
+    """FR-AUTH-09. All refresh tokens are revoked and a fresh pair returned: the server
+    cannot tell which refresh token the caller holds, so this keeps only the new session."""
+    now = now or _utcnow()
+    user = await repo.user_by_id_for_update(caller.id)
+    if user is None or not user.is_active:
+        raise AuthError
+    if not verify_password(current_password, user.password_hash):
+        raise AuthError
+    user.password_hash = hash_password(new_password)
+    user.must_change_password = False
+    await repo.revoke_user_tokens(user.id, now)
+    return await _issue(repo, settings, user, uuid.uuid4(), now)
 
 
 # FastAPI dependencies: the public way for routes in any module to require a user.

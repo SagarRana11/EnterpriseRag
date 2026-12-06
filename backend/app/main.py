@@ -15,6 +15,7 @@ from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
+from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
 from app.modules.auth.service import require_admin, require_user, seed_admin
 from app.modules.conversation.api import router as conversation_router
@@ -56,6 +57,7 @@ instrument_app(app)
 app.include_router(health_router)
 app.include_router(metrics_router)
 app.include_router(auth_router)  # guards its own routes
+app.include_router(admin_router)  # require_admin on the router
 # FR-AUTH-14: prod 404 runs first so the route stays hidden (D-0025).
 app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
 for router in (

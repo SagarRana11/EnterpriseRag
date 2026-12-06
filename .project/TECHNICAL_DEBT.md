@@ -150,3 +150,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Small timing signal for email existence; an attacker can slow one victim's logins.
 - Proposed fix: Verify without the lock, then re-select `FOR UPDATE` only to update the counter; consider a no-op write on unknown email. Per-IP login rate limit (Auth/rate-limit/009) reduces both.
 - Target: after Auth/rate-limit/009, re-assess.    Status: Open
+
+### TD-0021 Wrong current password on /auth/password is not counted toward lockout
+- Type: security    Severity: low    Introduced: 2026-12-07, Auth/user-management/008 (`modules/auth/service.py` change_password)
+- Description: A holder of a stolen access token can guess the current password; failures do not increment `failed_logins`.
+- Impact: Guessing limited only by the per-user rate limit (Auth/rate-limit/009) and the 15-minute access token lifetime.
+- Proposed fix: Count failures in change_password toward FR-AUTH-12 lockout (needs owner confirmation: locks the account mid-session).
+- Target: re-assess after Auth/rate-limit/009.    Status: Open

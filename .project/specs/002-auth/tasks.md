@@ -46,12 +46,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: service lockout logic, tests with frozen clock
   - Verify: cd backend && uv run pytest -k ac_auth_09
   - Evidence: 2026-12-07 red first (4 failed); unit 180 passed; integration (tokens incl. lockout persists + seed + schema + migrations) 14 passed on disposable postgres:18.6; `make verify` exit 0. User row `FOR UPDATE` in login; counter resets on lock and on success. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 4 minor; fixed: tests for locked path running hash check and inactive user; logged TD-0020 (commit timing signal, row lock during verify).
-- [ ] Auth/user-management/008 Admin user CRUD, password reset, own password change
+- [x] Auth/user-management/008 Admin user CRUD, password reset, own password change
   - Covers: FR-AUTH-08, FR-AUTH-09, BR-AUTH-01, BR-AUTH-03, AC-AUTH-07, AC-AUTH-08
   - Depends on: Auth/require-user/006
   - Output: admin routes, password routes, tests
-  - Verify: cd backend && uv run pytest -k "ac_auth_07 or ac_auth_08"
-  - Evidence:
+  - Verify: cd backend && uv run pytest -k "ac_auth_07 or ac_auth_08 or br_auth_03"
+  - Evidence: 2026-12-07 red first (collection error); unit 197 passed; integration (tokens incl. user mgmt, change password, concurrent mutual demotion + seed + schema + migrations) 17 passed on disposable postgres:18.6; `make verify` exit 0. D-0035 (409 for BR-AUTH-03; password change returns fresh pair). Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 6 minor; fixed: caller must still be an active admin under the lock, GET user without row lock, live tests for change password and concurrent demotion; logged TD-0021 (wrong current password not counted); no change: email lower-casing, demotion keeps tokens (role re-read per request).
 - [ ] Auth/rate-limit/009 Per-user and per-IP login rate limiting in Redis
   - Covers: FR-AUTH-13, NFR-AUTH-05, AC-AUTH-10
   - Depends on: Auth/require-user/006

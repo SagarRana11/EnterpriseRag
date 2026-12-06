@@ -4,10 +4,10 @@
 Phase: Phase 1, roadmap step 2 (Auth): spec 002 planned (G1)
 Active spec: [002-auth](specs/002-auth/spec.md) Approved (D-0033, D-0034)
 Active milestone: Auth (branch feat/auth); Foundation done on feat/foundation (not pushed/merged)
-Active task: none (Auth/001..007 [x]); next Auth/user-management/008
+Active task: none (Auth/001..008 [x]); next Auth/rate-limit/009
 Blockers: none
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: Auth/user-management/008; Auth is the first tenant-ready milestone (`tenant_id` claim + seeded default tenant, D-0032). Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (profile secrets, ports).
+Next action: Auth/rate-limit/009; Auth is the first tenant-ready milestone (`tenant_id` claim + seeded default tenant, D-0032). Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (profile secrets, ports).
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-05/06 (session 8)

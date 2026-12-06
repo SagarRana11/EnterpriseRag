@@ -11,6 +11,7 @@ from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.modules.auth.models import RefreshToken, Role, User
+from app.modules.auth.repository import DuplicateEmailError
 from app.modules.auth.security import hash_password
 
 TENANT = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -70,6 +71,32 @@ class FakeRepo:
         for t in self.tokens.values():
             if t.user_id == user_id and t.revoked_at is None:
                 t.revoked_at = now
+
+    async def add_user(self, user: User) -> None:
+        if any(
+            u.tenant_id == user.tenant_id and u.email.lower() == user.email.lower()
+            for u in self.users.values()
+        ):
+            raise DuplicateEmailError
+        user.id = user.id or uuid.uuid4()
+        user.is_active = True if user.is_active is None else user.is_active
+        user.failed_logins = user.failed_logins or 0
+        self.users[user.id] = user
+
+    async def list_users(self, tenant_id: uuid.UUID) -> list[User]:
+        return sorted(
+            (u for u in self.users.values() if u.tenant_id == tenant_id), key=lambda u: u.email
+        )
+
+    async def user_by_id_for_update(self, user_id: uuid.UUID) -> User | None:
+        return self.users.get(user_id)
+
+    async def active_admin_ids_for_update(self, tenant_id: uuid.UUID) -> list[uuid.UUID]:
+        return [
+            u.id
+            for u in self.users.values()
+            if u.tenant_id == tenant_id and u.role == Role.ADMIN and u.is_active
+        ]
 
     async def commit(self) -> None:
         self.commits += 1

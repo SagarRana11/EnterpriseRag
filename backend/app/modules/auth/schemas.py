@@ -1,6 +1,7 @@
 """Public request/response contracts of the auth module."""
 
 import uuid
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -27,4 +28,38 @@ class CurrentUser(BaseModel):
     email: str
     role: str
     tenant_id: uuid.UUID
+    must_change_password: bool
+
+
+# BR-AUTH-04 bounds, mirrored from security.py so invalid input fails as 422 early.
+NewPassword = Annotated[str, Field(min_length=12, max_length=128)]
+RoleName = Literal["admin", "user"]
+
+
+class CreateUserRequest(BaseModel):
+    email: EmailStr
+    password: NewPassword  # temporary; user must change it (FR-AUTH-08)
+    role: RoleName = "user"
+
+
+class UpdateUserRequest(BaseModel):
+    role: RoleName | None = None
+    is_active: bool | None = None
+
+
+class ResetPasswordRequest(BaseModel):
+    password: NewPassword
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: NewPassword
+
+
+class UserOut(BaseModel):
+    id: uuid.UUID
+    email: str
+    role: str
+    tenant_id: uuid.UUID
+    is_active: bool
     must_change_password: bool

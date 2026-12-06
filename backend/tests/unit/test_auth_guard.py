@@ -60,7 +60,7 @@ def test_fr_auth_07_every_non_public_route_requires_auth(client: TestClient) -> 
 
 
 def test_fr_auth_10_every_gated_route_rejects_must_change(client: TestClient) -> None:
-    allowed = PUBLIC | {"/auth/me", "/auth/logout"}
+    allowed = PUBLIC | {"/auth/me", "/auth/logout", "/auth/password"}
     headers = _token(MUST_CHANGE)
     paths = client.get("/openapi.json").json()["paths"]
     for path, ops in paths.items():
@@ -97,6 +97,18 @@ def test_fr_auth_10_must_change_password_gate(client: TestClient) -> None:
         client.post("/auth/logout", json={"refresh_token": "x"}, headers=headers).status_code == 204
     )
     assert client.post("/internal/jobs/ping", headers=headers).status_code == 403
+
+
+def test_ac_auth_08_must_change_user_can_change_password(client: TestClient) -> None:
+    body = {"current_password": "wrong password!", "new_password": "brand new password"}
+    # Reaches the handler (401 from wrong current password), not the 403 gate.
+    r = client.post("/auth/password", json=body, headers=_token(MUST_CHANGE))
+    assert r.status_code == 401
+
+
+def test_ac_auth_07_user_calling_admin_endpoint_403(client: TestClient) -> None:
+    assert client.get("/admin/users", headers=_token(USER)).status_code == 403
+    assert client.get("/admin/users", headers=_token(ADMIN)).status_code == 200
 
 
 def test_ac_auth_11_internal_jobs_require_admin(client: TestClient) -> None:

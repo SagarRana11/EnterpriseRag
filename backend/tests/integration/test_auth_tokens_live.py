@@ -101,3 +101,71 @@ def test_ac_auth_09_lockout_persists(settings: Settings) -> None:
     assert rows == [(0, True)]
     with pytest.raises(service.AuthError):
         _call(settings, lambda r: service.login(r, settings, "admin@example.com", PASSWORD))
+
+
+def test_ac_auth_07_user_management_live(settings: Settings) -> None:
+    pair = _call(settings, lambda r: service.login(r, settings, "admin@example.com", PASSWORD))
+    admin = _call(settings, lambda r: service.current_user(r, settings, pair.access_token))
+    temp = "temporary pass 1"  # noqa: S105 - test-only
+    created = _call(
+        settings, lambda r: service.create_user(r, admin, "New@Example.com", temp, "user")
+    )
+    assert created.must_change_password and created.is_active
+    with pytest.raises(service.ConflictError):
+        _call(settings, lambda r: service.create_user(r, admin, "new@example.com", temp, "user"))
+    users = _call(settings, lambda r: service.list_users(r, admin))
+    assert [u.email for u in users] == ["admin@example.com", "new@example.com"]
+    with pytest.raises(service.ConflictError):
+        _call(
+            settings, lambda r: service.update_user(r, admin, admin.id, role="user", is_active=None)
+        )
+    out = _call(
+        settings, lambda r: service.update_user(r, admin, created.id, role=None, is_active=False)
+    )
+    assert out.is_active is False
+    _call(settings, lambda r: service.reset_password(r, admin, created.id, "another temp pass"))
+    assert _run(
+        "SELECT is_active, must_change_password FROM users WHERE email = 'new@example.com'"
+    ) == [(False, True)]
+
+
+def test_ac_auth_08_change_password_live(settings: Settings) -> None:
+    old = _call(settings, lambda r: service.login(r, settings, "admin@example.com", PASSWORD))
+    me = _call(settings, lambda r: service.current_user(r, settings, old.access_token))
+    new = "brand new password"  # noqa: S105 - test-only
+    fresh = _call(settings, lambda r: service.change_password(r, settings, me, PASSWORD, new))
+    with pytest.raises(service.AuthError):
+        _call(settings, lambda r: service.refresh(r, settings, old.refresh_token))
+    # Reuse detection above revoked the family too; a new login with the new password works.
+    _call(settings, lambda r: service.login(r, settings, "admin@example.com", new))
+    assert fresh.refresh_token != old.refresh_token
+    assert _run("SELECT must_change_password FROM users") == [(False,)]
+
+
+def test_br_auth_03_concurrent_mutual_demotion_one_wins(settings: Settings) -> None:
+    pair = _call(settings, lambda r: service.login(r, settings, "admin@example.com", PASSWORD))
+    a = _call(settings, lambda r: service.current_user(r, settings, pair.access_token))
+    temp = "temporary pass 1"  # noqa: S105 - test-only
+    b_out = _call(settings, lambda r: service.create_user(r, a, "b@example.com", temp, "admin"))
+    b = a.model_copy(update={"id": b_out.id, "email": b_out.email})
+
+    async def go() -> list[object]:
+        engine = create_engine(settings)
+        try:
+
+            def demote(
+                x: service.CurrentUser, y: service.CurrentUser
+            ) -> Awaitable[service.UserOut]:
+                return _with_repo(
+                    lambda r: service.update_user(r, x, y.id, role="user", is_active=None),
+                    engine,
+                )
+
+            calls = [demote(a, b), demote(b, a)]
+            return list(await asyncio.gather(*calls, return_exceptions=True))
+        finally:
+            await engine.dispose()
+
+    results = asyncio.run(go())
+    assert sum(isinstance(r, service.ConflictError) for r in results) == 1, results
+    assert _run("SELECT count(*) FROM users WHERE role = 'admin'") == [(1,)]

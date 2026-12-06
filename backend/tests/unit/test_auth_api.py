@@ -1,5 +1,6 @@
 """AC-AUTH-03..05 / FR-AUTH-11 over HTTP: status codes, generic 401, bearer handling."""
 
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -7,6 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.modules.auth import api, service
+from app.modules.auth.models import Role
 from tests.unit.auth_fakes import PASSWORD, FakeRepo, make_user, settings
 
 
@@ -80,3 +82,54 @@ def test_ac_auth_05_logout(client: TestClient) -> None:
     assert client.post("/auth/logout", json=body).status_code == 401
     assert client.post("/auth/logout", json=body, headers=auth).status_code == 204
     assert client.post("/auth/refresh", json=body).status_code == 401
+
+
+@pytest.fixture
+def admin_client() -> Iterator[tuple[TestClient, FakeRepo]]:
+    app = FastAPI()
+    app.include_router(api.router)
+    app.include_router(api.admin_router)
+    admin = make_user("admin@example.com", role=Role.ADMIN)
+    repo = FakeRepo(admin, make_user())
+    app.dependency_overrides[service.get_repo] = lambda: repo
+    app.dependency_overrides[service.get_settings] = settings
+    with TestClient(app) as c:
+        token = c.post(
+            "/auth/login", json={"email": "admin@example.com", "password": PASSWORD}
+        ).json()["access_token"]
+        c.headers["Authorization"] = f"Bearer {token}"
+        yield c, repo
+
+
+def test_ac_auth_07_admin_crud_over_http(admin_client: tuple[TestClient, FakeRepo]) -> None:
+    c, _ = admin_client
+    new = {"email": "new@example.com", "password": "temporary pass 1"}
+    r = c.post("/admin/users", json=new)
+    assert r.status_code == 201 and r.json()["must_change_password"] is True
+    uid = r.json()["id"]
+    assert c.post("/admin/users", json=new).status_code == 409
+    assert (
+        c.post(
+            "/admin/users", json={**new, "email": "x@example.com", "password": "short"}
+        ).status_code
+        == 422
+    )
+    assert len(c.get("/admin/users").json()) == 3
+    assert c.get(f"/admin/users/{uid}").status_code == 200
+    assert c.get(f"/admin/users/{uuid.uuid4()}").status_code == 404
+    assert c.patch(f"/admin/users/{uid}", json={"is_active": False}).json()["is_active"] is False
+    pw = {"password": "another temp pass"}
+    assert c.post(f"/admin/users/{uid}/reset-password", json=pw).status_code == 204
+
+
+def test_br_auth_03_self_demote_409(admin_client: tuple[TestClient, FakeRepo]) -> None:
+    c, _ = admin_client
+    me = c.get("/auth/me").json()["id"]
+    assert c.patch(f"/admin/users/{me}", json={"role": "user"}).status_code == 409
+
+
+def test_ac_auth_08_change_password_over_http(admin_client: tuple[TestClient, FakeRepo]) -> None:
+    c, _ = admin_client
+    body = {"current_password": PASSWORD, "new_password": "brand new password"}
+    r = c.post("/auth/password", json=body)
+    assert r.status_code == 200 and "refresh_token" in r.json()
