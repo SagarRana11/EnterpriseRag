@@ -16,12 +16,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: modules/auth/models.py, alembic revision 0002_auth, integration test
   - Verify: make verify-integration
   - Evidence: 2026-12-06 red first (collection error); unit 124 passed; integration (test_auth_schema_live + test_migrations_live) 5 passed on disposable postgres:18.6 (local .env credential mismatch persists); `alembic check` after upgrade: no drift; `make verify` exit 0. Evaluator (fresh context, re-ran verify + integration + alembic check): 0 blocker, 1 major fixed (migration read app settings → fixed tenant UUID constant + unit test pinning Settings default), minors fixed (narrow DBAPIError, test renamed to linear history); accepted: updated_at onupdate is ORM-only (writes go through repository), integration fixture downgrades to base (existing pattern). TD-0018 logged.
-- [ ] Auth/password-hashing/003 Argon2id hashing, password policy, timing-safe verify
+- [x] Auth/password-hashing/003 Argon2id hashing, password policy, timing-safe verify
   - Covers: NFR-AUTH-01, NFR-AUTH-04, BR-AUTH-04, AC-AUTH-13
   - Depends on: Auth/deps-and-settings/001
   - Output: modules/auth/security.py, unit tests
-  - Verify: cd backend && uv run pytest tests/unit -k "ac_auth_13 or br_auth_04"
-  - Evidence:
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_auth_13 or br_auth_04 or nfr_auth_04"
+  - Evidence: 2026-12-06 red first (collection error); selector → 21 passed; `make verify` exit 0 (unit 135 passed). Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 3 minor; fixed: Verify selector includes nfr_auth_04, malformed stored hash also runs dummy verify; deferred: rehash on outdated params (TD-0019).
 - [ ] Auth/admin-seed/004 Seed first Admin from env on api start
   - Covers: FR-AUTH-02, AC-AUTH-02
   - Depends on: Auth/schema-migration/002, Auth/password-hashing/003

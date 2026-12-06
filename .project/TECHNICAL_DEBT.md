@@ -136,3 +136,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Admin seed / user creation would fail on FK with an overridden value.
 - Proposed fix: Auth/admin-seed/004 checks the configured tenant exists at startup and fails fast; or drop the env override.
 - Target: Auth/admin-seed/004.    Status: Open
+
+### TD-0019 No rehash when Argon2 parameters change
+- Type: design    Severity: low    Introduced: 2026-12-06, Auth/password-hashing/003 (`modules/auth/security.py`)
+- Description: `verify_password` does not detect hashes made with older Argon2 cost parameters; pwdlib `verify_and_update` could rehash on login.
+- Impact: Hashes stay at old cost until password change, if defaults are raised later.
+- Proposed fix: Use `verify_and_update` in the login flow and persist the new hash.
+- Target: Auth/login-tokens/005 or later.    Status: Open
