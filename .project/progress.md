@@ -1,13 +1,13 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, roadmap step 2 (Auth): spec interview
-Active spec: none (spec 001 Implemented, D-0031); spec 002 Auth to be drafted after owner interview (D-0021)
+Phase: Phase 1, roadmap step 2 (Auth): spec 002 Approved, planning
+Active spec: [002-auth](specs/002-auth/spec.md) Approved (D-0033, D-0034)
 Active milestone: Auth (branch feat/auth to be created); Foundation done on feat/foundation (not pushed/merged)
 Active task: none (Foundation/001..012 [x])
 Blockers: none
-Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 2); cache threshold/TTL/vector mechanism (Phase 2, D-0018); compliance
-Next action: Spec 002 (Auth) owner interview, then draft spec. Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (profile secrets, ports).
+Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
+Next action: Planner writes spec 002 plan + tasks (G1) on branch feat/auth; Auth is the first tenant-ready milestone (`tenant_id` claim + seeded default tenant, D-0032). Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (profile secrets, ports).
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-05/06 (session 8)
