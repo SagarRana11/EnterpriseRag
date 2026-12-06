@@ -157,3 +157,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Guessing limited only by the per-user rate limit (Auth/rate-limit/009) and the 15-minute access token lifetime.
 - Proposed fix: Count failures in change_password toward FR-AUTH-12 lockout (needs owner confirmation: locks the account mid-session).
 - Target: re-assess after Auth/rate-limit/009.    Status: Open
+
+### TD-0022 Login per-IP limit uses the direct peer address
+- Type: design    Severity: medium    Introduced: 2026-12-07, Auth/rate-limit/009 (`modules/auth/service.py` rate_limit_login)
+- Description: The per-IP login limit keys on `request.client.host`. If logins go through the Next.js server or a reverse proxy, every user shares the proxy's IP and the 10/min limit becomes global. `X-Forwarded-For` is not trusted because no trusted-proxy list exists.
+- Impact: Legitimate logins may be throttled together behind a proxy; per-IP protection only works for direct clients.
+- Proposed fix: Settings for trusted proxy hops/CIDRs (e.g. uvicorn `--forwarded-allow-ips`), then key on the forwarded client IP. Decide with the frontend login milestone.
+- Target: frontend login milestone (14).    Status: Open

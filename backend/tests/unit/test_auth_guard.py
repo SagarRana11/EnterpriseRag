@@ -12,7 +12,7 @@ from app.core import queue
 from app.modules.auth import service
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import create_access_token
-from tests.unit.auth_fakes import FakeRepo, make_user, settings
+from tests.unit.auth_fakes import AllowAllLimiter, FakeRepo, make_user, settings
 from tests.unit.test_auth_settings import BASE, _set_env
 
 PUBLIC = {"/health", "/metrics", "/auth/login", "/auth/refresh"}
@@ -35,6 +35,7 @@ def _token(user: User, now: datetime | None = None) -> dict[str, str]:
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     _set_env(monkeypatch, {**BASE, "JWT_SECRET": "s" * 32, "APP_ENV": "test"})
     main.app.dependency_overrides[service.get_repo] = lambda: FakeRepo(USER, ADMIN, MUST_CHANGE)
+    main.app.dependency_overrides[service.get_rate_limiter] = AllowAllLimiter
     fake_queue = AsyncMock()
     fake_queue.enqueue_job.return_value.job_id = "j1"
     main.app.dependency_overrides[queue.get_queue] = lambda: fake_queue
@@ -119,6 +120,7 @@ def test_ac_auth_11_internal_jobs_require_admin(client: TestClient) -> None:
 def test_ac_auth_11_internal_jobs_404_in_prod(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_env(monkeypatch, {**BASE, "JWT_SECRET": "s" * 32, "APP_ENV": "prod"})
     main.app.dependency_overrides[service.get_repo] = lambda: FakeRepo(ADMIN)
+    main.app.dependency_overrides[service.get_rate_limiter] = AllowAllLimiter
     try:
         with TestClient(main.app) as c:
             assert c.post("/internal/jobs/ping").status_code == 404

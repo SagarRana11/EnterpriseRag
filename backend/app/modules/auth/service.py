@@ -14,7 +14,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
+from app.core.logging import security_logger
 from app.modules.auth.models import RefreshToken, Role, Tenant, User
+from app.modules.auth.ratelimit import RateLimited, RateLimiter
 from app.modules.auth.repository import AuthRepository, DuplicateEmailError, SqlAuthRepository
 from app.modules.auth.schemas import CurrentUser, TokenPair, UserOut
 from app.modules.auth.security import (
@@ -42,6 +44,8 @@ __all__ = [
     "TokenPair",
     "current_user",
     "get_current_user",
+    "get_rate_limiter",
+    "rate_limit_login",
     "get_repo",
     "get_settings",
     "login",
@@ -109,6 +113,12 @@ async def seed_admin(engine: AsyncEngine, settings: Settings) -> bool:
     return True
 
 
+def _event(name: str, level: int = logging.INFO, **fields: object) -> None:
+    """FR-AUTH-15 security event. Fields are ids and reasons only: never emails of failed
+    attempts, passwords or tokens (NFR-AUTH-01, AC-AUTH-12)."""
+    security_logger().log(level, name, extra={k: str(v) for k, v in fields.items()})
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -147,22 +157,31 @@ async def login(
     # NFR-AUTH-04: always run one hash check, even for unknown or locked users.
     valid = verify_password(password, user.password_hash if user else None)
     if user is None:
+        _event("login_failed", logging.WARNING, reason="unknown_user")
         raise AuthError
     if user.locked_until is not None and user.locked_until > now:
         # Locked: same generic 401; failures here neither count nor extend the lock.
+        _event("login_failed", logging.WARNING, reason="locked", user_id=user.id)
         raise AuthError
     if not valid:
         user.failed_logins += 1
-        if user.failed_logins >= settings.auth_lockout_threshold:
+        locked = user.failed_logins >= settings.auth_lockout_threshold
+        if locked:
             user.locked_until = now + timedelta(minutes=settings.auth_lockout_minutes)
             user.failed_logins = 0  # a fresh run of failures is needed after expiry
         await repo.commit()
+        _event("login_failed", logging.WARNING, reason="bad_password", user_id=user.id)
+        if locked:
+            _event("account_locked", logging.WARNING, user_id=user.id, until=user.locked_until)
         raise AuthError
     if not user.is_active:
+        _event("login_failed", logging.WARNING, reason="inactive", user_id=user.id)
         raise AuthError
     user.failed_logins = 0
     user.locked_until = None
-    return await _issue(repo, settings, user, uuid.uuid4(), now)
+    pair = await _issue(repo, settings, user, uuid.uuid4(), now)
+    _event("login_succeeded", user_id=user.id)
+    return pair
 
 
 async def refresh(
@@ -176,6 +195,7 @@ async def refresh(
     if stored.revoked_at is not None:
         await repo.revoke_user_tokens(stored.user_id, now)
         await repo.commit()
+        _event("refresh_token_reuse", logging.WARNING, user_id=stored.user_id)
         raise AuthError
     user = await repo.user_by_id(stored.user_id)
     if stored.expires_at <= now or user is None or not user.is_active:  # BR-AUTH-05
@@ -245,6 +265,7 @@ async def create_user(
     except DuplicateEmailError as exc:
         raise ConflictError("email already exists") from exc
     await repo.commit()
+    _event("user_created", actor_id=admin.id, target_id=user.id, role=user.role.value)
     return _user_out(user)
 
 
@@ -279,15 +300,32 @@ async def update_user(
     admin_ids = await repo.active_admin_ids_for_update(admin.tenant_id)
     if admin.id not in admin_ids:
         # Caller was demoted or disabled after require_admin ran; the lock makes this final.
+        _event("user_update_rejected", logging.WARNING, actor_id=admin.id, reason="stale_admin")
         raise ConflictError("caller is no longer an active admin")
     user = await _tenant_user(repo, admin, user_id)
     demoting = user.role == Role.ADMIN and new_role == Role.USER
     disabling = user.is_active and is_active is False
     if demoting or disabling:
+        reason = None
         if user.id == admin.id:
-            raise ConflictError("admins cannot demote or disable themselves")
-        if user.is_active and user.role == Role.ADMIN and admin_ids == [user.id]:
-            raise ConflictError("the last active admin cannot be demoted or disabled")
+            reason = "self"
+        elif user.is_active and user.role == Role.ADMIN and admin_ids == [user.id]:
+            reason = "last_admin"
+        if reason is not None:
+            _event(
+                "user_update_rejected",
+                logging.WARNING,
+                actor_id=admin.id,
+                target_id=user.id,
+                reason=reason,
+            )
+            raise ConflictError(
+                "admins cannot demote or disable themselves"
+                if reason == "self"
+                else "the last active admin cannot be demoted or disabled"
+            )
+    old_role = user.role
+    enabling = not user.is_active and is_active is True
     if new_role is not None:
         user.role = new_role
     if is_active is not None:
@@ -295,6 +333,18 @@ async def update_user(
     if disabling:
         await repo.revoke_user_tokens(user.id, now or _utcnow())  # BR-AUTH-05
     await repo.commit()
+    if new_role is not None and new_role != old_role:
+        _event(
+            "role_changed",
+            actor_id=admin.id,
+            target_id=user.id,
+            old=old_role.value,
+            new=new_role.value,
+        )
+    if disabling:
+        _event("user_disabled", actor_id=admin.id, target_id=user.id)
+    if enabling:
+        _event("user_enabled", actor_id=admin.id, target_id=user.id)
     return _user_out(user)
 
 
@@ -313,6 +363,7 @@ async def reset_password(
     user.locked_until = None
     await repo.revoke_user_tokens(user.id, now or _utcnow())
     await repo.commit()
+    _event("password_reset", actor_id=admin.id, target_id=user.id)
 
 
 async def change_password(
@@ -330,11 +381,14 @@ async def change_password(
     if user is None or not user.is_active:
         raise AuthError
     if not verify_password(current_password, user.password_hash):
+        _event("password_change_failed", logging.WARNING, user_id=user.id)
         raise AuthError
     user.password_hash = hash_password(new_password)
     user.must_change_password = False
     await repo.revoke_user_tokens(user.id, now)
-    return await _issue(repo, settings, user, uuid.uuid4(), now)
+    pair = await _issue(repo, settings, user, uuid.uuid4(), now)
+    _event("password_changed", user_id=user.id)
+    return pair
 
 
 # FastAPI dependencies: the public way for routes in any module to require a user.
@@ -366,18 +420,52 @@ async def get_repo(request: Request) -> AsyncIterator[AuthRepository]:
         yield SqlAuthRepository(session)
 
 
+def get_rate_limiter(request: Request) -> RateLimiter:
+    return RateLimiter(request.app.state.redis)
+
+
+def _too_many(exc: RateLimited, scope: str, key: str) -> HTTPException:
+    _event("rate_limit_exceeded", logging.WARNING, scope=scope, key=key)
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Too many requests",
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+async def rate_limit_login(
+    request: Request,
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> None:
+    """FR-AUTH-13: per-IP limit on /auth/login (direct peer address; see TD-0022)."""
+    ip = request.client.host if request.client else "unknown"
+    try:
+        await limiter.hit("login", ip, settings.login_rate_limit_per_minute)
+    except RateLimited as exc:
+        raise _too_many(exc, "login", ip) from exc
+
+
 async def get_current_user(
     repo: Annotated[AuthRepository, Depends(get_repo)],
     settings: Annotated[Settings, Depends(get_settings)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
 ) -> CurrentUser:
-    """Any valid user, including one who must change password (FR-AUTH-10 allow-list)."""
+    """Any valid user, including one who must change password (FR-AUTH-10 allow-list).
+    Every authenticated route passes here, so the per-user limit (FR-AUTH-13) lives here too."""
     if credentials is None:
         raise unauthorized()
     try:
-        return await current_user(repo, settings, credentials.credentials)
+        user = await current_user(repo, settings, credentials.credentials)
     except AuthError as exc:
+        _event("authentication_failed", logging.WARNING, reason="invalid_token")
         raise unauthorized() from exc
+    try:
+        await limiter.hit("user", str(user.id), settings.rate_limit_per_minute)
+    except RateLimited as exc:
+        raise _too_many(exc, "user", str(user.id)) from exc
+    return user
 
 
 async def require_user(
@@ -385,11 +473,13 @@ async def require_user(
 ) -> CurrentUser:
     """Default guard for protected routes (FR-AUTH-07, FR-AUTH-10)."""
     if user.must_change_password:
+        _event("authorisation_denied", logging.WARNING, user_id=user.id, reason="must_change")
         raise _forbidden()
     return user
 
 
 async def require_admin(user: Annotated[CurrentUser, Depends(require_user)]) -> CurrentUser:
     if user.role != Role.ADMIN.value:
+        _event("authorisation_denied", logging.WARNING, user_id=user.id, reason="not_admin")
         raise _forbidden()
     return user

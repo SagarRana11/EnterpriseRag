@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.modules.auth import api, service
 from app.modules.auth.models import Role
-from tests.unit.auth_fakes import PASSWORD, FakeRepo, make_user, settings
+from tests.unit.auth_fakes import PASSWORD, AllowAllLimiter, FakeRepo, make_user, settings
 
 
 @pytest.fixture
@@ -19,6 +19,7 @@ def client() -> Iterator[TestClient]:
     repo = FakeRepo(make_user())
     app.dependency_overrides[service.get_repo] = lambda: repo
     app.dependency_overrides[service.get_settings] = settings
+    app.dependency_overrides[service.get_rate_limiter] = AllowAllLimiter
     with TestClient(app) as c:
         yield c
 
@@ -93,6 +94,7 @@ def admin_client() -> Iterator[tuple[TestClient, FakeRepo]]:
     repo = FakeRepo(admin, make_user())
     app.dependency_overrides[service.get_repo] = lambda: repo
     app.dependency_overrides[service.get_settings] = settings
+    app.dependency_overrides[service.get_rate_limiter] = AllowAllLimiter
     with TestClient(app) as c:
         token = c.post(
             "/auth/login", json={"email": "admin@example.com", "password": PASSWORD}

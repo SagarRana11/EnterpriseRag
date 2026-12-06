@@ -110,3 +110,10 @@ def sync[**P](fn: Callable[P, Coroutine[Any, Any, None]]) -> Callable[P, None]:
         asyncio.run(fn(*args, **kwargs))
 
     return wrapper
+
+
+class AllowAllLimiter:
+    """Rate limiter stand-in for tests that are not about rate limiting."""
+
+    async def hit(self, scope: str, key: str, limit: int) -> None:
+        return None

@@ -52,15 +52,15 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: admin routes, password routes, tests
   - Verify: cd backend && uv run pytest -k "ac_auth_07 or ac_auth_08 or br_auth_03"
   - Evidence: 2026-12-07 red first (collection error); unit 197 passed; integration (tokens incl. user mgmt, change password, concurrent mutual demotion + seed + schema + migrations) 17 passed on disposable postgres:18.6; `make verify` exit 0. D-0035 (409 for BR-AUTH-03; password change returns fresh pair). Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 6 minor; fixed: caller must still be an active admin under the lock, GET user without row lock, live tests for change password and concurrent demotion; logged TD-0021 (wrong current password not counted); no change: email lower-casing, demotion keeps tokens (role re-read per request).
-- [ ] Auth/rate-limit/009 Per-user and per-IP login rate limiting in Redis
+- [x] Auth/rate-limit/009 Per-user and per-IP login rate limiting in Redis
   - Covers: FR-AUTH-13, NFR-AUTH-05, AC-AUTH-10
   - Depends on: Auth/require-user/006
   - Output: modules/auth/ratelimit.py, wiring, unit (fake Redis) + integration tests
-  - Verify: cd backend && uv run pytest -k ac_auth_10
-  - Evidence:
-- [ ] Auth/security-events/010 Security events for all auth actions; no secrets in logs
+  - Verify: cd backend && uv run pytest -k "ac_auth_10 or nfr_auth_05"
+  - Evidence: 2026-12-07 red first (collection error); unit 209 passed; integration (ratelimit live on disposable Redis + full auth suite on disposable postgres:18.6) 19 passed; `make verify` exit 0. Per-user limit inside get_current_user (after token validation), per-IP on /auth/login (counts 401s too). Evaluator (fresh context, re-ran verify + integration): spec PASS; gate blocker was 010 WIP lint (fixed); minors fixed: fail-open event throttled to once per window, Redis socket timeouts 0.5 s, test that invalid tokens do not consume quota; rate-limit-exceeded event done in 010; window-edge bursts accepted (plan.md risks); TD-0022 (peer IP behind proxy).
+- [x] Auth/security-events/010 Security events for all auth actions; no secrets in logs
   - Covers: FR-AUTH-15, AC-AUTH-12
   - Depends on: Auth/lockout/007, Auth/user-management/008, Auth/rate-limit/009
   - Output: event emission + log-capture tests across auth flows
   - Verify: cd backend && uv run pytest -k ac_auth_12
-  - Evidence:
+  - Evidence: 2026-12-07 red first (3 failed); unit 209 passed; `make verify` exit 0. `_event` in auth.service: all FR-AUTH-15 events after commit, ids/reasons only; JSON-formatted log capture asserts no password, token or submitted email. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 4 minor; fixed: `authentication_failed` (invalid token), `user_update_rejected` (BR-AUTH-03), field-level assertions; accepted: client IP in rate-limit event (needed for abuse investigation).

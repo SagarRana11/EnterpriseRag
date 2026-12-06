@@ -19,7 +19,13 @@ from app.modules.auth.schemas import (
     UpdateUserRequest,
     UserOut,
 )
-from app.modules.auth.service import get_current_user, get_repo, get_settings, require_admin
+from app.modules.auth.service import (
+    get_current_user,
+    get_repo,
+    get_settings,
+    rate_limit_login,
+    require_admin,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 # FR-AUTH-08: every route here is Admin-only.
@@ -42,7 +48,7 @@ def _conflict(exc: service.ConflictError) -> HTTPException:
     return HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc))
 
 
-@router.post("/login")
+@router.post("/login", dependencies=[Depends(rate_limit_login)])
 async def login(body: LoginRequest, repo: Repo, settings: Config) -> TokenPair:
     try:
         return await service.login(repo, settings, body.email, body.password)

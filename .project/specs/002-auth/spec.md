@@ -1,7 +1,7 @@
 # Spec: Auth
 
 Feature code: AUTH
-Status: Approved (D-0034)
+Status: Implemented (D-0036)
 Approved by: sagar rana      Approved on: 2026-12-06 (D-0034)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md)
 

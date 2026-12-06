@@ -3,6 +3,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI
+from redis.asyncio import Redis
 
 from app.core.config import load_settings
 from app.core.db import create_engine
@@ -33,6 +34,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_telemetry(settings, service_name="enterprise-rag-api")
     configure_tracing(settings)  # after telemetry: Langfuse reuses its provider
     app.state.db_engine = create_engine(settings)  # lazy: connects on first use
+    app.state.redis = Redis.from_url(
+        settings.redis_url, socket_connect_timeout=0.5, socket_timeout=0.5
+    )  # lazy; limiter fails open (NFR-AUTH-05)
     if settings.admin_email is not None:
         await seed_admin(app.state.db_engine, settings)  # FR-AUTH-02
     app.state.queue = None
@@ -43,6 +47,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             await close_queue(app.state)
         finally:
+            await app.state.redis.aclose()
             await app.state.db_engine.dispose()
             shutdown_tracing()
             shutdown_telemetry()
