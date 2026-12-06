@@ -1,0 +1,66 @@
+# Tasks: Auth (AUTH)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [ ] Auth/deps-and-settings/001 Add pyjwt, pwdlib[argon2], email-validator; auth settings
+  - Covers: NFR-AUTH-02, AC-AUTH-13
+  - Depends on: -
+  - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k ac_auth_13
+  - Evidence:
+- [ ] Auth/schema-migration/002 Tenants, users, refresh_tokens tables + default tenant
+  - Covers: FR-AUTH-01, AC-AUTH-01, BR-AUTH-02
+  - Depends on: Auth/deps-and-settings/001
+  - Output: modules/auth/models.py, alembic revision 0002_auth, integration test
+  - Verify: make verify-integration
+  - Evidence:
+- [ ] Auth/password-hashing/003 Argon2id hashing, password policy, timing-safe verify
+  - Covers: NFR-AUTH-01, NFR-AUTH-04, BR-AUTH-04, AC-AUTH-13
+  - Depends on: Auth/deps-and-settings/001
+  - Output: modules/auth/security.py, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_auth_13 or br_auth_04"
+  - Evidence:
+- [ ] Auth/admin-seed/004 Seed first Admin from env on api start
+  - Covers: FR-AUTH-02, AC-AUTH-02
+  - Depends on: Auth/schema-migration/002, Auth/password-hashing/003
+  - Output: auth.service seed function, main.py lifespan, unit + integration tests
+  - Verify: cd backend && uv run pytest -k ac_auth_02
+  - Evidence:
+- [ ] Auth/login-tokens/005 Login, access JWT, refresh rotation with reuse detection, logout, /auth/me
+  - Covers: FR-AUTH-03, FR-AUTH-04, FR-AUTH-05, FR-AUTH-06, FR-AUTH-11, BR-AUTH-05, AC-AUTH-03, AC-AUTH-04, AC-AUTH-05
+  - Depends on: Auth/admin-seed/004
+  - Output: modules/auth/{api,service,schemas,repository}.py, tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_03 or ac_auth_04 or ac_auth_05"
+  - Evidence:
+- [ ] Auth/require-user/006 JWT dependency, role guard, must-change-password gate; protect internal jobs
+  - Covers: FR-AUTH-07, FR-AUTH-10, FR-AUTH-14, NFR-AUTH-03, AC-AUTH-06, AC-AUTH-11
+  - Depends on: Auth/login-tokens/005
+  - Output: auth.service current_user/require_admin, main.py wiring, tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_06 or ac_auth_11"
+  - Evidence:
+- [ ] Auth/lockout/007 Login lockout after N failures
+  - Covers: FR-AUTH-12, AC-AUTH-09
+  - Depends on: Auth/login-tokens/005
+  - Output: service lockout logic, tests with frozen clock
+  - Verify: cd backend && uv run pytest -k ac_auth_09
+  - Evidence:
+- [ ] Auth/user-management/008 Admin user CRUD, password reset, own password change
+  - Covers: FR-AUTH-08, FR-AUTH-09, BR-AUTH-01, BR-AUTH-03, AC-AUTH-07, AC-AUTH-08
+  - Depends on: Auth/require-user/006
+  - Output: admin routes, password routes, tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_07 or ac_auth_08"
+  - Evidence:
+- [ ] Auth/rate-limit/009 Per-user and per-IP login rate limiting in Redis
+  - Covers: FR-AUTH-13, NFR-AUTH-05, AC-AUTH-10
+  - Depends on: Auth/require-user/006
+  - Output: modules/auth/ratelimit.py, wiring, unit (fake Redis) + integration tests
+  - Verify: cd backend && uv run pytest -k ac_auth_10
+  - Evidence:
+- [ ] Auth/security-events/010 Security events for all auth actions; no secrets in logs
+  - Covers: FR-AUTH-15, AC-AUTH-12
+  - Depends on: Auth/lockout/007, Auth/user-management/008, Auth/rate-limit/009
+  - Output: event emission + log-capture tests across auth flows
+  - Verify: cd backend && uv run pytest -k ac_auth_12
+  - Evidence:
