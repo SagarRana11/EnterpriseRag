@@ -11,7 +11,7 @@ from app.modules.auth.models import RefreshToken, User
 
 
 class AuthRepository(Protocol):
-    async def user_by_email(self, tenant_id: uuid.UUID, email: str) -> User | None: ...
+    async def user_by_email_for_update(self, tenant_id: uuid.UUID, email: str) -> User | None: ...
     async def user_by_id(self, user_id: uuid.UUID) -> User | None: ...
     async def add_refresh_token(self, token: RefreshToken) -> None: ...
     async def refresh_token_for_update(self, token_hash: str) -> RefreshToken | None: ...
@@ -23,8 +23,13 @@ class SqlAuthRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def user_by_email(self, tenant_id: uuid.UUID, email: str) -> User | None:
-        stmt = select(User).where(User.tenant_id == tenant_id, func.lower(User.email) == email)
+    async def user_by_email_for_update(self, tenant_id: uuid.UUID, email: str) -> User | None:
+        # Row lock: concurrent failed logins must not lose counter increments (FR-AUTH-12).
+        stmt = (
+            select(User)
+            .where(User.tenant_id == tenant_id, func.lower(User.email) == email)
+            .with_for_update()
+        )
         return (await self._session.scalars(stmt)).one_or_none()
 
     async def user_by_id(self, user_id: uuid.UUID) -> User | None:

@@ -51,7 +51,7 @@ class FakeRepo:
         self.tokens: dict[str, RefreshToken] = {}
         self.commits = 0
 
-    async def user_by_email(self, tenant_id: uuid.UUID, email: str) -> User | None:
+    async def user_by_email_for_update(self, tenant_id: uuid.UUID, email: str) -> User | None:
         return next(
             (u for u in self.users.values() if u.tenant_id == tenant_id and u.email == email),
             None,

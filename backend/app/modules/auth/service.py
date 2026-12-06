@@ -124,13 +124,27 @@ async def login(
     password: str,
     now: datetime | None = None,
 ) -> TokenPair:
-    """FR-AUTH-03. Phase 1 logs in against the default tenant (D-0032)."""
+    """FR-AUTH-03, with lockout (FR-AUTH-12). Phase 1 uses the default tenant (D-0032)."""
     now = now or _utcnow()
-    user = await repo.user_by_email(settings.default_tenant_id, email.lower())
-    # NFR-AUTH-04: always run one hash check, even for unknown emails.
+    user = await repo.user_by_email_for_update(settings.default_tenant_id, email.lower())
+    # NFR-AUTH-04: always run one hash check, even for unknown or locked users.
     valid = verify_password(password, user.password_hash if user else None)
-    if user is None or not valid or not user.is_active:
+    if user is None:
         raise AuthError
+    if user.locked_until is not None and user.locked_until > now:
+        # Locked: same generic 401; failures here neither count nor extend the lock.
+        raise AuthError
+    if not valid:
+        user.failed_logins += 1
+        if user.failed_logins >= settings.auth_lockout_threshold:
+            user.locked_until = now + timedelta(minutes=settings.auth_lockout_minutes)
+            user.failed_logins = 0  # a fresh run of failures is needed after expiry
+        await repo.commit()
+        raise AuthError
+    if not user.is_active:
+        raise AuthError
+    user.failed_logins = 0
+    user.locked_until = None
     return await _issue(repo, settings, user, uuid.uuid4(), now)
 
 

@@ -40,12 +40,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: auth.service current_user/require_admin, main.py wiring, tests
   - Verify: cd backend && uv run pytest -k "ac_auth_06 or ac_auth_11 or fr_auth_07 or fr_auth_10"
   - Evidence: 2026-12-07 red first (collection error); unit 172 passed; `make verify` exit 0. Guards in public auth.service (L-0011); main.py: module routers require_user, /internal/jobs require_non_prod then require_admin (prod 404 with/without token). OpenAPI sweeps: no token → 401, must-change token → 403 outside FR-AUTH-10 allow-list. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 3 minor, all fixed (must-change sweep, `unauthorized` exported, L-0011 rationale).
-- [ ] Auth/lockout/007 Login lockout after N failures
+- [x] Auth/lockout/007 Login lockout after N failures
   - Covers: FR-AUTH-12, AC-AUTH-09
   - Depends on: Auth/login-tokens/005
   - Output: service lockout logic, tests with frozen clock
   - Verify: cd backend && uv run pytest -k ac_auth_09
-  - Evidence:
+  - Evidence: 2026-12-07 red first (4 failed); unit 180 passed; integration (tokens incl. lockout persists + seed + schema + migrations) 14 passed on disposable postgres:18.6; `make verify` exit 0. User row `FOR UPDATE` in login; counter resets on lock and on success. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 4 minor; fixed: tests for locked path running hash check and inactive user; logged TD-0020 (commit timing signal, row lock during verify).
 - [ ] Auth/user-management/008 Admin user CRUD, password reset, own password change
   - Covers: FR-AUTH-08, FR-AUTH-09, BR-AUTH-01, BR-AUTH-03, AC-AUTH-07, AC-AUTH-08
   - Depends on: Auth/require-user/006

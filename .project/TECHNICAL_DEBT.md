@@ -143,3 +143,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Hashes stay at old cost until password change, if defaults are raised later.
 - Proposed fix: Use `verify_and_update` in the login flow and persist the new hash.
 - Target: Auth/login-tokens/005 or later.    Status: Open
+
+### TD-0020 Login lockout side channels
+- Type: security    Severity: low    Introduced: 2026-12-07, Auth/lockout/007 (`modules/auth/service.py`, `repository.py`)
+- Description: Wrong password on a known email commits the counter (extra DB write vs unknown email), and the user row is locked `FOR UPDATE` during the Argon2 verify, so logins for one email run serially.
+- Impact: Small timing signal for email existence; an attacker can slow one victim's logins.
+- Proposed fix: Verify without the lock, then re-select `FOR UPDATE` only to update the counter; consider a no-op write on unknown email. Per-IP login rate limit (Auth/rate-limit/009) reduces both.
+- Target: after Auth/rate-limit/009, re-assess.    Status: Open

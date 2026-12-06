@@ -91,3 +91,13 @@ def test_ac_auth_04_concurrent_refresh_one_wins(settings: Settings) -> None:
     assert sum(isinstance(r, service.AuthError) for r in results) == 1
     # Loser counts as reuse (plan.md risks): the whole family ends revoked.
     assert _run("SELECT count(*) FROM refresh_tokens WHERE revoked_at IS NULL") == [(0,)]
+
+
+def test_ac_auth_09_lockout_persists(settings: Settings) -> None:
+    for _ in range(5):
+        with pytest.raises(service.AuthError):
+            _call(settings, lambda r: service.login(r, settings, "admin@example.com", "bad pass!!"))
+    rows = _run("SELECT failed_logins, locked_until IS NOT NULL FROM users")
+    assert rows == [(0, True)]
+    with pytest.raises(service.AuthError):
+        _call(settings, lambda r: service.login(r, settings, "admin@example.com", PASSWORD))
