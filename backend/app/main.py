@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 
 from app.core.config import load_settings
+from app.core.db import create_engine
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.metrics import metrics_middleware
@@ -15,6 +16,7 @@ from app.core.telemetry import configure_telemetry, instrument_app, shutdown_tel
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import router as auth_router
+from app.modules.auth.service import seed_admin
 from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
@@ -29,6 +31,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.settings = settings
     configure_telemetry(settings, service_name="enterprise-rag-api")
     configure_tracing(settings)  # after telemetry: Langfuse reuses its provider
+    if settings.admin_email is not None:
+        engine = create_engine(settings)
+        try:
+            await seed_admin(engine, settings)  # FR-AUTH-02
+        finally:
+            await engine.dispose()
     app.state.queue = None
     app.state.queue_lock = asyncio.Lock()
     try:

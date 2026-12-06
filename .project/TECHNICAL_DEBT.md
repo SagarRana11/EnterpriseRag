@@ -135,7 +135,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: Migration 0002 seeds a fixed tenant UUID (reproducible history); `DEFAULT_TENANT_ID` is still env-overridable, so an override points at a tenant that does not exist. A unit test pins the settings default to the migration constant.
 - Impact: Admin seed / user creation would fail on FK with an overridden value.
 - Proposed fix: Auth/admin-seed/004 checks the configured tenant exists at startup and fails fast; or drop the env override.
-- Target: Auth/admin-seed/004.    Status: Open
+- Target: Auth/admin-seed/004.    Status: Resolved 2026-12-06, Auth/admin-seed/004: `seed_admin` raises `TenantMissingError` (test_ac_auth_02_missing_default_tenant_fails_fast).
 
 ### TD-0019 No rehash when Argon2 parameters change
 - Type: design    Severity: low    Introduced: 2026-12-06, Auth/password-hashing/003 (`modules/auth/security.py`)
