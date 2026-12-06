@@ -3,6 +3,8 @@ on:
   push:
   pull_request:
 jobs:
+  # FR-FND-09 / AC-FND-09: the same `make verify` as locally. The frontend repo (D-0028) is not
+  # checked out here, so check-frontend skips; RAG_FRONTEND runs its own verify workflow.
   verify:
     runs-on: ubuntu-latest
     steps:
@@ -12,4 +14,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: make verify BASE=${{ github.event.pull_request.base.sha || github.event.before || 'HEAD~1' }}
+      - uses: astral-sh/setup-uv@v6
+      - run: cd backend && uv sync --frozen
+      # A new branch's first push has an all-zero `before`; compare with main instead.
+      - run: make verify BASE=${{ github.event.pull_request.base.sha || (github.event.before != '0000000000000000000000000000000000000000' && github.event.before) || 'origin/main' }}
+
+  # Container-backed integration tests (D-0013) against the backing services.
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: cd backend && uv sync --frozen
+      - run: docker compose --env-file .env.example up -d --wait postgres redis qdrant neo4j
+      - run: make verify-integration ENV_FILE=../.env.example
+      - if: failure()
+        run: docker compose --env-file .env.example logs
+      - if: always()
+        run: docker compose --env-file .env.example down -v

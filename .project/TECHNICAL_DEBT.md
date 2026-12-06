@@ -122,3 +122,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: `docker compose ps` cannot show Loki/collector health; other local projects' json-file logs may land in Loki; local-only privilege.
 - Proposed fix: Healthcheck sidecar or collector `healthcheckv2`; filter by container label; dashboards as code; trace backend if needed (new ADR).
 - Target: before any shared/non-local deployment.    Status: Open
+
+### TD-0017 `make verify` needs network; CI not yet run on GitHub
+- Type: test    Severity: low    Introduced: 2026-12-06, Foundation/verify-and-ci/010 (`Makefile`, `.github/workflows/verify.yml`)
+- Description: pip-audit and npm audit query online advisory databases, so verify fails offline and a new upstream CVE can fail an unrelated change; neither workflow has run on GitHub yet (no push / no RAG_FRONTEND remote).
+- Impact: Offline local verify impossible; CI config unproven.
+- Proposed fix: Push and record the first green run in tasks.md evidence; document audit failure handling per spec 001 plan (accept via decisions.md).
+- Target: first push of feat/foundation.    Status: Open

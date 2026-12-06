@@ -70,9 +70,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: monitoring/ configs (prometheus, grafana provisioning, loki, otel-collector), compose profile
   - Verify: docker compose --profile monitoring up -d --wait && curl -f localhost:9090/-/ready
   - Evidence: 2026-12-05: images pinned after pull (prometheus v3.16.0, grafana 13.3.2, loki 3.7.11, cadvisor v0.55.1, otelcol-contrib 0.166.0); promtool check config SUCCESS; otelcol validate OK. Live (separate project, alt ports, api/worker OTLP -> collector): `docker compose --profile monitoring up -d --wait` prometheus, grafana, cadvisor healthy, loki + collector running; /-/ready 200; Prometheus targets api, cadvisor, loki, otel-collector, prometheus all up=1; http_requests_total scraped from api; collector received app spans; app JSON logs in Loki labelled service_name api/worker/frontend; Grafana datasources Prometheus + Loki provisioned. test_monitoring_config.py 5 cases; unit 107 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blockers; 1 major fixed (service label on logs); minors fixed (component renames, dead health_check removed, Grafana password required) or TD-0016 (no Docker healthcheck for shell-less Loki/collector: health = Prometheus `up`, accepted by D-0030).
-- [ ] Foundation/verify-and-ci/010 Extend make verify and CI (was FND-010)
+- [x] Foundation/verify-and-ci/010 Extend make verify and CI (was FND-010)
   - Covers: FR-FND-09, AC-FND-09, NFR-FND-03
   - Depends on: Foundation/001..009, Foundation/instrumentation/011, Foundation/monitoring-profile/012
   - Output: Makefile targets verify, verify-integration; CI jobs
   - Verify: make verify
-  - Evidence:
+  - Evidence: 2026-12-05: `make verify` exit 0 runs docs, boundaries, compose budget, ruff format+lint, mypy, pytest 107 passed, pip-audit (no known vulns), RAG_FRONTEND verify (eslint, tsc, prettier, vitest, build, npm audit 0); injected lint error -> exit 2. `make verify-integration ENV_FILE=...` on fresh backing services: 7 passed. CI: RAG_PROJ verify.yml jobs verify + integration; RAG_FRONTEND verify.yml (node 22). CI not yet run on GitHub (TD-0017). Evaluator: 0 blocker/major; minors fixed (first-push BASE, CI teardown, docs) or TD-0017.

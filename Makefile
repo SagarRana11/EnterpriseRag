@@ -1,10 +1,26 @@
 BASE ?= HEAD
 
-.PHONY: verify verify-integration check-docs check-trace check-links check-append-only check-boundaries check-compose
+.PHONY: verify verify-integration check-backend check-frontend check-docs check-trace check-links check-append-only check-boundaries check-compose
 
-# Single quality gate. Code checks (ruff, mypy, pytest, eslint, vitest, build, audit)
-# are added here once the stack is scaffolded.
-verify: check-docs check-boundaries check-compose
+ENV_FILE ?= ../.env
+FRONTEND_DIR ?= ../RAG_FRONTEND
+
+# Single quality gate (FR-FND-09, AC-FND-09). Unit tests need no containers and no paid APIs
+# (NFR-FND-03); pip-audit and npm audit query free public advisory databases.
+verify: check-docs check-boundaries check-compose check-backend check-frontend
+
+check-backend:
+	cd backend && uv run ruff format --check .
+	cd backend && uv run ruff check .
+	cd backend && uv run mypy app tests
+	cd backend && uv run pytest
+	cd backend && uv run pip-audit --skip-editable
+
+# Frontend lives in its own repo (D-0028): eslint, tsc, prettier, vitest, build, npm audit.
+# Skipped when FRONTEND_DIR is absent (e.g. backend-only CI); that repo's CI runs it too.
+check-frontend:
+	@if [ -d "$(FRONTEND_DIR)" ]; then $(MAKE) -C "$(FRONTEND_DIR)" verify; \
+	else echo "check-frontend: $(FRONTEND_DIR) not found, skipped"; fi
 
 check-docs: check-trace check-links check-append-only
 
@@ -26,5 +42,6 @@ check-compose:
 	python3 scripts/check-compose.py
 
 # Needs Postgres, Qdrant, Redis, Neo4j running and a filled-in .env (L-0002).
+# CI: make verify-integration ENV_FILE=../.env.example (path relative to backend/).
 verify-integration:
-	cd backend && uv run --env-file ../.env pytest -m integration
+	cd backend && uv run --env-file $(ENV_FILE) pytest -m integration

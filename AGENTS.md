@@ -57,13 +57,16 @@ Live human instruction applies immediately; if lasting, log it in `decisions.md`
 - Ask the owner questions interview-style: structured multiple-choice questions, a few at a time (D-0007).
 
 ## Verify
-`make verify` (exits non-zero on failure). Currently runs doc checks and the module boundary check:
+`make verify` (exits non-zero on failure; FR-FND-09). Runs:
 - `make check-trace`: requirement/task/evidence traceability (`scripts/check-trace.py`)
 - `make check-links`: relative links in docs (`scripts/check-links.py`)
 - `make check-append-only`: existing decisions and Accepted ADRs unchanged vs git `BASE` (default HEAD) (`scripts/check-append-only.py`)
 - `make check-boundaries`: backend modules import each other only via `service`/`schemas` (`scripts/check-boundaries.py`, NFR-FND-02)
+- `make check-compose`: core Compose memory limits <= 6 GiB (`scripts/check-compose.py`, AC-FND-15)
+- `make check-backend`: ruff format/lint, mypy, pytest (unit), pip-audit
+- `make check-frontend`: `make verify` in `../RAG_FRONTEND` (D-0028); skipped if absent
 
-No application code yet: ruff, mypy, pytest, eslint, vitest, build and dependency audit get added to `verify` when the stack is scaffolded (roadmap item 1).
+`make verify-integration` runs container-backed tests (backing services up). CI (`.github/workflows/verify.yml`) runs both.
 
 ## Session end
 Follow [handoff](.project/workflows/handoff.md).

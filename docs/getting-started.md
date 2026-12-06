@@ -86,9 +86,10 @@ npm run dev        # http://localhost:3000 shows backend health
 
 ## 4. Checks
 ```bash
-make verify                # doc checks, module boundary check, compose memory budget
-make verify-integration    # backend integration tests against the Compose services
-cd backend && uv run ruff check . && uv run mypy . && uv run pytest
-cd ../RAG_FRONTEND && make verify   # frontend checks
+make verify                # everything: docs, boundaries, compose budget, backend (ruff, mypy,
+                           # pytest, pip-audit), frontend (RAG_FRONTEND make verify; skipped if absent)
+                           # needs network (audits) and `npm ci` done in RAG_FRONTEND
+make verify-integration    # backend integration tests against the Compose backing services
+make verify-integration ENV_FILE=../.env.example   # as CI does
 ```
 

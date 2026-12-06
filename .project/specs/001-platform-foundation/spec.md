@@ -1,7 +1,7 @@
 # Spec: Platform Foundation
 
 Feature code: FND
-Status: Approved
+Status: Implemented (D-0031)
 Approved by: sagar rana      Approved on: 2026-12-03 (D-0013); A1 approved 2026-12-03 (D-0017)
 Amendments: A1 (2026-12-03, scope discovery D-0016)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0003](../../../docs/adr/0003-graphrag-neo4j.md), [ADR-0004](../../../docs/adr/0004-observability-stack.md)
