@@ -4,7 +4,8 @@ Describes what is approved. Module list per ADR-0001 (Accepted). Scope detail: [
 
 ## System design
 - Phase 1: Dockerized modular monolith, **local only**: FastAPI API + Arq worker, Next.js frontend, PostgreSQL, Qdrant, Neo4j, Redis. Opt-in Compose profiles: `observability` (Langfuse stack), `monitoring` (Prometheus, Grafana, Loki, cAdvisor, OpenTelemetry collector).
-- Phase 2: split modules into microservices; deploy to GCP; add Redis semantic caching of embeddings, retrieval results and LLM responses (D-0018).
+- Tenant-ready (D-0032): every module's records, Qdrant payloads, BM25/Neo4j indexes, stored files and worker jobs carry `tenant_id`; the JWT carries `tenant_id`; one default tenant in Phase 1.
+- Later phases (D-0032): Phase 2 multi-tenancy; Phase 3 MCP server and integration surfaces; Phase 4 tool layer; Phase 5 split modules into microservices, deploy to GCP, add Redis semantic caching of embeddings, retrieval results and LLM responses (D-0018).
 
 ## Components
 | Module | Responsibility | Owns data |
