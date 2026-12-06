@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.modules.auth import api
+from app.modules.auth import api, service
 from tests.unit.auth_fakes import PASSWORD, FakeRepo, make_user, settings
 
 
@@ -15,8 +15,8 @@ def client() -> Iterator[TestClient]:
     app = FastAPI()
     app.include_router(api.router)
     repo = FakeRepo(make_user())
-    app.dependency_overrides[api.get_repo] = lambda: repo
-    app.dependency_overrides[api.get_settings] = settings
+    app.dependency_overrides[service.get_repo] = lambda: repo
+    app.dependency_overrides[service.get_settings] = settings
     with TestClient(app) as c:
         yield c
 

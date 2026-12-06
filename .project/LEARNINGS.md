@@ -6,6 +6,12 @@ Rules: add an entry when something surprised you, cost time, or a wrong assumpti
 
 Format:
 ```
+### L-0011 Cross-module FastAPI guards live in auth.service
+Date: 2026-12-07    Area: architecture
+What happened: Route guards (`get_current_user`, `require_user`, `require_admin`) are FastAPI dependencies, but other modules may import auth only via `service`/`schemas` (NFR-AUTH-03). Also FastAPI 0.165 nests included routers (`_IncludedRouter`), so `app.routes` no longer lists APIRoutes.
+Lesson: Keep HTTP guard deps in `auth.service` (public surface) rather than `api.py`; test route protection behaviourally (sweep `/openapi.json` paths) instead of introspecting routes.
+Refs: Auth/require-user/006, backend/tests/unit/test_auth_guard.py
+
 ### L-NNNN <title>
 Date: YYYY-MM-DD    Area: <tooling | testing | architecture | process | library:<name> | ...>
 What happened: ...

@@ -45,7 +45,7 @@ async def close_queue(state: object) -> None:
 
 
 def require_non_prod(request: Request) -> None:
-    # Unauthenticated until spec 002; hidden in prod (D-0025).
+    # Hidden in prod (D-0025); main.py adds the Admin guard (FR-AUTH-14).
     if request.app.state.settings.app_env not in {"local", "dev", "test"}:
         raise HTTPException(status_code=404)
 

@@ -2,16 +2,20 @@
 
 import logging
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from typing import Annotated
 
 import jwt
+from fastapi import Depends, HTTPException, Request, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import exists, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
 from app.modules.auth.models import RefreshToken, Role, Tenant, User
-from app.modules.auth.repository import AuthRepository
+from app.modules.auth.repository import AuthRepository, SqlAuthRepository
 from app.modules.auth.schemas import CurrentUser, TokenPair
 from app.modules.auth.security import (
     create_access_token,
@@ -28,10 +32,16 @@ __all__ = [
     "TenantMissingError",
     "TokenPair",
     "current_user",
+    "get_current_user",
+    "get_repo",
+    "get_settings",
     "login",
     "logout",
     "refresh",
+    "require_admin",
+    "require_user",
     "seed_admin",
+    "unauthorized",
 ]
 
 logger = logging.getLogger(__name__)
@@ -173,3 +183,61 @@ async def current_user(
         tenant_id=user.tenant_id,
         must_change_password=user.must_change_password,
     )
+
+
+# FastAPI dependencies: the public way for routes in any module to require a user.
+
+_bearer = HTTPBearer(auto_error=False)
+
+
+def unauthorized() -> HTTPException:
+    # Spec error handling: one generic 401, no hint which part failed.
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Invalid credentials",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+def _forbidden() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+
+def get_settings(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+async def get_repo(request: Request) -> AsyncIterator[AuthRepository]:
+    # expire_on_commit=False: rows are read after commit; async sessions cannot lazy-load.
+    async with AsyncSession(request.app.state.db_engine, expire_on_commit=False) as session:
+        yield SqlAuthRepository(session)
+
+
+async def get_current_user(
+    repo: Annotated[AuthRepository, Depends(get_repo)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> CurrentUser:
+    """Any valid user, including one who must change password (FR-AUTH-10 allow-list)."""
+    if credentials is None:
+        raise unauthorized()
+    try:
+        return await current_user(repo, settings, credentials.credentials)
+    except AuthError as exc:
+        raise unauthorized() from exc
+
+
+async def require_user(
+    user: Annotated[CurrentUser, Depends(get_current_user)],
+) -> CurrentUser:
+    """Default guard for protected routes (FR-AUTH-07, FR-AUTH-10)."""
+    if user.must_change_password:
+        raise _forbidden()
+    return user
+
+
+async def require_admin(user: Annotated[CurrentUser, Depends(require_user)]) -> CurrentUser:
+    if user.role != Role.ADMIN.value:
+        raise _forbidden()
+    return user

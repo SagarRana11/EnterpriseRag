@@ -2,7 +2,7 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 
 from app.core.config import load_settings
 from app.core.db import create_engine
@@ -10,13 +10,13 @@ from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.metrics import metrics_middleware
 from app.core.metrics import router as metrics_router
-from app.core.queue import close_queue
+from app.core.queue import close_queue, require_non_prod
 from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import router as auth_router
-from app.modules.auth.service import seed_admin
+from app.modules.auth.service import require_admin, require_user, seed_admin
 from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
@@ -52,11 +52,13 @@ app = FastAPI(title="EnterpriseRag", lifespan=lifespan)
 app.middleware("http")(metrics_middleware)
 instrument_app(app)
 
+# FR-AUTH-07: only /health, /metrics, /auth/login and /auth/refresh are public.
+app.include_router(health_router)
+app.include_router(metrics_router)
+app.include_router(auth_router)  # guards its own routes
+# FR-AUTH-14: prod 404 runs first so the route stays hidden (D-0025).
+app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
 for router in (
-    health_router,
-    metrics_router,
-    jobs_router,
-    auth_router,
     ingestion_router,
     retrieval_router,
     agent_router,
@@ -64,4 +66,4 @@ for router in (
     guardrails_router,
     evaluation_router,
 ):
-    app.include_router(router)
+    app.include_router(router, dependencies=[Depends(require_user)])
