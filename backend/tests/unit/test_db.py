@@ -38,9 +38,8 @@ def test_ac_fnd_04_engine_rejects_sync_driver() -> None:
         create_engine(_settings("postgresql://u:p@db:5432/rag"))
 
 
-def test_ac_fnd_04_single_baseline_revision() -> None:
+def test_ac_fnd_04_linear_history_from_baseline() -> None:
+    # Linear history: one head, one base, and the base is the empty baseline.
     script = ScriptDirectory.from_config(Config(str(BACKEND / "alembic.ini")))
-    heads = script.get_heads()
-    assert len(heads) == 1
-    base = script.get_revision(heads[0])
-    assert base is not None and base.down_revision is None
+    assert len(script.get_heads()) == 1
+    assert script.get_bases() == ["0001_baseline"]

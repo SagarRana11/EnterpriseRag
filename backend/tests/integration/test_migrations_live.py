@@ -14,6 +14,7 @@ from app.core.db import create_engine
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
+HEAD = "0002_auth"
 
 
 def _versions() -> list[str]:
@@ -32,9 +33,9 @@ def _versions() -> list[str]:
 def test_ac_fnd_04_upgrade_head_then_downgrade_base() -> None:
     cfg = Config(str(BACKEND / "alembic.ini"))
     command.upgrade(cfg, "head")
-    assert _versions() == ["0001_baseline"]
+    assert _versions() == [HEAD]
     command.downgrade(cfg, "base")
     assert _versions() == []
     command.upgrade(cfg, "head")
-    assert _versions() == ["0001_baseline"]
+    assert _versions() == [HEAD]
     command.downgrade(cfg, "base")

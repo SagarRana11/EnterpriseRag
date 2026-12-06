@@ -129,3 +129,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Offline local verify impossible; CI config unproven.
 - Proposed fix: Push and record the first green run in tasks.md evidence; document audit failure handling per spec 001 plan (accept via decisions.md).
 - Target: first push of feat/foundation.    Status: Open
+
+### TD-0018 DEFAULT_TENANT_ID override can diverge from the seeded tenant
+- Type: design    Severity: low    Introduced: 2026-12-06, Auth/schema-migration/002 (`alembic/versions/0002_auth.py`, `core/config.py`)
+- Description: Migration 0002 seeds a fixed tenant UUID (reproducible history); `DEFAULT_TENANT_ID` is still env-overridable, so an override points at a tenant that does not exist. A unit test pins the settings default to the migration constant.
+- Impact: Admin seed / user creation would fail on FK with an overridden value.
+- Proposed fix: Auth/admin-seed/004 checks the configured tenant exists at startup and fails fast; or drop the env override.
+- Target: Auth/admin-seed/004.    Status: Open

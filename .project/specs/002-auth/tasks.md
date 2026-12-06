@@ -10,12 +10,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k ac_auth_13
   - Evidence: 2026-12-06 red first (6 failed); `uv run pytest tests/unit -k ac_auth_13` → 10 passed; `make verify` exit 0 (unit 118 passed, ruff/mypy clean, pip-audit + npm audit clean, frontend verify); `docker compose --env-file .env.example config -q` ok. Deps: pyjwt 2.15.1, pwdlib 0.4.2 (argon2), email-validator 2.4.0. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 5 minor; fixed: ADMIN_EMAIL typed EmailStr, half-set ADMIN pair rejected (load_settings now reports model-level errors), getting-started notes existing .env needs JWT_SECRET and points to .env.example; test_health noqa cosmetic skipped. Argon2id half of AC-AUTH-13 in Auth/password-hashing/003.
-- [ ] Auth/schema-migration/002 Tenants, users, refresh_tokens tables + default tenant
+- [x] Auth/schema-migration/002 Tenants, users, refresh_tokens tables + default tenant
   - Covers: FR-AUTH-01, AC-AUTH-01, BR-AUTH-02
   - Depends on: Auth/deps-and-settings/001
   - Output: modules/auth/models.py, alembic revision 0002_auth, integration test
   - Verify: make verify-integration
-  - Evidence:
+  - Evidence: 2026-12-06 red first (collection error); unit 124 passed; integration (test_auth_schema_live + test_migrations_live) 5 passed on disposable postgres:18.6 (local .env credential mismatch persists); `alembic check` after upgrade: no drift; `make verify` exit 0. Evaluator (fresh context, re-ran verify + integration + alembic check): 0 blocker, 1 major fixed (migration read app settings → fixed tenant UUID constant + unit test pinning Settings default), minors fixed (narrow DBAPIError, test renamed to linear history); accepted: updated_at onupdate is ORM-only (writes go through repository), integration fixture downgrades to base (existing pattern). TD-0018 logged.
 - [ ] Auth/password-hashing/003 Argon2id hashing, password policy, timing-safe verify
   - Covers: NFR-AUTH-01, NFR-AUTH-04, BR-AUTH-04, AC-AUTH-13
   - Depends on: Auth/deps-and-settings/001

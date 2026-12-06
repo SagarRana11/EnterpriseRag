@@ -5,14 +5,15 @@ from sqlalchemy.engine import Connection
 
 from alembic import context
 from app.core.config import load_settings
-from app.core.db import create_engine
+from app.core.db import Base, create_engine
+from app.modules.auth import models as _auth_models  # noqa: F401  # registers tables
 
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name, disable_existing_loggers=False)
 
-# Modules register their metadata here as they gain tables.
-target_metadata = None
+# Modules register tables on the shared Base by being imported above.
+target_metadata = Base.metadata
 
 
 def _run(connection: Connection) -> None:
