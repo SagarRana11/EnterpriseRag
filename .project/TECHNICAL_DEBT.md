@@ -172,3 +172,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Measure worker `memory.peak` parsing the largest fixture and a scanned PDF once Docling is installed; adjust the limit. Headroom ~2.12 GiB after D-0044 (core 7.88 of 10 GiB).
 - Target: Ingestion/docling-parse task (or 002).    Status: Open
 
+### TD-0024 Worker integration test calls /internal/jobs without Admin JWT
+- Type: test    Severity: medium    Introduced: 2026-12-06, Auth/require-user/006 (found 2026-12-07, Ingestion/schema-migration/003)
+- Description: `tests/integration/test_worker_live.py::test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result` posts to `/internal/jobs/ping` with no token; since D-0033 the route requires an Admin JWT, so it gets 401 and `make verify-integration` fails.
+- Impact: AC-FND-05 end-to-end path is not verified; integration suite red.
+- Proposed fix: Seed an Admin (as in test_auth_tokens_live) and send its bearer token in the test.
+- Target: next task touching worker or a small fix task.    Status: Open
+

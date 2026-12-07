@@ -16,12 +16,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k fr_ing_07
   - Evidence: 2026-12-07. Deps (D-0041, D-0043): docling[rapidocr] 2.156.0, boto3, cryptography 50.0.2 (presidio-anonymizer caps <51), presidio-analyzer/anonymizer 2.2.366, en-core-web-lg 3.8.0 (URL source), google-api-python-client, google-auth-oauthlib; torch 2.15.0/torchvision 0.29.2 direct so Linux uses CPU index (0 nvidia packages in uv.lock); own clamd client instead of `clamd` (D-0043). Settings S3_*, INGEST_MAX_BYTES (50 MB), INGEST_MAX_RETRIES, CLAMAV_*, GDRIVE_* (all-or-none, Fernet key validated), secrets SecretStr; .env.example + Compose env. Tests: test_ingestion_settings.py (fr_ing_07, nfr_ing_04) 16 passed; make verify exit 0 (unit 224, pip-audit clean). Image build: torch 2.15.0+cpu, spaCy model loads; uv cache mount cut image 7.25 → 4.05 GB. Core cap 10 GiB (D-0044). Evaluator: 0 blocker/major; 3 minors fixed, orphan GDRIVE_TOKEN_KEY ignored (accepted).
-- [ ] Ingestion/schema-migration/003 documents, document_versions, gdrive tables
+- [x] Ingestion/schema-migration/003 documents, document_versions, gdrive tables
   - Covers: FR-ING-01, FR-ING-06, NFR-ING-01
   - Depends on: Ingestion/deps-and-settings/002
   - Output: modules/ingestion/models.py, alembic revision 0003_ingestion, integration test
   - Verify: make verify-integration
-  - Evidence:
+  - Evidence: 2026-12-07. modules/ingestion/models.py + alembic 0003_ingestion: documents, document_versions, gdrive_connections, gdrive_folders per plan; enums document_source, document_version_status (FR-ING-06); unique (document_id, version), index (tenant_id, sha256), partial unique (tenant_id, source_ref) where gdrive, one Drive connection per tenant; checks version>=1, size/attempts>=0; active_version_id FK SET NULL. No FKs to auth tables (C-ARCH-1). test_ingestion_schema_live.py 12 passed on disposable postgres/redis/qdrant/neo4j (project ragint); migration test HEAD 0003. verify-integration: 34 passed, 1 failed pre-existing (TD-0024, worker test lacks Admin JWT since Auth/006). alembic check: no drift. Evaluator: 0 blocker/major; added attempts + folder-uniqueness tests; index naming style left as is.
 - [ ] Ingestion/object-store/004 ObjectStore adapter (boto3/MinIO) with tenant key layout
   - Covers: FR-ING-02, NFR-ING-02
   - Depends on: Ingestion/schema-migration/003

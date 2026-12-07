@@ -14,7 +14,7 @@ from app.core.db import create_engine
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0002_auth"
+HEAD = "0003_ingestion"
 
 
 def _versions() -> list[str]:
