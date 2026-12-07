@@ -51,3 +51,26 @@ class UploadAccepted(BaseModel):
     version: int
     status: StatusName
     created: bool
+
+
+class ParsedElement(BaseModel):
+    """One reading-order element of parsed.json (FR-ING-09). `section` is the heading path,
+    outermost first; for headings it ends with the heading itself. `page` is 1-based, None
+    for formats without pages."""
+
+    kind: Literal["heading", "text", "table"]
+    text: str
+    page: int | None
+    section: list[str]
+
+
+class ParsedDocument(BaseModel):
+    """parsed.json contract read by chunking (FR-ING-16)."""
+
+    schema_version: Literal[1] = 1
+    page_count: int
+    elements: list[ParsedElement]
+
+    @property
+    def text(self) -> str:
+        return "\n\n".join(e.text for e in self.elements)

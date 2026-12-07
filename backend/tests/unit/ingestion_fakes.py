@@ -7,6 +7,7 @@ from typing import BinaryIO
 
 from app.modules.ingestion.models import Document, DocumentVersion
 from app.modules.ingestion.scanners import ScannerUnavailableError, ScanResult
+from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import CHUNK, ObjectNotFoundError
 
 
@@ -139,3 +140,20 @@ class FakeScanner:
         return (
             ScanResult(False, "Eicar-Test-Signature") if self.marker in data else ScanResult(True)
         )
+
+
+class FakeParser:
+    """Parser double: returns a fixed document or raises a queued error."""
+
+    def __init__(self, result: ParsedDocument | None = None) -> None:
+        self.result = result or ParsedDocument(
+            page_count=1, elements=[ParsedElement(kind="text", text="fake", page=1, section=[])]
+        )
+        self.errors: list[Exception] = []
+        self.calls: list[str] = []
+
+    async def parse(self, data: bytes, filename: str) -> ParsedDocument:
+        self.calls.append(filename)
+        if self.errors:
+            raise self.errors.pop(0)
+        return self.result

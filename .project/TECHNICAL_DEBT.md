@@ -171,6 +171,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Worker may OOM on large/scanned PDFs, or 2g may be over-reserved within the 8 GiB cap (D-0042).
 - Proposed fix: Measure worker `memory.peak` parsing the largest fixture and a scanned PDF once Docling is installed; adjust the limit. Headroom ~2.12 GiB after D-0044 (core 7.88 of 10 GiB).
 - Target: Ingestion/docling-parse task (or 002).    Status: Open
+- Update 2026-12-07 (Ingestion/parsing/007): host (macOS arm64) peak RSS ~1.45 GiB parsing sample.pdf + scanned.pdf + sample.docx in one process. Container `memory.peak` still to measure in Ingestion/pipeline-job/008.
 
 ### TD-0024 Worker integration test calls /internal/jobs without Admin JWT
 - Type: test    Severity: medium    Introduced: 2026-12-06, Auth/require-user/006 (found 2026-12-07, Ingestion/schema-migration/003)
@@ -200,3 +201,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: 008 sweep deletes objects of `rejected` versions; download refuses `rejected` versions.
 - Target: Ingestion/pipeline-job/008.    Status: Open
 
+
+### TD-0028 Docling conversions serialized per worker process
+- Type: performance    Severity: low    Introduced: 2026-12-07, Ingestion/parsing/007 (`parsing.py` `_convert_lock`)
+- Description: Docling does not document `DocumentConverter.convert` as safe for concurrent calls, so one lock serializes parses in a process.
+- Impact: Several ingest jobs in one worker parse one after another; throughput limited to one document per worker process.
+- Proposed fix: Confirm Docling thread safety, or set Arq `max_jobs` for parse work / add worker processes within the memory cap.
+- Target: Ingestion/pipeline-job/008 or later.    Status: Open
