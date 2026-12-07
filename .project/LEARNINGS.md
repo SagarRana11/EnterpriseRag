@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0013 boto3 upload memory is not bounded by `max_concurrency` alone
+Date: 2026-12-07    Area: library:boto3
+What happened: Streaming a 48 MiB non-seekable object through `upload_fileobj` peaked at 56 MiB: s3transfer queues up to `max_in_memory_upload_chunks` parts (default 10 x chunk size). The option is not a boto3 `TransferConfig` constructor argument (TypeError).
+Lesson: Set `config.max_in_memory_upload_chunks` as an attribute after construction; prove bounded memory by measuring peaks at two object sizes (tracemalloc), not by reading config.
+Refs: Ingestion/object-store/004, backend/app/modules/ingestion/storage.py
+
 ### L-0012 Official `clamav/clamav` image has no arm64 build
 Date: 2026-12-07    Area: tooling
 What happened: `docker pull clamav/clamav:1.5` failed on Apple Silicon ("no matching manifest for linux/arm64/v8"); the Alpine image is amd64-only.

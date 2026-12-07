@@ -22,12 +22,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: modules/ingestion/models.py, alembic revision 0003_ingestion, integration test
   - Verify: make verify-integration
   - Evidence: 2026-12-07. modules/ingestion/models.py + alembic 0003_ingestion: documents, document_versions, gdrive_connections, gdrive_folders per plan; enums document_source, document_version_status (FR-ING-06); unique (document_id, version), index (tenant_id, sha256), partial unique (tenant_id, source_ref) where gdrive, one Drive connection per tenant; checks version>=1, size/attempts>=0; active_version_id FK SET NULL. No FKs to auth tables (C-ARCH-1). test_ingestion_schema_live.py 12 passed on disposable postgres/redis/qdrant/neo4j (project ragint); migration test HEAD 0003. verify-integration: 34 passed, 1 failed pre-existing (TD-0024, worker test lacks Admin JWT since Auth/006). alembic check: no drift. Evaluator: 0 blocker/major; added attempts + folder-uniqueness tests; index naming style left as is.
-- [ ] Ingestion/object-store/004 ObjectStore adapter (boto3/MinIO) with tenant key layout
+- [x] Ingestion/object-store/004 ObjectStore adapter (boto3/MinIO) with tenant key layout
   - Covers: FR-ING-02, NFR-ING-02
   - Depends on: Ingestion/schema-migration/003
   - Output: modules/ingestion/storage.py, unit + integration tests
   - Verify: cd backend && uv run pytest -k "fr_ing_02 or nfr_ing_02"
-  - Evidence:
+  - Evidence: 2026-12-07. modules/ingestion/storage.py: `ObjectStore` Protocol, `S3ObjectStore` (boto3, path-style, calls in threads, missing key → ObjectNotFoundError, idempotent delete, `open_stream`), key helpers `original_key`/`parsed_key` per FR-ING-02 layout; fake in tests/unit/ingestion_fakes.py. Streaming upload bounded (2 parts x 8 MiB, max_in_memory_upload_chunks=2, L-0013): measured tracemalloc peak ~33 MiB upload for both 48 and 128 MiB objects, ~2 MiB chunked download. Unit fr_ing_02/nfr_ing_02 8 passed; integration test_ingestion_storage_live 2 passed on disposable MinIO (ragint); verify-integration 38 passed, 1 failed pre-existing (TD-0024). Evaluator: 0 blocker/major; fixed: `open_stream` raises ObjectNotFoundError before streaming (for 404 in 005), body closed on early exit (test), retries mode standard; CHUNK name kept. Unit now 9 passed.
 - [ ] Ingestion/upload-api/005 Upload, new version, sha256 dedupe, validation, list/get/download/delete
   - Covers: FR-ING-03, FR-ING-05, FR-ING-07, BR-ING-01, BR-ING-02, BR-ING-04, AC-ING-02, AC-ING-03, AC-ING-11
   - Depends on: Ingestion/object-store/004
