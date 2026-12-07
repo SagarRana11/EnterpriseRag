@@ -1,8 +1,11 @@
-"""In-memory ObjectStore for unit tests (plan: one fake per adapter)."""
+"""In-memory fakes for ingestion unit tests (plan: one fake per adapter)."""
 
-from collections.abc import AsyncIterator
+import uuid
+from collections.abc import AsyncIterator, Sequence
+from datetime import UTC, datetime
 from typing import BinaryIO
 
+from app.modules.ingestion.models import Document, DocumentVersion
 from app.modules.ingestion.storage import CHUNK, ObjectNotFoundError
 
 
@@ -35,3 +38,87 @@ class FakeObjectStore:
 
     async def exists(self, key: str) -> bool:
         return key in self.objects
+
+
+class FakeIngestionRepo:
+    """In-memory IngestionRepository; enforces tenant filtering and soft delete like SQL."""
+
+    def __init__(self) -> None:
+        self.documents: dict[uuid.UUID, Document] = {}
+        self.versions_by_id: dict[uuid.UUID, DocumentVersion] = {}
+        self.commits = 0
+        self.rollbacks = 0
+
+    def _stamp(self, row: Document | DocumentVersion) -> None:
+        now = datetime.now(UTC)
+        row.created_at = row.created_at or now
+        row.updated_at = now
+
+    async def add_document(self, document: Document) -> None:
+        self._stamp(document)
+        self.documents[document.id] = document
+
+    async def add_version(self, version: DocumentVersion) -> None:
+        if any(
+            v.document_id == version.document_id and v.version == version.version
+            for v in self.versions_by_id.values()
+        ):
+            raise ValueError("duplicate version")
+        self._stamp(version)
+        self.versions_by_id[version.id] = version
+
+    async def document(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> Document | None:
+        d = self.documents.get(document_id)
+        return d if d and d.tenant_id == tenant_id and d.deleted_at is None else None
+
+    async def document_for_update(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> Document | None:
+        return await self.document(tenant_id, document_id)
+
+    async def list_documents(self, tenant_id: uuid.UUID) -> list[Document]:
+        return [
+            d for d in self.documents.values() if d.tenant_id == tenant_id and d.deleted_at is None
+        ]
+
+    async def versions(
+        self, tenant_id: uuid.UUID, document_ids: Sequence[uuid.UUID]
+    ) -> list[DocumentVersion]:
+        return sorted(
+            (
+                v
+                for v in self.versions_by_id.values()
+                if v.tenant_id == tenant_id and v.document_id in document_ids
+            ),
+            key=lambda v: (str(v.document_id), v.version),
+        )
+
+    async def version(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
+    ) -> DocumentVersion | None:
+        v = self.versions_by_id.get(version_id)
+        if v is None or v.tenant_id != tenant_id or v.document_id != document_id:
+            return None
+        return v if await self.document(tenant_id, document_id) else None
+
+    async def version_for_update(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
+    ) -> DocumentVersion | None:
+        return await self.version(tenant_id, document_id, version_id)
+
+    async def commit(self) -> None:
+        self.commits += 1
+
+    async def rollback(self) -> None:
+        self.rollbacks += 1
+
+
+class FakeEnqueuer:
+    def __init__(self, fail: bool = False) -> None:
+        self.jobs: list[uuid.UUID] = []
+        self.fail = fail
+
+    async def enqueue_ingest(self, version_id: uuid.UUID) -> None:
+        if self.fail:
+            raise ConnectionError("redis down")
+        self.jobs.append(version_id)

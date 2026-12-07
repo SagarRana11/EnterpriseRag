@@ -26,6 +26,7 @@ dependencies = [
     "pwdlib[argon2]>=0.2",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.10",
+    "python-multipart>=0.0.20",
     "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.0",
     # Direct only so [tool.uv.sources] pins CPU wheels on Linux (D-0043); pulled by Docling.

@@ -21,6 +21,7 @@ Edit `.env`:
 - Optional: set `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`) to export OpenTelemetry spans; blank keeps them in-process. Logs are JSON on stdout. Prometheus metrics: `GET /metrics` (internal only, D-0029).
 
 - Ingestion (spec 003): `S3_*` point at MinIO (`S3_SECRET_KEY` = `MINIO_ROOT_PASSWORD` locally), `CLAMAV_HOST`/`CLAMAV_PORT` at clamd. Google Drive stays off while `GDRIVE_CLIENT_ID`/`_SECRET`/`_REDIRECT_URI` are blank; when set, `GDRIVE_TOKEN_KEY` (Fernet key) is required.
+- Documents API (Admin only): `POST /documents` (multipart `file`, optional `title`), `POST /documents/{id}/versions`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/versions/{vid}/original`, `DELETE /documents/{id}`, `POST /documents/{id}/versions/{vid}/retry`. Allowed: PDF, DOCX, PPTX, XLSX, CSV, HTML, MD, TXT up to `INGEST_MAX_BYTES`.
 - First `uv sync` / image build downloads ~2.6 GB (Docling, CPU-only PyTorch on Linux, spaCy `en_core_web_lg`; D-0043).
 
 The backend reads process env only, never `.env` implicitly; pass it with `uv run --env-file ../.env` (L-0002).

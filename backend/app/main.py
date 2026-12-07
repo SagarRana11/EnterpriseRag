@@ -23,6 +23,7 @@ from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
 from app.modules.ingestion.api import router as ingestion_router
+from app.modules.ingestion.storage import S3ObjectStore
 from app.modules.retrieval.api import router as retrieval_router
 
 
@@ -34,6 +35,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_telemetry(settings, service_name="enterprise-rag-api")
     configure_tracing(settings)  # after telemetry: Langfuse reuses its provider
     app.state.db_engine = create_engine(settings)  # lazy: connects on first use
+    app.state.object_store = S3ObjectStore.from_settings(settings)  # no I/O until used
     app.state.redis = Redis.from_url(
         settings.redis_url, socket_connect_timeout=0.5, socket_timeout=0.5
     )  # lazy; limiter fails open (NFR-AUTH-05)

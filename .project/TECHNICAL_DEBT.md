@@ -179,3 +179,17 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Seed an Admin (as in test_auth_tokens_live) and send its bearer token in the test.
 - Target: next task touching worker or a small fix task.    Status: Open
 
+### TD-0025 No sweep yet for `pending` versions whose job was never enqueued
+- Type: design    Severity: medium    Introduced: 2026-12-07, Ingestion/upload-api/005 (D-0045, `modules/ingestion/service.py` _enqueue)
+- Description: If Redis is down after an upload commits, the API returns 202 and logs `ingest_enqueue_failed`; the version stays `pending` with no job.
+- Impact: Such versions are never processed until a sweep exists.
+- Proposed fix: Worker cron in Ingestion/pipeline-job/008 re-enqueues `pending` versions older than a few minutes (job id `ingest:{version_id}` keeps it idempotent).
+- Target: Ingestion/pipeline-job/008.    Status: Open
+
+### TD-0026 Chunked uploads are spooled fully before the size check
+- Type: security    Severity: low    Introduced: 2026-12-07, Ingestion/upload-api/005 (`modules/ingestion/api.py` limit_request_size)
+- Description: Requests with Content-Length above the cap get 413 before parsing; a chunked request without Content-Length is spooled to disk by Starlette and only then rejected by validation.
+- Impact: An Admin (only role allowed) could fill API temp disk with one large chunked request.
+- Proposed fix: Enforce a body byte limit at the reverse proxy (deployment milestone), or a streaming ASGI body-size middleware for /documents.
+- Target: deployment / hardening milestone.    Status: Open
+

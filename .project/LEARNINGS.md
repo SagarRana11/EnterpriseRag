@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0014 Rollback expires ORM rows even with `expire_on_commit=False`
+Date: 2026-12-07    Area: library:sqlalchemy
+What happened: The duplicate-upload path released its row lock with `rollback()` and then read the version row; async SQLAlchemy tried to lazy-load the expired attributes and raised `MissingGreenlet`. Unit tests with an in-memory fake repository did not catch it.
+Lesson: Build response models before `rollback()`; cover every repository-backed branch with at least one live integration test.
+Refs: Ingestion/upload-api/005, backend/app/modules/ingestion/service.py
+
 ### L-0013 boto3 upload memory is not bounded by `max_concurrency` alone
 Date: 2026-12-07    Area: library:boto3
 What happened: Streaming a 48 MiB non-seekable object through `upload_fileobj` peaked at 56 MiB: s3transfer queues up to `max_in_memory_upload_chunks` parts (default 10 x chunk size). The option is not a boto3 `TransferConfig` constructor argument (TypeError).
