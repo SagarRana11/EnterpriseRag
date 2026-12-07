@@ -27,6 +27,10 @@ What happened: Ingestion/008 read `version.status` and sweep rows after `rollbac
 Lesson: Any code path that calls `rollback()` and then touches ORM rows needs a live (SQL) test, or copy the values before rolling back. Grep new code for `rollback()` and check what follows it.
 Refs: Ingestion/pipeline-job/008, backend/app/modules/ingestion/{pipeline,jobs}.py, L-0014
 
+### L-0015 Validate redirect targets with the URL parser, not string checks
+Date: 2026-12-07    Area: security:frontend
+Recorded in [RAG_FRONTEND LEARNINGS](../../RAG_FRONTEND/.project/LEARNINGS.md).
+
 ### L-0014 Rollback expires ORM rows even with `expire_on_commit=False`
 Date: 2026-12-07    Area: library:sqlalchemy
 What happened: The duplicate-upload path released its row lock with `rollback()` and then read the version row; async SQLAlchemy tried to lazy-load the expired attributes and raised `MissingGreenlet`. Unit tests with an in-memory fake repository did not catch it.

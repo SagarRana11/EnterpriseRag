@@ -50,6 +50,9 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: New decision clarifying: project/session status in `progress.md`; per-task status in `tasks.md`. (Constitution edit via change workflow.)
 - Target: next governance change.    Status: Open
 
+### TD-0029 Cross-tab refresh race can sign the user out
+- Frontend debt, recorded in [RAG_FRONTEND register](../../RAG_FRONTEND/.project/TECHNICAL_DEBT.md).    Status: Open
+
 ### TD-0030 Login rate limit sees the frontend proxy's IP
 - Type: security    Severity: medium    Introduced: 2026-12-07, WebAuth/proxy-routes/001
 - Description: the backend keys the `/auth/login` per-IP limit (FR-AUTH-13) on `request.client.host`. Logins proxied by Next.js (D-0048, in [RAG_FRONTEND decisions](../../RAG_FRONTEND/.project/decisions.md)) all come from the frontend container, so the limit becomes one shared bucket for every user.
