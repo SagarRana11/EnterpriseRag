@@ -7,7 +7,8 @@ WORKDIR /app
 
 # Dependencies first so code edits do not invalidate this layer.
 COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
+# Cache mount keeps uv's download cache (~2 GB with Docling/torch) out of the image.
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 
 COPY alembic.ini ./
 COPY alembic ./alembic

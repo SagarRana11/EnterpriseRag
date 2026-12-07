@@ -13,6 +13,10 @@ BASE = {
     "NEO4J_URL": "bolt://localhost:7687",
     "NEO4J_USER": "neo4j",
     "NEO4J_PASSWORD": "test-only",
+    "S3_ENDPOINT_URL": "http://localhost:9000",
+    "S3_ACCESS_KEY": "minio",
+    "S3_SECRET_KEY": "test-only",
+    "CLAMAV_HOST": "localhost",
 }
 
 

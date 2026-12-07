@@ -20,6 +20,10 @@ VALID = {
     "NEO4J_USER": "neo4j",
     "NEO4J_PASSWORD": "test-only",
     "JWT_SECRET": "x" * 32,
+    "S3_ENDPOINT_URL": "http://localhost:9000",
+    "S3_ACCESS_KEY": "minio",
+    "S3_SECRET_KEY": "test-only",
+    "CLAMAV_HOST": "localhost",
 }
 
 

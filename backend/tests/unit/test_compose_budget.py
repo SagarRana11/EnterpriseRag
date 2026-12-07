@@ -1,4 +1,4 @@
-"""AC-FND-15, AC-ING-12: core Compose services have memory limits summing to <= 8 GiB (D-0042)."""
+"""AC-FND-15, AC-ING-12: core Compose services have memory limits summing to <= 10 GiB (D-0044)."""
 
 import json
 import subprocess
@@ -20,15 +20,15 @@ def _run(
 
 
 def test_ac_fnd_15_ac_ing_12_within_budget_passes(tmp_path: Path) -> None:
-    result = _run(tmp_path, {"a": {"mem_limit": str(5 * GIB)}, "b": {"mem_limit": str(3 * GIB)}})
+    result = _run(tmp_path, {"a": {"mem_limit": str(6 * GIB)}, "b": {"mem_limit": str(4 * GIB)}})
     assert result.returncode == 0, result.stdout
-    assert "8.00 GiB, 0 error(s)" in result.stdout
+    assert "10.00 GiB, 0 error(s)" in result.stdout
 
 
 def test_ac_fnd_15_ac_ing_12_over_budget_fails(tmp_path: Path) -> None:
-    result = _run(tmp_path, {"a": {"mem_limit": str(8 * GIB)}, "b": {"mem_limit": "1"}})
+    result = _run(tmp_path, {"a": {"mem_limit": str(10 * GIB)}, "b": {"mem_limit": "1"}})
     assert result.returncode == 1
-    assert "> 8 GiB" in result.stdout
+    assert "> 10 GiB" in result.stdout
 
 
 def test_ac_fnd_15_missing_limit_fails(tmp_path: Path) -> None:

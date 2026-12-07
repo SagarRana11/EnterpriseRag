@@ -169,6 +169,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Type: infra    Severity: medium    Introduced: 2026-12-07, Ingestion/compose-budget/001 (`docker-compose.yml` worker `mem_limit: 2g`)
 - Description: Worker limit raised 512m → 2g from the plan estimate (Docling layout models + RapidOCR ~1.5–2.5 GiB); Docling is installed only in Ingestion/deps-and-settings/002, so no real peak exists yet. MinIO and ClamAV were measured.
 - Impact: Worker may OOM on large/scanned PDFs, or 2g may be over-reserved within the 8 GiB cap (D-0042).
-- Proposed fix: Measure worker `memory.peak` parsing the largest fixture and a scanned PDF once Docling is installed; adjust the limit. Headroom is only ~0.12 GiB (core 7.88 of 8 GiB): any increase must come from cuts elsewhere (Neo4j, Qdrant, api, frontend) or a new owner decision.
+- Proposed fix: Measure worker `memory.peak` parsing the largest fixture and a scanned PDF once Docling is installed; adjust the limit. Headroom ~2.12 GiB after D-0044 (core 7.88 of 10 GiB).
 - Target: Ingestion/docling-parse task (or 002).    Status: Open
 

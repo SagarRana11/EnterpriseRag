@@ -1,6 +1,7 @@
 from typing import Literal, Self
 from uuid import UUID
 
+from cryptography.fernet import Fernet
 from pydantic import EmailStr, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -46,12 +47,43 @@ class Settings(BaseSettings):
     # Phase 1 serves one seeded tenant (D-0032).
     default_tenant_id: UUID = UUID("00000000-0000-0000-0000-000000000001")
 
+    # Ingestion (spec 003, plan "Settings"). Secrets are SecretStr so they never reach logs
+    # or reprs (NFR-ING-04).
+    s3_endpoint_url: str = Field(min_length=1)
+    s3_access_key: str = Field(min_length=1)
+    s3_secret_key: SecretStr = Field(min_length=1)
+    s3_bucket: str = Field(default="documents", min_length=1)
+    # FR-ING-07: 50 MB upload cap.
+    ingest_max_bytes: int = Field(default=50 * 1024 * 1024, gt=0)
+    ingest_max_retries: int = Field(default=3, ge=0)
+    clamav_host: str = Field(min_length=1)
+    clamav_port: int = Field(default=3310, gt=0, lt=65536)
+    # Drive connector is enabled only when client id, secret and redirect URI are all set;
+    # then GDRIVE_TOKEN_KEY (Fernet) is required to encrypt refresh tokens at rest.
+    gdrive_client_id: str | None = None
+    gdrive_client_secret: SecretStr | None = None
+    gdrive_redirect_uri: str | None = None
+    gdrive_token_key: SecretStr | None = None
+    gdrive_poll_minutes: int = Field(default=30, gt=0)
+
+    @property
+    def gdrive_enabled(self) -> bool:
+        return None not in (
+            self.gdrive_client_id,
+            self.gdrive_client_secret,
+            self.gdrive_redirect_uri,
+        )
+
     @field_validator(
         "langfuse_public_key",
         "langfuse_secret_key",
         "otel_exporter_otlp_endpoint",
         "admin_email",
         "admin_password",
+        "gdrive_client_id",
+        "gdrive_client_secret",
+        "gdrive_redirect_uri",
+        "gdrive_token_key",
         mode="before",
     )
     @classmethod
@@ -70,6 +102,23 @@ class Settings(BaseSettings):
     def _admin_pair_complete(self) -> Self:
         if (self.admin_email is None) != (self.admin_password is None):
             raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be set together")
+        return self
+
+    @model_validator(mode="after")
+    def _gdrive_complete(self) -> Self:
+        parts = (self.gdrive_client_id, self.gdrive_client_secret, self.gdrive_redirect_uri)
+        if any(p is not None for p in parts) and not self.gdrive_enabled:
+            raise ValueError(
+                "GDRIVE_CLIENT_ID, GDRIVE_CLIENT_SECRET and GDRIVE_REDIRECT_URI "
+                "must be set together"
+            )
+        if self.gdrive_enabled:
+            if self.gdrive_token_key is None:
+                raise ValueError("GDRIVE_TOKEN_KEY is required when the Drive connector is set")
+            try:
+                Fernet(self.gdrive_token_key.get_secret_value().encode())
+            except ValueError:
+                raise ValueError("GDRIVE_TOKEN_KEY must be a Fernet key") from None
         return self
 
     @field_validator("log_level", mode="before")

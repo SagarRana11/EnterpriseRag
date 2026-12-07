@@ -23,6 +23,10 @@ def _settings(url: str) -> Settings:
         neo4j_user="u",
         neo4j_password=SecretStr("p"),
         jwt_secret=SecretStr("x" * 32),
+        s3_endpoint_url="http://h",
+        s3_access_key="a",
+        s3_secret_key=SecretStr("x"),
+        clamav_host="h",
     )
 
 

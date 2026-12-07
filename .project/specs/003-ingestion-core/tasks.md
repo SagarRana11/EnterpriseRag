@@ -10,12 +10,12 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: docker-compose.yml, scripts/check-compose.py (if needed), docs/getting-started.md, measured peaks in Evidence
   - Verify: make check-compose
   - Evidence: 2026-12-07. Owner raised cap to 8 GiB (D-0042). MinIO moved to core (256m, buckets `documents` + `langfuse`, port `MINIO_PORT`); ClamAV `clamav/clamav-debian:1.5.5` (1536m, `ConcurrentDatabaseReload no`, L-0012); worker 512m → 2g (unmeasured until Docling installed, TD-0023). Measured on disposable project `ragmeasure` (arm64, Docker VM 7.75 GiB): ClamAV peak 1.07 GiB incl. EICAR scan (FOUND) + signature RELOAD, 0 limit hits, 0 OOM (at 1280m it hit the limit 984 times, anon 1.01 GiB → raised); MinIO peak 256 MiB with a 50 MB put/get round trip, anon 88 MiB (rest reclaimable cache), 0 OOM. `make check-compose`: core memory 7.88 GiB, 0 errors (AC-ING-12); headroom ~0.12 GiB, worker increases need cuts or owner decision (TD-0023). Evaluator: 0 blocker/major, 3 minors fixed.
-- [ ] Ingestion/deps-and-settings/002 Add approved deps (D-0041) and ingestion settings
+- [x] Ingestion/deps-and-settings/002 Add approved deps (D-0041) and ingestion settings
   - Covers: FR-ING-07, NFR-ING-04
   - Depends on: Ingestion/compose-budget/001
   - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
   - Verify: cd backend && uv run pytest tests/unit -k fr_ing_07
-  - Evidence:
+  - Evidence: 2026-12-07. Deps (D-0041, D-0043): docling[rapidocr] 2.156.0, boto3, cryptography 50.0.2 (presidio-anonymizer caps <51), presidio-analyzer/anonymizer 2.2.366, en-core-web-lg 3.8.0 (URL source), google-api-python-client, google-auth-oauthlib; torch 2.15.0/torchvision 0.29.2 direct so Linux uses CPU index (0 nvidia packages in uv.lock); own clamd client instead of `clamd` (D-0043). Settings S3_*, INGEST_MAX_BYTES (50 MB), INGEST_MAX_RETRIES, CLAMAV_*, GDRIVE_* (all-or-none, Fernet key validated), secrets SecretStr; .env.example + Compose env. Tests: test_ingestion_settings.py (fr_ing_07, nfr_ing_04) 16 passed; make verify exit 0 (unit 224, pip-audit clean). Image build: torch 2.15.0+cpu, spaCy model loads; uv cache mount cut image 7.25 → 4.05 GB. Core cap 10 GiB (D-0044). Evaluator: 0 blocker/major; 3 minors fixed, orphan GDRIVE_TOKEN_KEY ignored (accepted).
 - [ ] Ingestion/schema-migration/003 documents, document_versions, gdrive tables
   - Covers: FR-ING-01, FR-ING-06, NFR-ING-01
   - Depends on: Ingestion/deps-and-settings/002

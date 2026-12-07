@@ -6,6 +6,7 @@ from collections.abc import Mapping
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app.core.config import Settings
 from app.core.health import (
@@ -97,6 +98,10 @@ def test_ac_fnd_02_build_checks_covers_dependencies() -> None:
         neo4j_user="u",
         neo4j_password="p",  # type: ignore[arg-type]  # noqa: S106
         jwt_secret="x" * 32,  # type: ignore[arg-type]
+        s3_endpoint_url="http://h",
+        s3_access_key="a",
+        s3_secret_key=SecretStr("x"),
+        clamav_host="h",
     )
     assert set(build_checks(settings)) == set(DEPENDENCIES)
 

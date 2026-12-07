@@ -41,6 +41,10 @@ def _settings(public: str | None = None, secret: str | None = None) -> Settings:
         neo4j_user="u",
         neo4j_password=SecretStr("p"),
         jwt_secret=SecretStr("x" * 32),
+        s3_endpoint_url="http://h",
+        s3_access_key="a",
+        s3_secret_key=SecretStr("x"),
+        clamav_host="h",
         langfuse_public_key=public,
         langfuse_secret_key=SecretStr(secret) if secret is not None else None,
     )

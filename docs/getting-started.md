@@ -20,6 +20,9 @@ Edit `.env`:
 - Optional: set `LANGFUSE_PUBLIC_KEY` and `LANGFUSE_SECRET_KEY` to send traces to Langfuse; leave blank to disable tracing.
 - Optional: set `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`) to export OpenTelemetry spans; blank keeps them in-process. Logs are JSON on stdout. Prometheus metrics: `GET /metrics` (internal only, D-0029).
 
+- Ingestion (spec 003): `S3_*` point at MinIO (`S3_SECRET_KEY` = `MINIO_ROOT_PASSWORD` locally), `CLAMAV_HOST`/`CLAMAV_PORT` at clamd. Google Drive stays off while `GDRIVE_CLIENT_ID`/`_SECRET`/`_REDIRECT_URI` are blank; when set, `GDRIVE_TOKEN_KEY` (Fernet key) is required.
+- First `uv sync` / image build downloads ~2.6 GB (Docling, CPU-only PyTorch on Linux, spaCy `en_core_web_lg`; D-0043).
+
 The backend reads process env only, never `.env` implicitly; pass it with `uv run --env-file ../.env` (L-0002).
 
 ## 2. Run everything in Docker
@@ -28,7 +31,7 @@ docker compose up -d --build --wait   # api, worker, frontend + backing services
 curl localhost:8000/health            # API_PORT
 open http://localhost:3001            # FRONTEND_PORT: frontend health page
 ```
-The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 8 GiB (`make check-compose`, AC-FND-15, D-0042).
+The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 10 GiB (`make check-compose`, AC-FND-15, D-0044); give Docker Desktop at least that much memory to run the full stack.
 
 Langfuse (profile `observability`, heavy; opt-in):
 ```bash

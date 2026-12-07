@@ -1,7 +1,7 @@
 # Core stack (FR-FND-07, FR-FND-11): api, worker, frontend + backing services.
 # Profile `observability`: self-hosted Langfuse v3 (ADR-0004). Profile `monitoring`: Prometheus,
 # Grafana, Loki, cAdvisor, OTel collector (FR-FND-12). Both opt-in, not counted in the budget.
-# Every core service has a memory limit; the sum must stay <= 8 GiB (AC-FND-15, D-0042,
+# Every core service has a memory limit; the sum must stay <= 10 GiB (AC-FND-15, D-0044,
 # `make check-compose`). Host ports come from .env (see .env.example) to avoid clashes.
 name: enterpriserag
 
@@ -38,6 +38,19 @@ x-app-env: &app-env
   RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
   LOGIN_RATE_LIMIT_PER_MINUTE: ${LOGIN_RATE_LIMIT_PER_MINUTE:-10}
   DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-00000000-0000-0000-0000-000000000001}
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_ACCESS_KEY: minio  # = MINIO_ROOT_USER of the minio service
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  S3_BUCKET: ${S3_BUCKET:-documents}
+  INGEST_MAX_BYTES: ${INGEST_MAX_BYTES:-52428800}
+  INGEST_MAX_RETRIES: ${INGEST_MAX_RETRIES:-3}
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+  GDRIVE_CLIENT_ID: ${GDRIVE_CLIENT_ID:-}
+  GDRIVE_CLIENT_SECRET: ${GDRIVE_CLIENT_SECRET:-}
+  GDRIVE_REDIRECT_URI: ${GDRIVE_REDIRECT_URI:-}
+  GDRIVE_TOKEN_KEY: ${GDRIVE_TOKEN_KEY:-}
+  GDRIVE_POLL_MINUTES: ${GDRIVE_POLL_MINUTES:-30}
 
 x-langfuse-env: &langfuse-env
   # Own schema in the core Postgres; own Redis DB index.
@@ -71,6 +84,7 @@ services:
       redis: {condition: service_healthy}
       qdrant: {condition: service_healthy}
       neo4j: {condition: service_healthy}
+      minio: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -85,6 +99,8 @@ services:
     environment: *app-env
     depends_on:
       redis: {condition: service_healthy}
+      minio: {condition: service_healthy}
+      clamav: {condition: service_healthy}
       api: {condition: service_healthy}  # api runs the migrations
     healthcheck:
       # arq refreshes a health key in Redis while the worker loop runs.

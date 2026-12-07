@@ -18,6 +18,10 @@ ENV = {
     "NEO4J_USER": "u",
     "NEO4J_PASSWORD": "p",
     "JWT_SECRET": "x" * 32,
+    "S3_ENDPOINT_URL": "http://localhost:9000",
+    "S3_ACCESS_KEY": "minio",
+    "S3_SECRET_KEY": "test-only",
+    "CLAMAV_HOST": "localhost",
 }
 
 
@@ -34,6 +38,10 @@ def test_ac_fnd_05_redis_settings_from_url() -> None:
         neo4j_user="u",
         neo4j_password=SecretStr("p"),
         jwt_secret=SecretStr("x" * 32),
+        s3_endpoint_url="http://h",
+        s3_access_key="a",
+        s3_secret_key=SecretStr("x"),
+        clamav_host="h",
     )
     rs = redis_settings(s)
     assert (rs.host, rs.port, rs.database) == ("cache", 6380, 2)

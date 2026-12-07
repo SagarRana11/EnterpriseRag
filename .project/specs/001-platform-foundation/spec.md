@@ -74,7 +74,7 @@ Startup config errors exit non-zero with the missing key names. Health checks ti
 - AC-FND-12 (A1): With Neo4j down, `/health` returns 503 naming neo4j; up, it reports ok.
 - AC-FND-13 (A1): `docker compose --profile monitoring up` brings Prometheus, Grafana, Loki, cAdvisor and the OTel collector to healthy; Prometheus scrapes the API's `/metrics`.
 - AC-FND-14 (A1): `/metrics` exposes request count and latency; a request produces an OTel span (verified with an in-memory exporter); log lines are valid JSON and security events carry `event_type=security`.
-- AC-FND-15 (A1): `docker compose up` core stack incl. Neo4j has memory limits summing to ≤ 6 GB (raised to ≤ 8 GiB by D-0042).
+- AC-FND-15 (A1): `docker compose up` core stack incl. Neo4j has memory limits summing to ≤ 6 GB (raised to ≤ 8 GiB by D-0042, ≤ 10 GiB by D-0044).
 
 ## Dependencies
 New dependencies (approval of this spec approves them): fastapi, uvicorn, pydantic-settings, sqlalchemy, alembic, asyncpg, qdrant-client, arq, redis, langfuse, httpx; dev: ruff, mypy, pytest, pytest-asyncio, pip-audit; frontend: next, react, typescript, eslint, prettier, vitest, @testing-library/react. Tooling: uv. Docker images: postgres, qdrant, redis, langfuse (+ clickhouse, minio for its v3 stack).

@@ -6,22 +6,45 @@ dependencies = [
     "alembic>=1.20.1",
     "arq>=0.25.0",
     "asyncpg>=0.32.0",
+    "boto3>=1.44.19",
+    "cryptography>=50.0.0",
+    "docling[rapidocr]>=2.156.0",
     "email-validator>=2.2",
+    "en-core-web-lg",
     "fastapi>=0.165.0",
+    "google-api-python-client>=2.203.0",
+    "google-auth-oauthlib>=1.5.0",
     "httpx>=0.29.0",
     "langfuse>=5.3.0",
     "neo4j>=6.4.1",
     "opentelemetry-exporter-otlp-proto-http>=1.45.3",
     "opentelemetry-instrumentation-fastapi>=0.66b3",
     "opentelemetry-sdk>=1.45.3",
+    "presidio-analyzer>=2.2.366",
+    "presidio-anonymizer>=2.2.366",
     "prometheus-client>=0.26.0",
     "pwdlib[argon2]>=0.2",
     "pydantic-settings>=2.16.3",
     "pyjwt>=2.10",
     "redis>=8.2.0",
     "sqlalchemy[asyncio]>=2.0",
+    # Direct only so [tool.uv.sources] pins CPU wheels on Linux (D-0043); pulled by Docling.
+    "torch>=2.15.0",
+    "torchvision>=0.29.2",
     "uvicorn>=0.55.0",
 ]
+
+[tool.uv.sources]
+# spaCy model for Presidio (D-0043); not on PyPI.
+en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+# CPU-only PyTorch on Linux (Docker) to avoid CUDA wheels (D-0043).
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
 
 [dependency-groups]
 dev = [
