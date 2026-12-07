@@ -1,0 +1,78 @@
+# Tasks: Ingestion core (ING)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [ ] Ingestion/compose-budget/001 MinIO in core, ClamAV service, worker memory for Docling; total ≤ 6 GiB
+  - Covers: NFR-ING-03, AC-ING-12
+  - Depends on: -
+  - Output: docker-compose.yml, scripts/check-compose.py (if needed), docs/getting-started.md, measured peaks in Evidence
+  - Verify: make check-compose
+  - Evidence:
+- [ ] Ingestion/deps-and-settings/002 Add approved deps (D-0041) and ingestion settings
+  - Covers: FR-ING-07, NFR-ING-04
+  - Depends on: Ingestion/compose-budget/001
+  - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k fr_ing_07
+  - Evidence:
+- [ ] Ingestion/schema-migration/003 documents, document_versions, gdrive tables
+  - Covers: FR-ING-01, FR-ING-06, NFR-ING-01
+  - Depends on: Ingestion/deps-and-settings/002
+  - Output: modules/ingestion/models.py, alembic revision 0003_ingestion, integration test
+  - Verify: make verify-integration
+  - Evidence:
+- [ ] Ingestion/object-store/004 ObjectStore adapter (boto3/MinIO) with tenant key layout
+  - Covers: FR-ING-02, NFR-ING-02
+  - Depends on: Ingestion/schema-migration/003
+  - Output: modules/ingestion/storage.py, unit + integration tests
+  - Verify: cd backend && uv run pytest -k "fr_ing_02 or nfr_ing_02"
+  - Evidence:
+- [ ] Ingestion/upload-api/005 Upload, new version, sha256 dedupe, validation, list/get/download/delete
+  - Covers: FR-ING-03, FR-ING-05, FR-ING-07, BR-ING-01, BR-ING-02, BR-ING-04, AC-ING-02, AC-ING-03, AC-ING-11
+  - Depends on: Ingestion/object-store/004
+  - Output: modules/ingestion/{api,service,schemas,repository,validation}.py, main.py, tests
+  - Verify: cd backend && uv run pytest -k "ac_ing_02 or ac_ing_03 or ac_ing_11 or br_ing_02"
+  - Evidence:
+- [ ] Ingestion/malware-scan/006 ClamAV scanner adapter; reject + delete + security event
+  - Covers: FR-ING-08, FR-ING-15, AC-ING-04
+  - Depends on: Ingestion/upload-api/005
+  - Output: modules/ingestion/scanners.py, tests (EICAR in integration)
+  - Verify: cd backend && uv run pytest -k ac_ing_04
+  - Evidence:
+- [ ] Ingestion/parsing/007 Docling + RapidOCR parser adapter; parsed.json with pages and sections
+  - Covers: FR-ING-09, AC-ING-01, AC-ING-05
+  - Depends on: Ingestion/object-store/004
+  - Output: modules/ingestion/parsing.py, fixtures, tests
+  - Verify: cd backend && uv run pytest -k "ac_ing_01 or ac_ing_05"
+  - Evidence:
+- [ ] Ingestion/pipeline-job/008 Arq ingest job: status lifecycle, retries, active version switch
+  - Covers: FR-ING-04, FR-ING-06, FR-ING-12, BR-ING-03, AC-ING-06, AC-ING-09
+  - Depends on: Ingestion/malware-scan/006, Ingestion/parsing/007
+  - Output: modules/ingestion/{pipeline,jobs}.py, worker.py, tests
+  - Verify: cd backend && uv run pytest -k "ac_ing_06 or ac_ing_09"
+  - Evidence:
+- [ ] Ingestion/injection-quarantine/009 Heuristic injection detector, quarantine and Admin decision
+  - Covers: FR-ING-10, FR-ING-15, AC-ING-07
+  - Depends on: Ingestion/pipeline-job/008
+  - Output: modules/ingestion/scanners.py, api quarantine-decision, tests
+  - Verify: cd backend && uv run pytest -k ac_ing_07
+  - Evidence:
+- [ ] Ingestion/pii-redaction/010 Presidio redaction of parsed text; entity types recorded
+  - Covers: FR-ING-11, NFR-ING-04, AC-ING-08
+  - Depends on: Ingestion/pipeline-job/008
+  - Output: modules/ingestion/redaction.py, tests
+  - Verify: cd backend && uv run pytest -k ac_ing_08
+  - Evidence:
+- [ ] Ingestion/gdrive-connector/011 Admin OAuth, encrypted token, folders, manual + scheduled sync
+  - Covers: FR-ING-13, FR-ING-14, FR-ING-15, BR-ING-04, AC-ING-10
+  - Depends on: Ingestion/pipeline-job/008
+  - Output: modules/ingestion/gdrive.py, api connectors routes, worker cron, tests (fake DriveClient)
+  - Verify: cd backend && uv run pytest -k ac_ing_10
+  - Evidence:
+- [ ] Ingestion/service-interface/012 Typed read interface for chunking; end-to-end integration run
+  - Covers: FR-ING-16, NFR-ING-05, AC-ING-01
+  - Depends on: Ingestion/pii-redaction/010, Ingestion/injection-quarantine/009
+  - Output: ingestion.service/schemas read functions, e2e integration test, docs/getting-started.md
+  - Verify: make verify && make verify-integration
+  - Evidence:

@@ -1,15 +1,20 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, roadmap step 2 (Auth): spec 002 Implemented (D-0036)
-Active spec: none; [002-auth](specs/002-auth/spec.md) Implemented (D-0036)
-Active milestone: Auth (branch feat/auth); Foundation done on feat/foundation (not pushed/merged)
-Active task: none (Auth/001..010 [x]; all spec 002 tasks done)
-Blockers: none
+Phase: Phase 1, roadmap step 3 (Ingestion core): spec 003 Approved (D-0041), G1 passed
+Active spec: [003-ingestion-core](specs/003-ingestion-core/spec.md) Approved (D-0041); 002 Implemented (D-0036)
+Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
+Active task: none; next is Ingestion/compose-budget/001
+Blockers: none. Risk: core memory with Docling worker + ClamAV + MinIO estimated ~7.5 GiB vs 6 GiB cap; task 001 measures, may need owner decision
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: owner to push/merge feat/auth; then roadmap step 3 spec (owner interview first, D-0021); Auth is the first tenant-ready milestone (`tenant_id` claim + seeded default tenant, D-0032). Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (profile secrets, ports).
+Next action: start Ingestion/compose-budget/001. Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example.
 
 ## Session log (newest first, keep last 5)
+### 2026-12-07 (session 10)
+Done: Owner interview for spec 003 Ingestion core (D-0037..D-0040); spec 003 drafted and approved with deps/infra (D-0041); plan.md + tasks.md (Ingestion/001..012) written; G1 passed.
+Tests run: make check-trace (0 errors), check-links (0 broken), check-append-only (0 errors). No code changed.
+Files modified: .project/decisions.md, .project/specs/003-ingestion-core/{spec,plan,tasks}.md, .project/progress.md
+
 ### 2026-12-06/07 (session 9)
 Done: Auth/002 committed; Auth/003..010: Argon2id + policy + timing-safe verify; Admin seed on start (advisory lock, TD-0018 resolved); login/refresh rotation with reuse detection/logout//auth/me; route guards in auth.service (require_user/require_admin, must-change gate, Admin-only internal jobs); lockout; Admin user management + own password change (D-0035); Redis fixed-window rate limits (fail open); FR-AUTH-15 security events. Each task reviewed by a fresh-context Evaluator; TD-0019..0022, L-0011 logged.
 Tests run: make verify exit 0 (unit 209); integration 19 passed on disposable postgres:18.6 + redis.
@@ -31,9 +36,3 @@ Done: Foundation/alembic-setup/004: core/db.py async engine, Alembic + empty bas
 Tests run: pytest 50 passed; integration migration test 1 passed on disposable Postgres; ruff, mypy clean; make verify exit 0
 Files modified: backend/app/core/{db,health}.py, backend/alembic*, pyproject.toml, uv.lock, tests, Makefile, TECHNICAL_DEBT.md, tasks.md
 Also: D-0024 docker-compose.yml (backing services, validated healthy + 6 integration tests passed via .env.example), docs/getting-started.md, TD-0008 (Qdrant unpinned). Owner must align own .env with new .env.example (POSTGRES_*, ports).
-
-### 2026-12-04 (session 5)
-Done: FND-003 `/health` (Postgres, Qdrant, Redis, Neo4j; concurrent, per-check timeout, 503 names failed deps, no error detail exposed). Deps added from approved list: asyncpg, redis, neo4j, httpx (runtime), uvicorn. Evaluator: 0 blocker/major, 5 minor fixed or answered.
-Tests run: pytest → 47 passed; pytest -m integration (live containers) → 5 passed; ruff, mypy clean; make verify → exit 0
-Files modified: backend/app/core/{health,config}.py, app/main.py, pyproject.toml, uv.lock, tests/unit/test_{health,config}.py, tests/integration/, .env.example, tasks.md, TECHNICAL_DEBT.md (TD-0002 resolved, TD-0004, TD-0005), LEARNINGS.md (L-0006)
-Notes: branch feat/fnd-003-health.
