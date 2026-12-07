@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0012 Official `clamav/clamav` image has no arm64 build
+Date: 2026-12-07    Area: tooling
+What happened: `docker pull clamav/clamav:1.5` failed on Apple Silicon ("no matching manifest for linux/arm64/v8"); the Alpine image is amd64-only.
+Lesson: Use `clamav/clamav-debian` (multi-arch). Its `/init` maps `CLAMD_CONF_<Key>` env vars into clamd.conf; set `ConcurrentDatabaseReload no` to avoid ~2x memory on signature reload. Read `memory.stat` anon vs file before judging a cgroup peak: peaks at the limit can be reclaimable page cache.
+Refs: Ingestion/compose-budget/001, docker-compose.yml
+
 ### L-0010 Docker daemon log driver may be `local`, not `json-file`
 Date: 2026-12-05    Area: tooling
 What happened: The collector's filelog receiver read nothing: this Docker daemon defaults to the binary `local` driver, so no `*-json.log` files exist.

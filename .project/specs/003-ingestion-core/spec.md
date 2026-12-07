@@ -38,7 +38,7 @@ Chunking, embedding, indexing (milestone 4). Audio/video (milestone 12). Table-a
 ## Non-functional requirements
 - NFR-ING-01: All rows, objects and jobs carry `tenant_id`; queries filter by caller's `tenant_id` (D-0032).
 - NFR-ING-02: Upload streams to storage; API memory does not grow with file size.
-- NFR-ING-03: ClamAV and MinIO run in core Compose; other core limits are tightened so the total stays ≤ 6 GiB (AC-FND-15, D-0041).
+- NFR-ING-03: ClamAV and MinIO run in core Compose; core memory limits total ≤ 8 GiB (AC-FND-15; cap raised by D-0042, superseding the D-0041 "tighten to 6 GiB" wording).
 - NFR-ING-04: Document content, PII values and OAuth tokens never logged.
 - NFR-ING-05: Other modules depend on ingestion only via `ingestion.service`/`ingestion.schemas`.
 

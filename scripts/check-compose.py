@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail when a core Compose service lacks a memory limit or the limits sum above 6 GiB
+"""Fail when a core Compose service lacks a memory limit or the limits sum above 8 GiB (D-0042)
 (AC-FND-15, NFR-FND-05). Profile services (observability, monitoring) are opt-in and not
 counted. Stdlib only.
 Usage: check-compose.py [CONFIG_JSON]   (default: runs `docker compose --env-file .env.example
@@ -10,7 +10,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-BUDGET = 6 * 1024**3
+BUDGET = 8 * 1024**3
 
 
 def check(config):
@@ -27,7 +27,7 @@ def check(config):
         except (TypeError, ValueError):
             errors.append(f"{name}: unparsable mem_limit {limit!r} (expected bytes)")
     if total > BUDGET:
-        errors.append(f"core memory limits sum {total / 1024**3:.2f} GiB > 6 GiB")
+        errors.append(f"core memory limits sum {total / 1024**3:.2f} GiB > 8 GiB")
     return errors, total
 
 

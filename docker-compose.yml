@@ -1,7 +1,7 @@
 # Core stack (FR-FND-07, FR-FND-11): api, worker, frontend + backing services.
 # Profile `observability`: self-hosted Langfuse v3 (ADR-0004). Profile `monitoring`: Prometheus,
 # Grafana, Loki, cAdvisor, OTel collector (FR-FND-12). Both opt-in, not counted in the budget.
-# Every core service has a memory limit; the sum must stay <= 6 GB (AC-FND-15,
+# Every core service has a memory limit; the sum must stay <= 8 GiB (AC-FND-15, D-0042,
 # `make check-compose`). Host ports come from .env (see .env.example) to avoid clashes.
 name: enterpriserag
 
@@ -93,7 +93,8 @@ services:
       timeout: 10s
       retries: 5
       start_period: 15s
-    mem_limit: 512m
+    # Docling layout models + RapidOCR (spec 003, plan risk); re-measure after Ingestion/002.
+    mem_limit: 2g
 
   frontend:
     build: ${FRONTEND_DIR:-../RAG_FRONTEND}
@@ -176,6 +177,45 @@ services:
       retries: 30
     mem_limit: 1536m
 
+  minio:
+    # Core since spec 003 (NFR-ING-03): document originals (bucket `documents`) and Langfuse
+    # events (bucket `langfuse`). Docker Hub minio/minio is gone; Chainguard publishes only
+    # `latest`, so pin by digest.
+    image: cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse /data/documents && minio server --address ":9000" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+
+  clamav:
+    # Malware scan before parsing (FR-ING-08). clamd on TCP 3310, in-network only.
+    # Debian variant: the Alpine `clamav/clamav` image has no arm64 build.
+    image: clamav/clamav-debian:1.5.5
+    environment:
+      # Default reload loads a second signature DB beside the first (~2x memory).
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s  # first start downloads signatures
+    # Measured 2026-12-07: ~1.01 GiB resident with signatures loaded; headroom for growth.
+    mem_limit: 1536m
+
   # --- profile: observability (Langfuse v3) ---
   langfuse-web:
     profiles: [observability]
@@ -220,23 +260,6 @@ services:
       - clickhouse-data:/var/lib/clickhouse
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping || exit 1"]
-      interval: 5s
-      timeout: 3s
-      retries: 30
-
-  minio:
-    profiles: [observability]
-    # Docker Hub minio/minio is gone; Chainguard publishes only `latest`, so pin by digest.
-    image: cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7
-    entrypoint: sh
-    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" /data'
-    environment:
-      MINIO_ROOT_USER: minio
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
-    volumes:
-      - minio-data:/data
-    healthcheck:
-      test: ["CMD", "mc", "ready", "local"]
       interval: 5s
       timeout: 3s
       retries: 30
@@ -319,6 +342,7 @@ volumes:
   neo4j-data:
   clickhouse-data:
   minio-data:
+  clamav-data:
   prometheus-data:
   grafana-data:
   loki-data:

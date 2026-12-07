@@ -13,7 +13,7 @@ cp .env.example .env
 ```
 Edit `.env`:
 - Set `POSTGRES_PASSWORD` (URL-safe characters only) and `NEO4J_PASSWORD`. The password in `DATABASE_URL` must equal `POSTGRES_PASSWORD`.
-- Set the profile secrets (`LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_NEXTAUTH_SECRET`, `CLICKHOUSE_PASSWORD`, `MINIO_ROOT_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`); Compose requires them even with the profiles off. Generate with `openssl rand -hex 32`.
+- Set the profile secrets (`LANGFUSE_SALT`, `LANGFUSE_ENCRYPTION_KEY`, `LANGFUSE_NEXTAUTH_SECRET`, `CLICKHOUSE_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`) and `MINIO_ROOT_PASSWORD` (core MinIO); Compose requires them even with the profiles off. Generate with `openssl rand -hex 32`.
 - Set `JWT_SECRET` (required, at least 32 bytes; `openssl rand -hex 32`). The api and `docker compose` refuse to start without it; an existing `.env` must add it.
 - Optional: set both `ADMIN_EMAIL` and `ADMIN_PASSWORD` (one alone is rejected) to create the first Admin on api start (only when no Admin exists). Other auth settings have working defaults; see the Auth block in `.env.example`.
 - If a host port is taken (another project's Postgres on 5432, Redis on 6379), change the `*_PORT` value **and** the matching URL.
@@ -28,7 +28,7 @@ docker compose up -d --build --wait   # api, worker, frontend + backing services
 curl localhost:8000/health            # API_PORT
 open http://localhost:3001            # FRONTEND_PORT: frontend health page
 ```
-The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 6 GiB (`make check-compose`, AC-FND-15).
+The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 8 GiB (`make check-compose`, AC-FND-15, D-0042).
 
 Langfuse (profile `observability`, heavy; opt-in):
 ```bash
@@ -47,8 +47,9 @@ The collector tails Docker `json-file` logs (api, worker, frontend use that driv
 
 Backing services only (for running the backend on the host, step 3):
 ```bash
-docker compose up -d --wait postgres redis qdrant neo4j
+docker compose up -d --wait postgres redis qdrant neo4j minio clamav
 ```
+ClamAV downloads signatures on first start (a few minutes; kept in the `clamav-data` volume). It uses the multi-arch `clamav/clamav-debian` image (L-0012).
 
 | Service | Host port (default) | Notes |
 |---|---|---|
@@ -56,9 +57,11 @@ docker compose up -d --wait postgres redis qdrant neo4j
 | Redis 7 | 6380 | Arq queue |
 | Qdrant | 6333 | Dashboard: http://localhost:6333/dashboard |
 | Neo4j 5 | 7474 (browser), 7687 (bolt) | http://localhost:7474 |
+| MinIO (S3) | 9000 | buckets `documents`, `langfuse`; user `minio` / `MINIO_ROOT_PASSWORD`; console (9001) not exposed |
+| ClamAV (clamd) | internal only (3310) | malware scan before parsing (FR-ING-08) |
 | api | 8000 | `/health`, `/metrics` |
 | frontend | 3001 | built from `FRONTEND_DIR` (default `../RAG_FRONTEND`) |
-| Langfuse (profile) | 3010 | ClickHouse, MinIO internal only |
+| Langfuse (profile) | 3010 | ClickHouse internal only; uses core MinIO |
 | Prometheus / Grafana / Loki / OTLP (profile `monitoring`) | 9090 / 3002 / 3101 / 4318 | cAdvisor internal only |
 
 Stop: `docker compose down`. Wipe data too: `docker compose down -v`.

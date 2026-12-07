@@ -62,7 +62,7 @@ Live human instruction applies immediately; if lasting, log it in `decisions.md`
 - `make check-links`: relative links in docs (`scripts/check-links.py`)
 - `make check-append-only`: existing decisions and Accepted ADRs unchanged vs git `BASE` (default HEAD) (`scripts/check-append-only.py`)
 - `make check-boundaries`: backend modules import each other only via `service`/`schemas` (`scripts/check-boundaries.py`, NFR-FND-02)
-- `make check-compose`: core Compose memory limits <= 6 GiB (`scripts/check-compose.py`, AC-FND-15)
+- `make check-compose`: core Compose memory limits <= 8 GiB (`scripts/check-compose.py`, AC-FND-15, D-0042)
 - `make check-backend`: ruff format/lint, mypy, pytest (unit), pip-audit
 - `make check-frontend`: `make verify` in `../RAG_FRONTEND` (D-0028); skipped if absent
 

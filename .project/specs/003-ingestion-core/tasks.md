@@ -4,12 +4,12 @@ Task IDs: `Milestone/task-name/NNN` (D-0023).
 
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
-- [ ] Ingestion/compose-budget/001 MinIO in core, ClamAV service, worker memory for Docling; total ≤ 6 GiB
+- [x] Ingestion/compose-budget/001 MinIO in core, ClamAV service, worker memory for Docling; total ≤ 8 GiB (D-0042)
   - Covers: NFR-ING-03, AC-ING-12
   - Depends on: -
   - Output: docker-compose.yml, scripts/check-compose.py (if needed), docs/getting-started.md, measured peaks in Evidence
   - Verify: make check-compose
-  - Evidence:
+  - Evidence: 2026-12-07. Owner raised cap to 8 GiB (D-0042). MinIO moved to core (256m, buckets `documents` + `langfuse`, port `MINIO_PORT`); ClamAV `clamav/clamav-debian:1.5.5` (1536m, `ConcurrentDatabaseReload no`, L-0012); worker 512m → 2g (unmeasured until Docling installed, TD-0023). Measured on disposable project `ragmeasure` (arm64, Docker VM 7.75 GiB): ClamAV peak 1.07 GiB incl. EICAR scan (FOUND) + signature RELOAD, 0 limit hits, 0 OOM (at 1280m it hit the limit 984 times, anon 1.01 GiB → raised); MinIO peak 256 MiB with a 50 MB put/get round trip, anon 88 MiB (rest reclaimable cache), 0 OOM. `make check-compose`: core memory 7.88 GiB, 0 errors (AC-ING-12); headroom ~0.12 GiB, worker increases need cuts or owner decision (TD-0023). Evaluator: 0 blocker/major, 3 minors fixed.
 - [ ] Ingestion/deps-and-settings/002 Add approved deps (D-0041) and ingestion settings
   - Covers: FR-ING-07, NFR-ING-04
   - Depends on: Ingestion/compose-budget/001

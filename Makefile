@@ -37,7 +37,7 @@ check-append-only:
 check-boundaries:
 	python3 scripts/check-boundaries.py backend/app
 
-# AC-FND-15: core Compose memory limits <= 6 GiB (needs the docker CLI, not a daemon).
+# AC-FND-15: core Compose memory limits <= 8 GiB, D-0042 (needs the docker CLI, not a daemon).
 check-compose:
 	python3 scripts/check-compose.py
 

@@ -1,15 +1,20 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, roadmap step 3 (Ingestion core): spec 003 Approved (D-0041), G1 passed
+Phase: Phase 1, roadmap step 3 (Ingestion core): spec 003 Approved (D-0041), core memory cap 8 GiB (D-0042)
 Active spec: [003-ingestion-core](specs/003-ingestion-core/spec.md) Approved (D-0041); 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task: none; next is Ingestion/compose-budget/001
-Blockers: none. Risk: core memory with Docling worker + ClamAV + MinIO estimated ~7.5 GiB vs 6 GiB cap; task 001 measures, may need owner decision
+Active task: Ingestion/deps-and-settings/002 [ ] (001 done)
+Blockers: none. Risk: core 7.88 of 8 GiB; worker 2g unmeasured until Docling installed (TD-0023)
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: start Ingestion/compose-budget/001. Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example.
+Next action: owner decides commit of Ingestion/compose-budget/001; then start Ingestion/deps-and-settings/002. Owner: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example.
 
 ## Session log (newest first, keep last 5)
+### 2026-12-07 (session 11)
+Done: Ingestion/compose-budget/001: owner raised core cap to 8 GiB (D-0042); MinIO to core (256m), ClamAV clamav-debian:1.5.5 (1536m), worker 2g; peaks measured (ClamAV 1.07 GiB, MinIO 256 MiB, 0 OOM); TD-0023, L-0012. Evaluator: 0 blocker/major, 3 minors fixed.
+Tests run: make verify exit 0; make check-compose 7.88 GiB.
+Files modified: docker-compose.yml, scripts/check-compose.py, Makefile, AGENTS.md, .env.example, docs/getting-started.md, backend/tests/unit/{test_compose_budget,test_config}.py, .project/{decisions,LEARNINGS,TECHNICAL_DEBT,progress}.md, specs 001/003
+
 ### 2026-12-07 (session 10)
 Done: Owner interview for spec 003 Ingestion core (D-0037..D-0040); spec 003 drafted and approved with deps/infra (D-0041); plan.md + tasks.md (Ingestion/001..012) written; G1 passed.
 Tests run: make check-trace (0 errors), check-links (0 broken), check-append-only (0 errors). No code changed.
@@ -30,9 +35,3 @@ Done: Foundation/frontend-skeleton/008: Next.js 16 frontend in sibling repo RAG_
 Also: Foundation/arq-worker/005: arq added; core/jobs.py ping, core/queue.py (lazy pool, POST /internal/jobs/ping, GET /internal/jobs/{id}, non-prod only), app/worker.py. D-0025 (owner: lazy pool + internal route). Evaluator 2 rounds: 0 blockers; TD-0009..0011.
 Tests run: pytest 55 passed; worker integration 1 passed (.env.example); ruff, mypy clean; make verify exit 0. Other integration tests fail: local credential mismatch.
 Files modified: backend/app/{worker.py,main.py,core/jobs.py,core/queue.py,core/tracing.py,core/config.py}, .env.example, tests, pyproject.toml, uv.lock, docs/getting-started.md, decisions.md, TECHNICAL_DEBT.md, tasks.md
-
-### 2026-12-04 (session 6)
-Done: Foundation/alembic-setup/004: core/db.py async engine, Alembic + empty baseline, /health Postgres via SQLAlchemy (TD-0004 resolved), make verify-integration. Evaluator: 0 blocker, 1 major (weak migration test) fixed; TD-0006, TD-0007 logged.
-Tests run: pytest 50 passed; integration migration test 1 passed on disposable Postgres; ruff, mypy clean; make verify exit 0
-Files modified: backend/app/core/{db,health}.py, backend/alembic*, pyproject.toml, uv.lock, tests, Makefile, TECHNICAL_DEBT.md, tasks.md
-Also: D-0024 docker-compose.yml (backing services, validated healthy + 6 integration tests passed via .env.example), docs/getting-started.md, TD-0008 (Qdrant unpinned). Owner must align own .env with new .env.example (POSTGRES_*, ports).

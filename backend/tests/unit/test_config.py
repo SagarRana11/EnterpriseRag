@@ -98,6 +98,7 @@ def test_ac_fnd_03_env_example_lists_every_field() -> None:
         "API_PORT",
         "FRONTEND_PORT",
         "LANGFUSE_PORT",
+        "MINIO_PORT",
         "LANGFUSE_SALT",
         "LANGFUSE_ENCRYPTION_KEY",
         "LANGFUSE_NEXTAUTH_SECRET",
