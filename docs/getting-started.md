@@ -62,7 +62,7 @@ ClamAV downloads signatures on first start (a few minutes; kept in the `clamav-d
 | Qdrant | 6333 | Dashboard: http://localhost:6333/dashboard |
 | Neo4j 5 | 7474 (browser), 7687 (bolt) | http://localhost:7474 |
 | MinIO (S3) | 9000 | buckets `documents`, `langfuse`; user `minio` / `MINIO_ROOT_PASSWORD`; console (9001) not exposed |
-| ClamAV (clamd) | internal only (3310) | malware scan before parsing (FR-ING-08) |
+| ClamAV (clamd) | 3310 (`CLAMAV_PORT`) | malware scan before parsing (FR-ING-08) |
 | api | 8000 | `/health`, `/metrics` |
 | frontend | 3001 | built from `FRONTEND_DIR` (default `../RAG_FRONTEND`) |
 | Langfuse (profile) | 3010 | ClickHouse internal only; uses core MinIO |

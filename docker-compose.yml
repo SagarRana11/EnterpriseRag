@@ -215,12 +215,17 @@ services:
     mem_limit: 256m
 
   clamav:
-    # Malware scan before parsing (FR-ING-08). clamd on TCP 3310, in-network only.
+    # Malware scan before parsing (FR-ING-08). clamd on TCP 3310; host port on loopback only,
+    # for a host-run backend and integration tests.
     # Debian variant: the Alpine `clamav/clamav` image has no arm64 build.
     image: clamav/clamav-debian:1.5.5
     environment:
       # Default reload loads a second signature DB beside the first (~2x memory).
       CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      # Uploads go up to INGEST_MAX_BYTES (50 MB); clamd's default stream cap is 25M.
+      CLAMD_CONF_StreamMaxLength: 60M
+    ports:
+      - "127.0.0.1:${CLAMAV_PORT:-3310}:3310"
     volumes:
       - clamav-data:/var/lib/clamav
     healthcheck:

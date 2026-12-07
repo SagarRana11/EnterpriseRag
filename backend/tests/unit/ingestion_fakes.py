@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import BinaryIO
 
 from app.modules.ingestion.models import Document, DocumentVersion
+from app.modules.ingestion.scanners import ScannerUnavailableError, ScanResult
 from app.modules.ingestion.storage import CHUNK, ObjectNotFoundError
 
 
@@ -122,3 +123,19 @@ class FakeEnqueuer:
         if self.fail:
             raise ConnectionError("redis down")
         self.jobs.append(version_id)
+
+
+class FakeScanner:
+    """Flags content containing `marker`; `down=True` simulates clamd unavailable."""
+
+    def __init__(self, marker: bytes = b"EICAR", down: bool = False) -> None:
+        self.marker, self.down, self.scanned = marker, down, 0
+
+    async def scan(self, chunks: AsyncIterator[bytes]) -> ScanResult:
+        if self.down:
+            raise ScannerUnavailableError("clamd unavailable: ConnectionRefusedError")
+        data = b"".join([c async for c in chunks])
+        self.scanned += 1
+        return (
+            ScanResult(False, "Eicar-Test-Signature") if self.marker in data else ScanResult(True)
+        )

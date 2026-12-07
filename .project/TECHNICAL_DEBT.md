@@ -193,3 +193,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Enforce a body byte limit at the reverse proxy (deployment milestone), or a streaming ASGI body-size middleware for /documents.
 - Target: deployment / hardening milestone.    Status: Open
 
+### TD-0027 Infected object may remain if its delete fails
+- Type: security    Severity: medium    Introduced: 2026-12-07, Ingestion/malware-scan/006 (`modules/ingestion/scanners.py` scan_version)
+- Description: The version is committed `rejected` and `malware_rejected` logged before the object delete; if MinIO fails then, the infected original stays stored (logged `malware_object_delete_failed`). Downloads of rejected versions still work if the object exists.
+- Impact: Malware bytes kept in storage until cleaned up; an Admin could download them.
+- Proposed fix: 008 sweep deletes objects of `rejected` versions; download refuses `rejected` versions.
+- Target: Ingestion/pipeline-job/008.    Status: Open
+
