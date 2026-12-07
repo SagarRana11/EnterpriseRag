@@ -18,7 +18,7 @@ from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.parsing import DoclingParser
 from app.modules.ingestion.pipeline import PipelineDeps, RetryLater, process_version
 from app.modules.ingestion.repository import PipelineRepository, SqlIngestionRepository
-from app.modules.ingestion.scanners import ClamdScanner
+from app.modules.ingestion.scanners import ClamdScanner, HeuristicInjectionDetector
 from app.modules.ingestion.service import INGEST_JOB
 from app.modules.ingestion.storage import S3ObjectStore
 
@@ -32,7 +32,8 @@ STALE_PENDING = timedelta(minutes=10)
 # Longer than INGEST_TIMEOUT_S plus the largest backoff: a live job is never re-enqueued
 # (and the per-version job id makes a duplicate enqueue a no-op anyway).
 STALE_PROCESSING = timedelta(minutes=30)
-# TD-0027: re-delete objects of recently rejected versions (delete is idempotent).
+# TD-0027: re-delete originals of recently malware-rejected versions (D-0050: an Admin
+# rejection of a quarantined version keeps its original).
 REJECTED_WINDOW = timedelta(days=1)
 SWEEP_BATCH = 100
 
@@ -48,6 +49,7 @@ async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["object_store"] = S3ObjectStore.from_settings(settings)
     ctx["scanner"] = ClamdScanner.from_settings(settings)
     ctx["parser"] = DoclingParser()
+    ctx["injection"] = HeuristicInjectionDetector()
 
 
 async def ingest_shutdown(ctx: dict[str, Any]) -> None:
@@ -58,7 +60,11 @@ async def ingest_shutdown(ctx: dict[str, Any]) -> None:
 
 def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
     return PipelineDeps(
-        repo=repo, store=ctx["object_store"], scanner=ctx["scanner"], parser=ctx["parser"]
+        repo=repo,
+        store=ctx["object_store"],
+        scanner=ctx["scanner"],
+        parser=ctx["parser"],
+        injection=ctx["injection"],
     )
 
 

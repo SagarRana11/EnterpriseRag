@@ -174,6 +174,8 @@ class SqlIngestionRepository:
             select(DocumentVersion)
             .where(
                 DocumentVersion.status == VersionStatus.REJECTED,
+                # Malware rejections only: quarantine rejections carry a reason (D-0050).
+                DocumentVersion.quarantine_reason.is_(None),
                 DocumentVersion.updated_at >= updated_after,
             )
             .order_by(DocumentVersion.updated_at)

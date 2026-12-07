@@ -53,6 +53,12 @@ class UploadAccepted(BaseModel):
     created: bool
 
 
+class QuarantineDecision(BaseModel):
+    """FR-ING-10: Admin decision on a quarantined version."""
+
+    decision: Literal["approve", "reject"]
+
+
 class ParsedElement(BaseModel):
     """One reading-order element of parsed.json (FR-ING-09). `section` is the heading path,
     outermost first; for headings it ends with the heading itself. `page` is 1-based, None

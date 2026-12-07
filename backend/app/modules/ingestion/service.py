@@ -11,9 +11,15 @@ from typing import BinaryIO, Protocol
 from app.core.logging import security_logger
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
+from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository
 from app.modules.ingestion.schemas import DocumentDetail, DocumentOut, UploadAccepted, VersionOut
-from app.modules.ingestion.storage import ObjectNotFoundError, ObjectStore, original_key
+from app.modules.ingestion.storage import (
+    ObjectNotFoundError,
+    ObjectStore,
+    original_key,
+    parsed_key,
+)
 from app.modules.ingestion.validation import ValidatedUpload
 
 INGEST_JOB = "ingest_version"
@@ -246,3 +252,55 @@ async def retry_version(
     _event("ingestion_retried", user_id=admin.id, document_id=document_id, version_id=version_id)
     await _enqueue(enqueuer, version.id)
     return _accepted(version, created=False)
+
+
+async def decide_quarantine(
+    repo: IngestionRepository,
+    store: ObjectStore,
+    admin: CurrentUser,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    approve: bool,
+) -> VersionOut:
+    """FR-ING-10 (D-0039): approve → `ready` (active if newest, FR-ING-04); reject →
+    `rejected`, original kept, parsed.json deleted (D-0050)."""
+    version = await repo.version_for_update(admin.tenant_id, document_id, version_id)
+    if version is None:
+        await repo.rollback()
+        raise NotFoundError(version_id)
+    if version.status != VersionStatus.QUARANTINED:
+        await repo.rollback()
+        raise ConflictError("only quarantined versions can be decided")
+    if approve:
+        # Same lock order as the pipeline: version, then document.
+        document = await repo.document_for_update(admin.tenant_id, document_id)
+        if document is None:
+            await repo.rollback()
+            raise NotFoundError(document_id)
+        current = (
+            await repo.version(admin.tenant_id, document_id, document.active_version_id)
+            if document.active_version_id
+            else None
+        )
+        version.status = VersionStatus.READY
+        if should_activate(current, version):
+            document.active_version_id = version.id
+    else:
+        version.status = VersionStatus.REJECTED
+    out = _version_out(version)
+    await repo.commit()
+    _event(
+        "quarantine_decision",
+        user_id=admin.id,
+        document_id=document_id,
+        version_id=version_id,
+        decision="approve" if approve else "reject",
+    )
+    if not approve:
+        key = parsed_key(version.tenant_id, version.document_id, version.version)
+        try:
+            await store.delete(key)
+        except Exception:
+            # Unreachable downstream anyway: only `ready` versions are read (BR-ING-03).
+            log.warning("parsed_delete_failed", extra={"version_id": str(version_id)})
+    return out

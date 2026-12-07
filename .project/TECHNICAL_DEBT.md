@@ -64,6 +64,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: integration test with `arq.worker.Worker(burst=True)` on the test Redis.
 - Target: Ingestion/service-interface/012 (e2e run).    Status: Open
 
+### TD-0032 Heuristic injection rules: limited recall and precision
+- Type: security    Severity: medium    Introduced: 2026-12-08, Ingestion/injection-quarantine/009 (D-0040)
+- Description: `HeuristicInjectionDetector` matches 5 regex rule families on parsed text. Paraphrased, translated or obfuscated injections pass; unusual benign phrasing can still be quarantined.
+- Impact: some injected documents reach `ready`; Admin review load from false positives.
+- Proposed fix: OSS classifier behind the same `InjectionDetector` Protocol (milestone 7); measure on a labelled sample set.
+- Target: milestone 7 guardrails.    Status: Open
+
 ## Resolved
 
 ### TD-0025 No sweep yet for `pending` versions whose job was never enqueued

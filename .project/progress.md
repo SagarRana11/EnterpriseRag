@@ -4,12 +4,17 @@
 Phase: Phase 1, roadmap step 3 (Ingestion core): spec 003 Approved (D-0041), core memory cap 10 GiB (D-0044)
 Active spec: [003-ingestion-core](specs/003-ingestion-core/spec.md) Approved (D-0041); [004-frontend-auth](../../RAG_FRONTEND/.project/specs/004-frontend-auth/spec.md) (frontend records live in RAG_FRONTEND/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task: Ingestion/injection-quarantine/009 [ ] (001..008 done; 008 uncommitted, awaiting owner approval to commit)
+Active task: Ingestion/pii-redaction/010 [ ] (001..009 done; 009 uncommitted, awaiting owner approval to commit)
 Blockers: none. Docker Desktop memory raised by owner (VM reports 9.76 GiB, 2026-12-07). Worker 2g unmeasured until parsing task (TD-0023)
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: owner: approve commit of Ingestion/pipeline-job/008 (RAG_PROJ) and of spec 004 in RAG_FRONTEND (code + its .project/ records); confirm spec 004 Implemented after a live sign-in; decide TD-0030. Then Ingestion/injection-quarantine/009. Open: TD-0023 (measure worker memory.peak in container), TD-0024 (integration red), TD-0027 rest. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (stack cannot start). Disposable `ragint` stack is running (postgres, redis, minio, clamav, qdrant, neo4j).
+Next action: owner: approve commit of Ingestion/injection-quarantine/009; then Ingestion/pii-redaction/010. Owner also: confirm spec 004 Implemented after a live sign-in; decide TD-0030. Open: TD-0023 (measure worker memory.peak in container), TD-0024 (integration red), TD-0027 rest. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (stack cannot start). Disposable `ragint` stack is running (postgres, redis, minio, clamav, qdrant, neo4j).
 
 ## Session log (newest first, keep last 5)
+### 2026-12-08 (session 13, cont.)
+Done: committed 008 (4631ea9) and spec 004 in RAG_FRONTEND (20fce72, branch feat/frontend-auth). Ingestion/injection-quarantine/009: heuristic detector, quarantine in pipeline, Admin quarantine-decision route; D-0050 (reject keeps original), TD-0032. Evaluator 2 rounds: 1 major fixed, round 2 clean.
+Tests run: make verify exit 0; verify-integration 50 passed, 1 failed pre-existing (TD-0024).
+Files modified: backend/app/modules/ingestion/{scanners,pipeline,jobs,service,api,schemas,repository}.py, tests (unit injection/pipeline/api, fakes, live pipeline), .project/{decisions,TECHNICAL_DEBT,progress}.md, specs/003/tasks.md
+
 ### 2026-12-07 (session 13)
 Done: moved frontend records out of RAG_PROJ per owner (spec 004, D-0048/D-0049, TD-0029, L-0015, sign-in docs → RAG_FRONTEND/.project + gettingStarted.md; prettier on them). Ingestion/pipeline-job/008: pipeline.py + jobs.py (ingest job, sweep cron), worker registration, PipelineRepository; TD-0025 resolved, TD-0027 in progress, TD-0031 new, L-0016. Evaluator 2 rounds: 1 major fixed (attempts counted before parse), round 2 clean.
 Tests run: make verify exit 0 (unit 325, frontend 52); verify-integration on ragint (.env.example) 49 passed, 1 failed pre-existing (TD-0024).
@@ -30,8 +35,3 @@ Files modified: docker-compose.yml, scripts/check-compose.py, Makefile, AGENTS.m
 Done: Owner interview for spec 003 Ingestion core (D-0037..D-0040); spec 003 drafted and approved with deps/infra (D-0041); plan.md + tasks.md (Ingestion/001..012) written; G1 passed.
 Tests run: make check-trace (0 errors), check-links (0 broken), check-append-only (0 errors). No code changed.
 Files modified: .project/decisions.md, .project/specs/003-ingestion-core/{spec,plan,tasks}.md, .project/progress.md
-
-### 2026-12-06/07 (session 9)
-Done: Auth/002 committed; Auth/003..010: Argon2id + policy + timing-safe verify; Admin seed on start (advisory lock, TD-0018 resolved); login/refresh rotation with reuse detection/logout//auth/me; route guards in auth.service (require_user/require_admin, must-change gate, Admin-only internal jobs); lockout; Admin user management + own password change (D-0035); Redis fixed-window rate limits (fail open); FR-AUTH-15 security events. Each task reviewed by a fresh-context Evaluator; TD-0019..0022, L-0011 logged.
-Tests run: make verify exit 0 (unit 209); integration 19 passed on disposable postgres:18.6 + redis.
-Files modified: backend/app/modules/auth/*, app/main.py, app/core/queue.py, tests (unit + integration), .project/{decisions,TECHNICAL_DEBT,LEARNINGS,progress}.md, specs/002-auth/tasks.md

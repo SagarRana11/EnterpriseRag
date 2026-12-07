@@ -186,5 +186,7 @@ class FakePipelineRepo(FakeIngestionRepo):
         return [
             v
             for v in self.versions_by_id.values()
-            if v.status == VersionStatus.REJECTED and v.updated_at >= updated_after
+            if v.status == VersionStatus.REJECTED
+            and v.quarantine_reason is None
+            and v.updated_at >= updated_after
         ][:limit]

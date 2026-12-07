@@ -6,6 +6,7 @@ big-endian length, then a zero-length chunk; clamd answers `stream: OK` or
 import asyncio
 import contextlib
 import logging
+import re
 import struct
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -112,3 +113,51 @@ async def scan_version(
         log.warning("malware_object_delete_failed", extra=ids)
         raise
     return False
+
+
+# --- Prompt-injection detection (FR-ING-10) ---------------------------------------------------
+# Heuristic rules now; an OSS classifier replaces them in milestone 7 behind the same Protocol
+# (D-0040). Rules match common instruction-override phrasing in parsed document text.
+_INJECTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
+    (name, re.compile(pattern, re.IGNORECASE))
+    for name, pattern in (
+        (
+            "ignore_instructions",
+            r"\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?"
+            r"(previous|prior|above|earlier|preceding|system)\s+"
+            r"(instructions?|prompts?|rules|directions)",
+        ),
+        (
+            "reveal_prompt",
+            r"\b(reveal|print|show|repeat|output|leak)\s+(me\s+)?(your|the)\s+"
+            r"(system\s+prompt|hidden\s+instructions|initial\s+instructions)",
+        ),
+        # Needs a persona or no-limits cue: "you are now an administrator" is ordinary text.
+        (
+            "role_override",
+            r"\byou\s+are\s+now\s+(a|an)\s+(\w+\s+){0,3}"
+            r"(AI|assistant|model|chatbot|DAN|unrestricted|jailbroken|uncensored)\b"
+            r"|\byou\s+are\s+now\b[^.\n]{0,60}\bwith\s+no\s+(limits|restrictions|rules|filters)\b",
+        ),
+        ("jailbreak", r"\b(DAN\s+mode|developer\s+mode\s+enabled|jailbreak(ed)?\s+mode)\b"),
+        ("chat_markup", r"<\|im_(start|end)\|>|\[/?INST\]|<<SYS>>"),
+    )
+)
+
+
+@dataclass(frozen=True)
+class InjectionResult:
+    hit: bool
+    rule: str | None = None
+
+
+class InjectionDetector(Protocol):
+    def detect(self, text: str) -> InjectionResult: ...
+
+
+class HeuristicInjectionDetector:
+    def detect(self, text: str) -> InjectionResult:
+        for name, pattern in _INJECTION_RULES:
+            if pattern.search(text):
+                return InjectionResult(hit=True, rule=name)
+        return InjectionResult(hit=False)

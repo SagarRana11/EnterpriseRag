@@ -14,6 +14,7 @@ from app.modules.auth import service as auth_service
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import create_access_token
 from app.modules.ingestion import api
+from app.modules.ingestion.models import VersionStatus
 from tests.unit.auth_fakes import AllowAllLimiter, FakeRepo, make_user, settings
 from tests.unit.ingestion_fakes import FakeEnqueuer, FakeIngestionRepo, FakeObjectStore
 from tests.unit.test_auth_settings import _set_env
@@ -75,7 +76,7 @@ def test_ac_ing_02_non_admin_forbidden_on_every_ingestion_route(client: TestClie
             resp = client.request(method, url, headers=_auth(USER))
             assert resp.status_code == 403, (method, path)
             checked += 1
-    assert checked == 7
+    assert checked == 8
 
 
 def test_fr_ing_03_upload_returns_202_and_enqueues(client: TestClient, fakes: Fakes) -> None:
@@ -162,3 +163,18 @@ def test_fr_ing_05_html_downloaded_as_octet_stream(client: TestClient) -> None:
     dl = client.get(f"/documents/{doc}/versions/{vid}/original", headers=_auth(ADMIN))
     assert dl.headers["content-type"] == "application/octet-stream"
     assert dl.headers["x-content-type-options"] == "nosniff"
+
+
+def test_ac_ing_07_quarantine_decision_over_http(client: TestClient, fakes: Fakes) -> None:
+    up = client.post("/documents", files={"file": ("a.txt", b"x")}, headers=_auth(ADMIN))
+    doc, vid = up.json()["document_id"], up.json()["version_id"]
+    url = f"/documents/{doc}/versions/{vid}/quarantine-decision"
+    assert client.post(url, json={"decision": "approve"}, headers=_auth(ADMIN)).status_code == 409
+    fakes.repo.versions_by_id[uuid.UUID(vid)].status = VersionStatus.QUARANTINED
+    assert client.post(url, json={"decision": "maybe"}, headers=_auth(ADMIN)).status_code == 422
+    ok = client.post(url, json={"decision": "approve"}, headers=_auth(ADMIN))
+    assert ok.status_code == 200 and ok.json()["status"] == "ready"
+    missing = f"/documents/{doc}/versions/{uuid.uuid4()}/quarantine-decision"
+    assert (
+        client.post(missing, json={"decision": "reject"}, headers=_auth(ADMIN)).status_code == 404
+    )

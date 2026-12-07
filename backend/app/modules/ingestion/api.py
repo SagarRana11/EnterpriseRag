@@ -16,7 +16,13 @@ from app.modules.auth.schemas import CurrentUser
 from app.modules.auth.service import get_settings, require_admin
 from app.modules.ingestion import service
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
-from app.modules.ingestion.schemas import DocumentDetail, DocumentOut, UploadAccepted
+from app.modules.ingestion.schemas import (
+    DocumentDetail,
+    DocumentOut,
+    QuarantineDecision,
+    UploadAccepted,
+    VersionOut,
+)
 from app.modules.ingestion.storage import ObjectStore
 from app.modules.ingestion.validation import UploadRejectedError, ValidatedUpload, validate_upload
 
@@ -179,6 +185,25 @@ async def retry_version(
 ) -> UploadAccepted:
     try:
         return await service.retry_version(repo, queue, admin, document_id, version_id)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+    except service.ConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.post("/{document_id}/versions/{version_id}/quarantine-decision")
+async def quarantine_decision(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    body: QuarantineDecision,
+    repo: Repo,
+    store: Store,
+    admin: Admin,
+) -> VersionOut:
+    try:
+        return await service.decide_quarantine(
+            repo, store, admin, document_id, version_id, body.decision == "approve"
+        )
     except service.NotFoundError as exc:
         raise _not_found() from exc
     except service.ConflictError as exc:

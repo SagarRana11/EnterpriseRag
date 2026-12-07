@@ -9,10 +9,16 @@ import logging
 import uuid
 from dataclasses import dataclass
 
+from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.parsing import DocumentParser, EncryptedDocumentError
 from app.modules.ingestion.repository import PipelineRepository
-from app.modules.ingestion.scanners import MalwareScanner, ScannerUnavailableError, scan_version
+from app.modules.ingestion.scanners import (
+    InjectionDetector,
+    MalwareScanner,
+    ScannerUnavailableError,
+    scan_version,
+)
 from app.modules.ingestion.storage import ObjectNotFoundError, ObjectStore, parsed_key
 
 # FR-ING-12 (D-0039): up to 3 retries after the first failed parse, exponential backoff.
@@ -40,6 +46,7 @@ class PipelineDeps:
     store: ObjectStore
     scanner: MalwareScanner
     parser: DocumentParser
+    injection: InjectionDetector
 
 
 def parse_backoff_s(failures: int) -> float:
@@ -59,9 +66,13 @@ async def _fail(deps: PipelineDeps, version: DocumentVersion, message: str) -> N
     log.warning("ingestion_failed", extra=_ids(version))
 
 
+def should_activate(current: DocumentVersion | None, version: DocumentVersion) -> bool:
+    """FR-ING-04: an older version finishing late never replaces a newer active one."""
+    return current is None or current.version < version.version
+
+
 async def _activate(deps: PipelineDeps, version: DocumentVersion) -> None:
-    """FR-ING-04: `ready` is committed together with the active switch, and an older version
-    finishing late never replaces a newer active one."""
+    """`ready` is committed together with the active switch."""
     document = await deps.repo.document_by_id_for_update(version.document_id)
     if document is None:
         return
@@ -70,7 +81,7 @@ async def _activate(deps: PipelineDeps, version: DocumentVersion) -> None:
         if document.active_version_id
         else None
     )
-    if current is None or current.version < version.version:
+    if should_activate(current, version):
         document.active_version_id = version.id
 
 
@@ -121,6 +132,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         data = await deps.store.get_bytes(version.object_key)
         parsed = await deps.parser.parse(data, version.filename)
         del data
+        injection = deps.injection.detect(parsed.text)
         await deps.store.put_bytes(
             parsed_key(version.tenant_id, version.document_id, version.version),
             parsed.model_dump_json().encode(),
@@ -141,8 +153,18 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         log.warning("ingestion_parse_retry", extra=extra)
         raise RetryLater(parse_backoff_s(version.attempts)) from None
 
-    version.status = VersionStatus.READY
     version.error = None
+    if injection.hit:
+        # FR-ING-10: parsed.json is kept so an Admin approve needs no re-run. Reason names the
+        # rule only, never the matched text (NFR-ING-04).
+        version.status = VersionStatus.QUARANTINED
+        version.quarantine_reason = f"Prompt-injection rule matched: {injection.rule}"
+        await repo.commit()
+        security_logger().warning(
+            "document_quarantined", extra={**_ids(version), "rule": injection.rule or ""}
+        )
+        return VersionStatus.QUARANTINED
+    version.status = VersionStatus.READY
     await _activate(deps, version)
     await repo.commit()
     log.info("ingestion_ready", extra=_ids(version))
