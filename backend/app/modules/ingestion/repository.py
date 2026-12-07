@@ -3,12 +3,13 @@ Every query filters by tenant_id (NFR-ING-01); soft-deleted documents are invisi
 
 import uuid
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Protocol
 
 from sqlalchemy import Select, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.ingestion.models import Document, DocumentVersion
+from app.modules.ingestion.models import Document, DocumentVersion, VersionStatus
 
 
 class IngestionRepository(Protocol):
@@ -30,6 +31,21 @@ class IngestionRepository(Protocol):
     ) -> DocumentVersion | None: ...
     async def commit(self) -> None: ...
     async def rollback(self) -> None: ...
+
+
+class PipelineRepository(IngestionRepository, Protocol):
+    """Worker-side access by id: the job carries only a version id. Tenant isolation holds
+    because every row is read and written with its own tenant_id."""
+
+    async def version_by_id_for_update(self, version_id: uuid.UUID) -> DocumentVersion | None: ...
+    async def version_by_id(self, version_id: uuid.UUID) -> DocumentVersion | None: ...
+    async def document_by_id_for_update(self, document_id: uuid.UUID) -> Document | None: ...
+    async def stale_versions(
+        self, status: VersionStatus, updated_before: datetime, limit: int
+    ) -> list[DocumentVersion]: ...
+    async def rejected_since(
+        self, updated_after: datetime, limit: int
+    ) -> list[DocumentVersion]: ...
 
 
 class SqlIngestionRepository:
@@ -121,3 +137,46 @@ class SqlIngestionRepository:
 
     async def rollback(self) -> None:
         await self._session.rollback()
+
+    async def version_by_id_for_update(self, version_id: uuid.UUID) -> DocumentVersion | None:
+        stmt = select(DocumentVersion).where(DocumentVersion.id == version_id).with_for_update()
+        found: DocumentVersion | None = await self._session.scalar(stmt)
+        return found
+
+    async def version_by_id(self, version_id: uuid.UUID) -> DocumentVersion | None:
+        found: DocumentVersion | None = await self._session.get(DocumentVersion, version_id)
+        return found
+
+    async def document_by_id_for_update(self, document_id: uuid.UUID) -> Document | None:
+        # Includes soft-deleted documents: the worker decides what to do with them.
+        stmt = select(Document).where(Document.id == document_id).with_for_update()
+        doc: Document | None = await self._session.scalar(stmt)
+        return doc
+
+    async def stale_versions(
+        self, status: VersionStatus, updated_before: datetime, limit: int
+    ) -> list[DocumentVersion]:
+        stmt = (
+            select(DocumentVersion)
+            .join(Document, Document.id == DocumentVersion.document_id)
+            .where(
+                DocumentVersion.status == status,
+                DocumentVersion.updated_at < updated_before,
+                Document.deleted_at.is_(None),
+            )
+            .order_by(DocumentVersion.updated_at)
+            .limit(limit)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def rejected_since(self, updated_after: datetime, limit: int) -> list[DocumentVersion]:
+        stmt = (
+            select(DocumentVersion)
+            .where(
+                DocumentVersion.status == VersionStatus.REJECTED,
+                DocumentVersion.updated_at >= updated_after,
+            )
+            .order_by(DocumentVersion.updated_at)
+            .limit(limit)
+        )
+        return list(await self._session.scalars(stmt))

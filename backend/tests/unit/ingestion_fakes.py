@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import BinaryIO
 
-from app.modules.ingestion.models import Document, DocumentVersion
+from app.modules.ingestion.models import Document, DocumentVersion, VersionStatus
 from app.modules.ingestion.scanners import ScannerUnavailableError, ScanResult
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import CHUNK, ObjectNotFoundError
@@ -149,7 +149,7 @@ class FakeParser:
         self.result = result or ParsedDocument(
             page_count=1, elements=[ParsedElement(kind="text", text="fake", page=1, section=[])]
         )
-        self.errors: list[Exception] = []
+        self.errors: list[BaseException] = []
         self.calls: list[str] = []
 
     async def parse(self, data: bytes, filename: str) -> ParsedDocument:
@@ -157,3 +157,34 @@ class FakeParser:
         if self.errors:
             raise self.errors.pop(0)
         return self.result
+
+
+class FakePipelineRepo(FakeIngestionRepo):
+    """Worker-side lookups by id (PipelineRepository)."""
+
+    async def version_by_id_for_update(self, version_id: uuid.UUID) -> DocumentVersion | None:
+        return self.versions_by_id.get(version_id)
+
+    async def version_by_id(self, version_id: uuid.UUID) -> DocumentVersion | None:
+        return self.versions_by_id.get(version_id)
+
+    async def document_by_id_for_update(self, document_id: uuid.UUID) -> Document | None:
+        return self.documents.get(document_id)
+
+    async def stale_versions(
+        self, status: VersionStatus, updated_before: datetime, limit: int
+    ) -> list[DocumentVersion]:
+        return [
+            v
+            for v in self.versions_by_id.values()
+            if v.status == status
+            and v.updated_at < updated_before
+            and self.documents[v.document_id].deleted_at is None
+        ][:limit]
+
+    async def rejected_since(self, updated_after: datetime, limit: int) -> list[DocumentVersion]:
+        return [
+            v
+            for v in self.versions_by_id.values()
+            if v.status == VersionStatus.REJECTED and v.updated_at >= updated_after
+        ][:limit]

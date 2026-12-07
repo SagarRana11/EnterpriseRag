@@ -1,0 +1,297 @@
+"""FR-ING-04, FR-ING-06, FR-ING-12, BR-ING-03, AC-ING-06, AC-ING-09: ingestion pipeline and
+jobs with in-memory fakes."""
+
+import io
+import uuid
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import pytest
+from arq import Retry
+
+from app.modules.auth.schemas import CurrentUser
+from app.modules.ingestion import jobs, service
+from app.modules.ingestion.models import VersionStatus
+from app.modules.ingestion.parsing import EncryptedDocumentError, ParseError
+from app.modules.ingestion.pipeline import (
+    ERR_ENCRYPTED,
+    ERR_MISSING,
+    ERR_PARSE,
+    MAX_PARSE_RETRIES,
+    PipelineDeps,
+    RetryLater,
+    parse_backoff_s,
+    process_version,
+)
+from app.modules.ingestion.schemas import ParsedDocument
+from app.modules.ingestion.storage import original_key, parsed_key
+from app.modules.ingestion.validation import validate_upload
+from tests.unit.auth_fakes import TENANT, sync
+from tests.unit.ingestion_fakes import (
+    FakeEnqueuer,
+    FakeObjectStore,
+    FakeParser,
+    FakePipelineRepo,
+    FakeScanner,
+)
+
+ADMIN = CurrentUser(
+    id=uuid.uuid4(),
+    email="admin@example.com",
+    role="admin",
+    tenant_id=TENANT,
+    must_change_password=False,
+)
+
+
+class Env:
+    def __init__(self, scanner_down: bool = False) -> None:
+        self.repo = FakePipelineRepo()
+        self.store = FakeObjectStore()
+        self.queue = FakeEnqueuer()
+        self.scanner = FakeScanner(down=scanner_down)
+        self.parser = FakeParser()
+        self.deps = PipelineDeps(self.repo, self.store, self.scanner, self.parser)
+
+    async def upload(self, data: bytes = b"v1") -> tuple[uuid.UUID, uuid.UUID]:
+        f = io.BytesIO(data)
+        r = await service.upload_document(
+            self.repo, self.store, self.queue, ADMIN, "T", validate_upload("d.txt", f, 10_000), f
+        )
+        return r.document_id, r.version_id
+
+    async def new_version(self, doc: uuid.UUID, data: bytes) -> uuid.UUID:
+        f = io.BytesIO(data)
+        up = validate_upload("d.txt", f, 10_000)
+        r = await service.upload_version(self.repo, self.store, self.queue, ADMIN, doc, up, f)
+        return r.version_id
+
+    def status(self, vid: uuid.UUID) -> VersionStatus:
+        return VersionStatus(self.repo.versions_by_id[vid].status)
+
+    def active(self, doc: uuid.UUID) -> uuid.UUID | None:
+        return self.repo.documents[doc].active_version_id
+
+
+@sync
+async def test_fr_ing_06_happy_path_ready_with_parsed_json() -> None:
+    env = Env()
+    doc, vid = await env.upload()
+    assert await process_version(env.deps, vid) == VersionStatus.READY
+    v = env.repo.versions_by_id[vid]
+    assert (v.status, v.error, v.attempts) == (VersionStatus.READY, None, 1)
+    data, ctype = env.store.objects[parsed_key(TENANT, doc, 1)]
+    assert ctype == "application/json"
+    assert ParsedDocument.model_validate_json(data) == env.parser.result
+    assert env.scanner.scanned == 1
+    assert env.active(doc) == vid
+
+
+@sync
+async def test_ac_ing_06_new_version_active_only_when_ready_old_kept() -> None:
+    env = Env()
+    doc, v1 = await env.upload(b"one")
+    await process_version(env.deps, v1)
+    v2 = await env.new_version(doc, b"two")
+    assert env.active(doc) == v1  # v2 pending: v1 stays active (FR-ING-04, BR-ING-03)
+    env.parser.errors.append(ParseError("x"))
+    with pytest.raises(RetryLater):
+        await process_version(env.deps, v2)
+    assert env.status(v2) == VersionStatus.PROCESSING
+    assert env.active(doc) == v1
+    assert await process_version(env.deps, v2) == VersionStatus.READY
+    assert env.active(doc) == v2
+    assert original_key(TENANT, doc, 1) in env.store.objects  # old version kept
+    assert env.status(v1) == VersionStatus.READY
+
+
+@sync
+async def test_ac_ing_06_older_version_finishing_late_does_not_replace_newer() -> None:
+    env = Env()
+    doc, v1 = await env.upload(b"one")
+    v2 = await env.new_version(doc, b"two")
+    await process_version(env.deps, v2)
+    await process_version(env.deps, v1)
+    assert env.status(v1) == VersionStatus.READY
+    assert env.active(doc) == v2
+
+
+@sync
+async def test_ac_ing_09_three_retries_with_backoff_then_failed_then_retrigger() -> None:
+    env = Env()
+    doc, vid = await env.upload()
+    env.parser.errors = [ParseError("boom") for _ in range(MAX_PARSE_RETRIES + 1)]
+    delays = []
+    for _ in range(MAX_PARSE_RETRIES):
+        with pytest.raises(RetryLater) as exc:
+            await process_version(env.deps, vid)
+        delays.append(exc.value.defer_s)
+    assert delays == [10.0, 20.0, 40.0]
+    assert await process_version(env.deps, vid) == VersionStatus.FAILED
+    v = env.repo.versions_by_id[vid]
+    assert (v.attempts, v.error) == (MAX_PARSE_RETRIES + 1, ERR_PARSE)
+    assert len(env.parser.calls) == MAX_PARSE_RETRIES + 1
+    assert env.scanner.scanned == 1  # scan not repeated on parse retries
+    assert env.active(doc) is None
+    # FR-ING-05 re-trigger: back to pending, then the pipeline succeeds.
+    await service.retry_version(env.repo, env.queue, ADMIN, doc, vid)
+    assert await process_version(env.deps, vid) == VersionStatus.READY
+    assert env.active(doc) == vid
+
+
+def test_fr_ing_12_backoff_is_exponential() -> None:
+    assert [parse_backoff_s(n) for n in (1, 2, 3)] == [10.0, 20.0, 40.0]
+
+
+@sync
+async def test_fr_ing_12_encrypted_pdf_fails_without_retry() -> None:
+    env = Env()
+    _, vid = await env.upload()
+    env.parser.errors.append(EncryptedDocumentError("enc"))
+    assert await process_version(env.deps, vid) == VersionStatus.FAILED
+    v = env.repo.versions_by_id[vid]
+    assert (v.error, v.attempts) == (ERR_ENCRYPTED, 1)
+
+
+@sync
+async def test_fr_ing_08_infected_rejected_not_parsed() -> None:
+    env = Env()
+    doc, vid = await env.upload(b"xxEICARxx")
+    assert await process_version(env.deps, vid) == VersionStatus.REJECTED
+    assert env.parser.calls == []
+    assert original_key(TENANT, doc, 1) not in env.store.objects
+    assert env.active(doc) is None
+
+
+@sync
+async def test_scanner_down_keeps_pending_and_retries_never_skips_scan() -> None:
+    env = Env(scanner_down=True)
+    _, vid = await env.upload()
+    with pytest.raises(RetryLater):
+        await process_version(env.deps, vid)
+    assert env.status(vid) == VersionStatus.PENDING
+    assert env.parser.calls == []
+    env.scanner.down = False
+    assert await process_version(env.deps, vid) == VersionStatus.READY
+    assert env.scanner.scanned == 1
+
+
+@sync
+async def test_missing_original_fails_safely() -> None:
+    env = Env()
+    doc, vid = await env.upload()
+    env.store.objects.clear()
+    assert await process_version(env.deps, vid) == VersionStatus.FAILED
+    assert env.repo.versions_by_id[vid].error == ERR_MISSING
+
+
+@sync
+async def test_fr_ing_06_terminal_versions_and_deleted_documents_untouched() -> None:
+    env = Env()
+    doc, vid = await env.upload()
+    env.repo.versions_by_id[vid].status = VersionStatus.FAILED
+    assert await process_version(env.deps, vid) == VersionStatus.FAILED
+    assert env.parser.calls == []
+    env.repo.versions_by_id[vid].status = VersionStatus.PENDING
+    env.repo.documents[doc].deleted_at = datetime.now(UTC)
+    assert await process_version(env.deps, vid) == VersionStatus.PENDING
+    assert env.parser.calls == []
+    assert await process_version(env.deps, uuid.uuid4()) is None
+
+
+class FakeRedis:
+    def __init__(self) -> None:
+        self.jobs: list[tuple[str, str, str]] = []
+
+    async def enqueue_job(self, name: str, arg: str, _job_id: str) -> None:
+        self.jobs.append((name, arg, _job_id))
+
+
+@sync
+async def test_ac_ing_09_job_maps_retry_to_arq_retry(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def retry(deps: Any, vid: uuid.UUID) -> None:
+        raise RetryLater(20.0)
+
+    class Session:
+        def __init__(self, *a: Any, **k: Any) -> None: ...
+        async def __aenter__(self) -> "Session":
+            return self
+
+        async def __aexit__(self, *a: Any) -> None: ...
+
+    monkeypatch.setattr(jobs, "process_version", retry)
+    monkeypatch.setattr(jobs, "AsyncSession", Session)
+    ctx = {"db_engine": None, "object_store": None, "scanner": None, "parser": None}
+    with pytest.raises(Retry) as exc:
+        await jobs.ingest_version(ctx, str(uuid.uuid4()))
+    assert exc.value.defer_score == 20_000
+
+
+def test_ingest_job_registration() -> None:
+    (fn,) = jobs.INGEST_FUNCTIONS
+    assert fn.name == service.INGEST_JOB
+    # keep_result 0: retry endpoint can re-enqueue the same job id at once.
+    assert fn.keep_result_s == 0
+    assert fn.max_tries is not None and fn.max_tries > MAX_PARSE_RETRIES + 1
+    assert fn.timeout_s is not None and fn.timeout_s < jobs.STALE_PROCESSING.total_seconds()
+
+
+@sync
+async def test_sweep_requeues_stale_and_redeletes_rejected() -> None:
+    env = Env()
+    doc, stale = await env.upload(b"a")
+    _, fresh = await env.upload(b"b")
+    _, stuck = await env.upload(b"c")
+    _, gone = await env.upload(b"d")
+    _, rej = await env.upload(b"e")
+    old = datetime.now(UTC) - timedelta(hours=1)
+    env.repo.versions_by_id[stale].updated_at = old
+    env.repo.versions_by_id[stuck].status = VersionStatus.PROCESSING
+    env.repo.versions_by_id[stuck].updated_at = old
+    env.repo.versions_by_id[gone].updated_at = old
+    env.repo.documents[env.repo.versions_by_id[gone].document_id].deleted_at = old
+    env.repo.versions_by_id[rej].status = VersionStatus.REJECTED
+    rej_key = env.repo.versions_by_id[rej].object_key
+    redis = FakeRedis()
+    ctx = {"redis": redis, "object_store": env.store}
+    result = await jobs.sweep(ctx, env.repo)
+    assert {j[1] for j in redis.jobs} == {str(stale), str(stuck)}
+    assert all(j[2] == jobs.job_id(uuid.UUID(j[1])) for j in redis.jobs)
+    assert rej_key not in env.store.objects
+    assert result == {"requeued": 2, "rejected_deleted": 1}
+    assert fresh and doc
+
+
+@sync
+async def test_ac_ing_09_crashed_runs_use_up_attempts_then_failed() -> None:
+    """A run killed mid-parse (timeout, OOM) leaves `processing`; it still counts."""
+    env = Env()
+    _, vid = await env.upload()
+
+    class Killed(BaseException):
+        pass
+
+    env.parser.errors = [Killed() for _ in range(MAX_PARSE_RETRIES + 1)]
+    for _ in range(MAX_PARSE_RETRIES + 1):
+        with pytest.raises(Killed):
+            await process_version(env.deps, vid)
+        assert env.status(vid) == VersionStatus.PROCESSING
+    assert await process_version(env.deps, vid) == VersionStatus.FAILED
+    assert env.repo.versions_by_id[vid].error == ERR_PARSE
+    assert len(env.parser.calls) == MAX_PARSE_RETRIES + 1
+
+
+@sync
+async def test_fr_ing_12_store_error_retries_within_budget() -> None:
+    env = Env()
+    _, vid = await env.upload()
+    real_put = env.store.put_bytes
+
+    async def broken(*a: object, **k: object) -> None:
+        raise ConnectionError("s3 down")
+
+    env.store.put_bytes = broken  # type: ignore[method-assign]
+    with pytest.raises(RetryLater):
+        await process_version(env.deps, vid)
+    env.store.put_bytes = real_put  # type: ignore[method-assign]
+    assert await process_version(env.deps, vid) == VersionStatus.READY

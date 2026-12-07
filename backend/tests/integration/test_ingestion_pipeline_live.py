@@ -1,0 +1,171 @@
+"""AC-ING-06, AC-ING-09, FR-ING-06 against real Postgres + MinIO + ClamAV + Docling, through
+the Arq job function `ingest_version` (and the SQL PipelineRepository)."""
+
+import asyncio
+import uuid
+from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from arq import Retry
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from alembic import command
+from app.core.config import load_settings
+from app.modules.ingestion import jobs
+from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
+from app.modules.ingestion.pipeline import ERR_PARSE, MAX_PARSE_RETRIES
+from app.modules.ingestion.schemas import ParsedDocument
+from app.modules.ingestion.storage import original_key, parsed_key
+from tests.integration.test_auth_schema_live import CFG
+from tests.integration.test_ingestion_scan_live import EICAR
+
+pytestmark = pytest.mark.integration
+
+FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "ingestion"
+
+
+@pytest.fixture
+def migrated() -> Iterator[None]:
+    command.downgrade(CFG, "base")
+    command.upgrade(CFG, "head")
+    yield
+    command.downgrade(CFG, "base")
+
+
+async def _ctx() -> dict[str, Any]:
+    ctx: dict[str, Any] = {}
+    await jobs.ingest_startup(ctx, load_settings())
+    return ctx
+
+
+async def _add_version(
+    ctx: dict[str, Any], tenant: uuid.UUID, doc: uuid.UUID, number: int, name: str, data: bytes
+) -> uuid.UUID:
+    key = original_key(tenant, doc, number)
+    await ctx["object_store"].put_bytes(key, data, "application/octet-stream")
+    vid = uuid.uuid4()
+    async with AsyncSession(ctx["db_engine"]) as s:
+        if number == 1:
+            s.add(
+                Document(
+                    id=doc, tenant_id=tenant, title="T", source=Source.UPLOAD, created_by=tenant
+                )
+            )
+            await s.flush()
+        s.add(
+            DocumentVersion(
+                id=vid,
+                tenant_id=tenant,
+                document_id=doc,
+                version=number,
+                object_key=key,
+                filename=name,
+                mime_type="application/octet-stream",
+                size_bytes=len(data),
+                sha256=f"{number:064d}",
+            )
+        )
+        await s.commit()
+    return vid
+
+
+async def _status(ctx: dict[str, Any], vid: uuid.UUID) -> tuple[Any, ...]:
+    async with AsyncSession(ctx["db_engine"]) as s:
+        v = await s.get(DocumentVersion, vid)
+        assert v is not None
+        return (VersionStatus(v.status).value, v.attempts, v.error)
+
+
+async def _active(ctx: dict[str, Any], doc: uuid.UUID) -> object:
+    async with AsyncSession(ctx["db_engine"]) as s:
+        d = await s.get(Document, doc)
+        assert d is not None
+        return d.active_version_id
+
+
+def test_ac_ing_06_versions_ready_active_switch_and_rejection(migrated: None) -> None:
+    tenant, doc = uuid.uuid4(), uuid.uuid4()
+    md = (FIXTURES / "sample.md").read_bytes()
+
+    async def go() -> None:
+        ctx = await _ctx()
+        try:
+            v1 = await _add_version(ctx, tenant, doc, 1, "sample.md", md)
+            assert await jobs.ingest_version(ctx, str(v1)) == "ready"
+            assert (await _status(ctx, v1))[0] == "ready" and (await _active(ctx, doc)) == v1
+            raw = await ctx["object_store"].get_bytes(parsed_key(tenant, doc, 1))
+            assert ParsedDocument.model_validate_json(raw).elements
+
+            v2 = await _add_version(ctx, tenant, doc, 2, "virus.txt", EICAR)
+            assert await jobs.ingest_version(ctx, str(v2)) == "rejected"
+            assert (await _active(ctx, doc)) == v1  # FR-ING-04: only ready versions become active
+
+            v3 = await _add_version(ctx, tenant, doc, 3, "sample.md", md + b"\n\nMore.")
+            assert (await _active(ctx, doc)) == v1  # pending v3 not visible yet (BR-ING-03)
+            assert await jobs.ingest_version(ctx, str(v3)) == "ready"
+            assert (await _active(ctx, doc)) == v3
+            assert await ctx["object_store"].exists(original_key(tenant, doc, 1))  # kept
+            # Idempotent re-run of a finished version.
+            assert await jobs.ingest_version(ctx, str(v1)) == "ready"
+        finally:
+            await jobs.ingest_shutdown(ctx)
+
+    asyncio.run(go())
+
+
+def test_ac_ing_09_forced_parse_failure_retries_then_failed(migrated: None) -> None:
+    tenant, doc = uuid.uuid4(), uuid.uuid4()
+
+    async def go() -> None:
+        ctx = await _ctx()
+        try:
+            vid = await _add_version(ctx, tenant, doc, 1, "broken.pdf", b"%PDF-1.7 not a pdf")
+            for attempt in range(1, MAX_PARSE_RETRIES + 1):
+                with pytest.raises(Retry):
+                    await jobs.ingest_version(ctx, str(vid))
+                assert (await _status(ctx, vid))[:2] == (VersionStatus.PROCESSING.value, attempt)
+            assert await jobs.ingest_version(ctx, str(vid)) == "failed"
+            assert (await _status(ctx, vid)) == ("failed", MAX_PARSE_RETRIES + 1, ERR_PARSE)
+            assert (await _active(ctx, doc)) is None
+        finally:
+            await jobs.ingest_shutdown(ctx)
+
+    asyncio.run(go())
+
+
+class _Redis:
+    def __init__(self) -> None:
+        self.ids: list[str] = []
+
+    async def enqueue_job(self, name: str, arg: str, _job_id: str) -> None:
+        self.ids.append(arg)
+
+
+def test_td_0025_sweep_sql_requeues_stale_and_redeletes_rejected(migrated: None) -> None:
+    tenant, doc = uuid.uuid4(), uuid.uuid4()
+
+    async def go() -> None:
+        ctx = await _ctx()
+        try:
+            stale = await _add_version(ctx, tenant, doc, 1, "a.txt", b"a")
+            fresh = await _add_version(ctx, tenant, doc, 2, "b.txt", b"b")
+            rej = await _add_version(ctx, tenant, doc, 3, "c.txt", b"c")
+            async with AsyncSession(ctx["db_engine"]) as s:
+                v = await s.get(DocumentVersion, stale)
+                r = await s.get(DocumentVersion, rej)
+                assert v is not None and r is not None
+                v.updated_at = datetime.now(UTC) - timedelta(hours=1)
+                r.status = VersionStatus.REJECTED
+                await s.commit()
+            ctx["redis"] = _Redis()
+            result = await jobs.sweep(ctx)
+            assert ctx["redis"].ids == [str(stale)] and str(fresh) not in ctx["redis"].ids
+            assert result == {"requeued": 1, "rejected_deleted": 1}
+            assert not await ctx["object_store"].exists(original_key(tenant, doc, 3))
+        finally:
+            await jobs.ingest_shutdown(ctx)
+
+    asyncio.run(go())

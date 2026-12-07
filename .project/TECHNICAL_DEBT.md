@@ -50,7 +50,28 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: New decision clarifying: project/session status in `progress.md`; per-task status in `tasks.md`. (Constitution edit via change workflow.)
 - Target: next governance change.    Status: Open
 
+### TD-0030 Login rate limit sees the frontend proxy's IP
+- Type: security    Severity: medium    Introduced: 2026-12-07, WebAuth/proxy-routes/001
+- Description: the backend keys the `/auth/login` per-IP limit (FR-AUTH-13) on `request.client.host`. Logins proxied by Next.js (D-0048, in [RAG_FRONTEND decisions](../../RAG_FRONTEND/.project/decisions.md)) all come from the frontend container, so the limit becomes one shared bucket for every user.
+- Impact: 10 logins/min across all users can lock everyone out of signing in (shared 429); per-attacker throttling is lost (account lockout FR-AUTH-12 still applies).
+- Proposed fix: backend trusts `X-Forwarded-For` only from the frontend (uvicorn `--proxy-headers --forwarded-allow-ips=<frontend>`) and the proxy sets it from the real client address; needs a spec 002 change.
+- Owner/target: before multi-user use; owner decision.    Status: Open
+
+### TD-0031 Arq retry/dedupe behaviour not tested through a real worker
+- Type: test    Severity: low    Introduced: 2026-12-07, Ingestion/pipeline-job/008
+- Description: Tests call `ingest_version` directly; nothing runs an Arq `Worker` to prove `Retry` deferral, `max_tries` exhaustion and same-id dedupe (`keep_result=0`).
+- Impact: An Arq upgrade or misconfiguration could change retry behaviour unnoticed.
+- Proposed fix: integration test with `arq.worker.Worker(burst=True)` on the test Redis.
+- Target: Ingestion/service-interface/012 (e2e run).    Status: Open
+
 ## Resolved
+
+### TD-0025 No sweep yet for `pending` versions whose job was never enqueued
+- Type: design    Severity: medium    Introduced: 2026-12-07, Ingestion/upload-api/005 (D-0045, `modules/ingestion/service.py` _enqueue)
+- Description: If Redis is down after an upload commits, the API returns 202 and logs `ingest_enqueue_failed`; the version stays `pending` with no job.
+- Impact: Such versions are never processed until a sweep exists.
+- Proposed fix: Worker cron in Ingestion/pipeline-job/008 re-enqueues `pending` versions older than a few minutes (job id `ingest:{version_id}` keeps it idempotent).
+- Target: Ingestion/pipeline-job/008.    Status: Resolved 2026-12-07: `jobs.sweep` cron (every 5 min) re-enqueues `pending` versions idle > 10 min and `processing` > 30 min with job id `ingest:{id}`; unit + live test `test_td_0025_sweep_sql_requeues_stale_and_redeletes_rejected`.
 
 ### TD-0004 asyncpg has no type information
 - Type: tooling    Severity: low    Introduced: 2026-12-04, FND-003
@@ -180,13 +201,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Seed an Admin (as in test_auth_tokens_live) and send its bearer token in the test.
 - Target: next task touching worker or a small fix task.    Status: Open
 
-### TD-0025 No sweep yet for `pending` versions whose job was never enqueued
-- Type: design    Severity: medium    Introduced: 2026-12-07, Ingestion/upload-api/005 (D-0045, `modules/ingestion/service.py` _enqueue)
-- Description: If Redis is down after an upload commits, the API returns 202 and logs `ingest_enqueue_failed`; the version stays `pending` with no job.
-- Impact: Such versions are never processed until a sweep exists.
-- Proposed fix: Worker cron in Ingestion/pipeline-job/008 re-enqueues `pending` versions older than a few minutes (job id `ingest:{version_id}` keeps it idempotent).
-- Target: Ingestion/pipeline-job/008.    Status: Open
-
 ### TD-0026 Chunked uploads are spooled fully before the size check
 - Type: security    Severity: low    Introduced: 2026-12-07, Ingestion/upload-api/005 (`modules/ingestion/api.py` limit_request_size)
 - Description: Requests with Content-Length above the cap get 413 before parsing; a chunked request without Content-Length is spooled to disk by Starlette and only then rejected by validation.
@@ -199,7 +213,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: The version is committed `rejected` and `malware_rejected` logged before the object delete; if MinIO fails then, the infected original stays stored (logged `malware_object_delete_failed`). Downloads of rejected versions still work if the object exists.
 - Impact: Malware bytes kept in storage until cleaned up; an Admin could download them.
 - Proposed fix: 008 sweep deletes objects of `rejected` versions; download refuses `rejected` versions.
-- Target: Ingestion/pipeline-job/008.    Status: Open
+- Target: Ingestion/pipeline-job/008.    Status: In progress 2026-12-07: 008 sweep deletes originals of versions rejected in the last 24 h (exists check first). Still open: a delete failing for > 24 h leaves the object, and download does not refuse `rejected` versions.
 
 
 ### TD-0028 Docling conversions serialized per worker process

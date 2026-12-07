@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from app.core.config import Settings
 from app.core.jobs import ping
 from app.core.queue import PING_JOB, redis_settings
+from app.modules.ingestion.service import INGEST_JOB
 
 ENV = {
     "DATABASE_URL": "postgresql+asyncpg://u:p@db/rag",
@@ -51,8 +52,10 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
     for k, v in ENV.items():
         monkeypatch.setenv(k, v)
     worker = importlib.reload(importlib.import_module("app.worker"))
-    names = [f.__name__ for f in worker.WorkerSettings.functions]
-    assert names == [PING_JOB]
+    # Plain coroutines or arq `func` wrappers (ingestion job, Ingestion/008).
+    names = [getattr(f, "name", None) or f.__name__ for f in worker.WorkerSettings.functions]
+    assert names == [PING_JOB, INGEST_JOB]
+    assert [c.name for c in worker.WorkerSettings.cron_jobs] == ["cron:sweep"]
     assert worker.WorkerSettings.redis_settings.host == "cache"
 
 
