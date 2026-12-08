@@ -1,8 +1,9 @@
 """Ingestion pipeline for one version (plan "Pipeline"; FR-ING-04, FR-ING-06, FR-ING-12).
 
 pending → processing → scan → parse → parsed.json → ready, then the version becomes active if
-it is newer than the current active one. Injection scan (009) and redaction (010) slot in
-between parse and write. Free of Arq: `RetryLater` tells the job wrapper to re-run later.
+it is newer than the current active one. After parsing: injection scan (009), then PII
+redaction (010, D-0051) before parsed.json is written. Free of Arq: `RetryLater` tells the
+job wrapper to re-run later.
 """
 
 import logging
@@ -12,6 +13,7 @@ from dataclasses import dataclass
 from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.parsing import DocumentParser, EncryptedDocumentError
+from app.modules.ingestion.redaction import PiiRedactor
 from app.modules.ingestion.repository import PipelineRepository
 from app.modules.ingestion.scanners import (
     InjectionDetector,
@@ -47,6 +49,7 @@ class PipelineDeps:
     scanner: MalwareScanner
     parser: DocumentParser
     injection: InjectionDetector
+    redactor: PiiRedactor
 
 
 def parse_backoff_s(failures: int) -> float:
@@ -133,9 +136,12 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         parsed = await deps.parser.parse(data, version.filename)
         del data
         injection = deps.injection.detect(parsed.text)
+        # FR-ING-11: only redacted text is stored; the original object stays unchanged.
+        redacted = await deps.redactor.redact(parsed)
+        del parsed
         await deps.store.put_bytes(
             parsed_key(version.tenant_id, version.document_id, version.version),
-            parsed.model_dump_json().encode(),
+            redacted.document.model_dump_json().encode(),
             "application/json",
         )
     except ObjectNotFoundError:
@@ -154,6 +160,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         raise RetryLater(parse_backoff_s(version.attempts)) from None
 
     version.error = None
+    version.pii_entities = redacted.entities
     if injection.hit:
         # FR-ING-10: parsed.json is kept so an Admin approve needs no re-run. Reason names the
         # rule only, never the matched text (NFR-ING-04).

@@ -22,7 +22,7 @@ Edit `.env`:
 
 - Ingestion (spec 003): `S3_*` point at MinIO (`S3_SECRET_KEY` = `MINIO_ROOT_PASSWORD` locally), `CLAMAV_HOST`/`CLAMAV_PORT` at clamd. Google Drive stays off while `GDRIVE_CLIENT_ID`/`_SECRET`/`_REDIRECT_URI` are blank; when set, `GDRIVE_TOKEN_KEY` (Fernet key) is required.
 - Documents API (Admin only): `POST /documents` (multipart `file`, optional `title`), `POST /documents/{id}/versions`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/versions/{vid}/original`, `DELETE /documents/{id}`, `POST /documents/{id}/versions/{vid}/retry`. Allowed: PDF, DOCX, PPTX, XLSX, CSV, HTML, MD, TXT up to `INGEST_MAX_BYTES`.
-- First `uv sync` / image build downloads ~2.6 GB (Docling, CPU-only PyTorch on Linux, spaCy `en_core_web_lg`; D-0043).
+- First `uv sync` / image build downloads ~2.6 GB (Docling, CPU-only PyTorch on Linux, spaCy `en_core_web_sm`; D-0043, D-0052).
 
 The backend reads process env only, never `.env` implicitly; pass it with `uv run --env-file ../.env` (L-0002).
 
@@ -32,7 +32,7 @@ docker compose up -d --build --wait   # api, worker, frontend + backing services
 curl localhost:8000/health            # API_PORT
 open http://localhost:3001            # FRONTEND_PORT: frontend health page
 ```
-The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 10 GiB (`make check-compose`, AC-FND-15, D-0044); give Docker Desktop at least that much memory to run the full stack.
+The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 10 GiB (`make check-compose`, AC-FND-15, D-0044; worker 3g, one ingestion job at a time, D-0055); the image includes Docling's models, so the worker never downloads at runtime; give Docker Desktop at least that much memory to run the full stack.
 
 Langfuse (profile `observability`, heavy; opt-in):
 ```bash
@@ -67,6 +67,25 @@ ClamAV downloads signatures on first start (a few minutes; kept in the `clamav-d
 | frontend | 3001 | built from `FRONTEND_DIR` (default `../RAG_FRONTEND`) |
 | Langfuse (profile) | 3010 | ClickHouse internal only; uses core MinIO |
 | Prometheus / Grafana / Loki / OTLP (profile `monitoring`) | 9090 / 3002 / 3101 / 4318 | cAdvisor internal only |
+
+### MinIO console and parsed documents (optional, local only)
+The shared Compose keeps the MinIO console (9001) closed. To open it on your machine, create a git-ignored `docker-compose.override.yml` in the repo root; Compose loads it automatically, so every `docker compose up` then starts the console too:
+```yaml
+services:
+  minio:
+    command: -c 'mkdir -p /data/langfuse /data/documents && minio server --address ":9000" --console-address ":9001" /data'
+    ports:
+      - "127.0.0.1:9001:9001"
+```
+```bash
+docker compose up -d --wait minio   # console at http://localhost:9001, user minio / MINIO_ROOT_PASSWORD
+# To close it again: delete docker-compose.override.yml and run the same command.
+```
+Without the console, list and read the redacted `parsed.json` (FR-ING-11) with `mc` inside the container (it has no `grep`, so filter on the host):
+```bash
+docker compose exec -T minio sh -c 'mc alias set local http://localhost:9000 minio "$MINIO_ROOT_PASSWORD" >/dev/null && mc ls -r local/documents' | grep parsed.json
+docker compose exec -T minio sh -c 'mc alias set local http://localhost:9000 minio "$MINIO_ROOT_PASSWORD" >/dev/null && mc cat local/documents/<path>/parsed.json' | python3 -m json.tool
+```
 
 Stop: `docker compose down`. Wipe data too: `docker compose down -v`.
 

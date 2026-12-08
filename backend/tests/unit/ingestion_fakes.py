@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from typing import BinaryIO
 
 from app.modules.ingestion.models import Document, DocumentVersion, VersionStatus
+from app.modules.ingestion.redaction import Redacted
 from app.modules.ingestion.scanners import ScannerUnavailableError, ScanResult
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import CHUNK, ObjectNotFoundError
@@ -190,3 +191,26 @@ class FakePipelineRepo(FakeIngestionRepo):
             and v.quarantine_reason is None
             and v.updated_at >= updated_after
         ][:limit]
+
+
+class FakeRedactor:
+    """Replaces `marker` with `<PERSON>` in element texts and sections."""
+
+    def __init__(self, marker: str = "Alice Example") -> None:
+        self.marker = marker
+
+    async def redact(self, document: ParsedDocument) -> Redacted:
+        found = any(self.marker in e.text for e in document.elements)
+        elements = [
+            e.model_copy(
+                update={
+                    "text": e.text.replace(self.marker, "<PERSON>"),
+                    "section": [x.replace(self.marker, "<PERSON>") for x in e.section],
+                }
+            )
+            for e in document.elements
+        ]
+        return Redacted(
+            document=document.model_copy(update={"elements": elements}),
+            entities=["PERSON"] if found else [],
+        )

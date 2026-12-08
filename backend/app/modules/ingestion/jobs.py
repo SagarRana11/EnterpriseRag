@@ -17,6 +17,7 @@ from app.core.db import create_engine
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.parsing import DoclingParser
 from app.modules.ingestion.pipeline import PipelineDeps, RetryLater, process_version
+from app.modules.ingestion.redaction import PresidioRedactor
 from app.modules.ingestion.repository import PipelineRepository, SqlIngestionRepository
 from app.modules.ingestion.scanners import ClamdScanner, HeuristicInjectionDetector
 from app.modules.ingestion.service import INGEST_JOB
@@ -50,6 +51,8 @@ async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["scanner"] = ClamdScanner.from_settings(settings)
     ctx["parser"] = DoclingParser()
     ctx["injection"] = HeuristicInjectionDetector()
+    ctx["redactor"] = redactor = PresidioRedactor()
+    await redactor.warm_up()
 
 
 async def ingest_shutdown(ctx: dict[str, Any]) -> None:
@@ -65,6 +68,7 @@ def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
         scanner=ctx["scanner"],
         parser=ctx["parser"],
         injection=ctx["injection"],
+        redactor=ctx["redactor"],
     )
 
 

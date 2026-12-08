@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0017 Host-only tests hid that Docling could not load models in the image
+Date: 2026-12-08    Area: library:docling
+What happened: Docling downloads its layout/table/OCR models from Hugging Face on first use. On the host this worked silently; in the worker image the non-root user has no writable home, so every PDF parse failed (`PermissionError: /home/app`). Found only when measuring memory in the container.
+Lesson: Bake model artifacts into the image at build (`docling-tools models download ... -o /opt/docling-models`, `DOCLING_ARTIFACTS_PATH`, `HF_HUB_OFFLINE=1`) and run at least one real document through the built worker container before closing a task that adds a model.
+Refs: Ingestion/pii-redaction/010, backend/Dockerfile, TD-0023
+
 ### L-0016 Fakes hide expired-row reads after rollback (L-0014 again)
 Date: 2026-12-07    Area: testing
 What happened: Ingestion/008 read `version.status` and sweep rows after `rollback()`; all 13 unit tests with the fake repository passed, and only the live Postgres test raised `MissingGreenlet` (two places).

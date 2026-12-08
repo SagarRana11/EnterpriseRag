@@ -10,7 +10,7 @@ dependencies = [
     "cryptography>=50.0.0",
     "docling[rapidocr]>=2.156.0",
     "email-validator>=2.2",
-    "en-core-web-lg",
+    "en-core-web-sm",
     "fastapi>=0.165.0",
     "google-api-python-client>=2.203.0",
     "google-auth-oauthlib>=1.5.0",
@@ -36,8 +36,8 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-# spaCy model for Presidio (D-0043); not on PyPI.
-en-core-web-lg = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+# spaCy model for Presidio (D-0043, D-0052); not on PyPI.
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 # CPU-only PyTorch on Linux (Docker) to avoid CUDA wheels (D-0043).
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]

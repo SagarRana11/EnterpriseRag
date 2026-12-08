@@ -10,6 +10,11 @@ COPY pyproject.toml uv.lock ./
 # Cache mount keeps uv's download cache (~2 GB with Docling/torch) out of the image.
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-install-project
 
+# Docling models baked in: the non-root user cannot write a model cache, and the worker
+# must not download at runtime (FR-ING-09). Offline mode makes a missing model fail loudly.
+RUN docling-tools models download layout tableformer rapidocr -o /opt/docling-models
+ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf
+
 COPY alembic.ini ./
 COPY alembic ./alembic
 COPY app ./app

@@ -1069,11 +1069,11 @@ wheels = [
 ]
 
 [[package]]
-name = "en-core-web-lg"
+name = "en-core-web-sm"
 version = "3.8.0"
-source = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" }
+source = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 wheels = [
-    { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl", hash = "sha256:293e9547a655b25499198ab15a525b05b9407a75f10255e405e8c3854329ab63" },
+    { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl", hash = "sha256:1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85" },
 ]
 
 [[package]]
@@ -1088,7 +1088,7 @@ dependencies = [
     { name = "cryptography" },
     { name = "docling", extra = ["rapidocr"] },
     { name = "email-validator" },
-    { name = "en-core-web-lg" },
+    { name = "en-core-web-sm" },
     { name = "fastapi" },
     { name = "google-api-python-client" },
     { name = "google-auth-oauthlib" },
@@ -1132,7 +1132,7 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "docling", extras = ["rapidocr"], specifier = ">=2.156.0" },
     { name = "email-validator", specifier = ">=2.2" },
-    { name = "en-core-web-lg", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_lg-3.8.0/en_core_web_lg-3.8.0-py3-none-any.whl" },
+    { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "google-api-python-client", specifier = ">=2.203.0" },
     { name = "google-auth-oauthlib", specifier = ">=1.5.0" },

@@ -214,3 +214,29 @@ def test_ac_ing_07_injection_quarantine_approve_and_reject(migrated: None) -> No
             await jobs.ingest_shutdown(ctx)
 
     asyncio.run(go())
+
+
+def test_ac_ing_08_pii_redacted_original_unchanged_types_recorded(migrated: None) -> None:
+    tenant, doc = uuid.uuid4(), uuid.uuid4()
+    original = (
+        b"# Contacts\n\nWrite to John Smith at john.smith@acme.com, card 4111 1111 1111 1111.\n"
+    )
+
+    async def go() -> None:
+        ctx = await _ctx()
+        try:
+            vid = await _add_version(ctx, tenant, doc, 1, "contacts.md", original)
+            assert await jobs.ingest_version(ctx, str(vid)) == "ready"
+            store = ctx["object_store"]
+            parsed = (await store.get_bytes(parsed_key(tenant, doc, 1))).decode()
+            for value in ("John Smith", "john.smith@acme.com", "4111 1111 1111 1111"):
+                assert value not in parsed
+            assert await store.get_bytes(original_key(tenant, doc, 1)) == original
+            async with AsyncSession(ctx["db_engine"]) as s:
+                v = await s.get(DocumentVersion, vid)
+                assert v is not None
+                assert {"CREDIT_CARD", "EMAIL_ADDRESS", "PERSON"} <= set(v.pii_entities)
+        finally:
+            await jobs.ingest_shutdown(ctx)
+
+    asyncio.run(go())

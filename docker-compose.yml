@@ -10,7 +10,7 @@ name: enterpriserag
 x-app-logging: &app-logging
   driver: json-file
   # `labels` writes the compose service name into each line; the collector maps it to service.name.
-  options: {max-size: 10m, max-file: "3", labels: com.docker.compose.service}
+  options: { max-size: 10m, max-file: "3", labels: com.docker.compose.service }
 
 x-app-env: &app-env
   APP_ENV: ${APP_ENV:-local}
@@ -39,7 +39,7 @@ x-app-env: &app-env
   LOGIN_RATE_LIMIT_PER_MINUTE: ${LOGIN_RATE_LIMIT_PER_MINUTE:-10}
   DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-00000000-0000-0000-0000-000000000001}
   S3_ENDPOINT_URL: http://minio:9000
-  S3_ACCESS_KEY: minio  # = MINIO_ROOT_USER of the minio service
+  S3_ACCESS_KEY: minio # = MINIO_ROOT_USER of the minio service
   S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
   S3_BUCKET: ${S3_BUCKET:-documents}
   INGEST_MAX_BYTES: ${INGEST_MAX_BYTES:-52428800}
@@ -52,8 +52,8 @@ x-app-env: &app-env
   GDRIVE_TOKEN_KEY: ${GDRIVE_TOKEN_KEY:-}
   GDRIVE_POLL_MINUTES: ${GDRIVE_POLL_MINUTES:-30}
 
-x-langfuse-env: &langfuse-env
-  # Own schema in the core Postgres; own Redis DB index.
+x-langfuse-env:
+  &langfuse-env # Own schema in the core Postgres; own Redis DB index.
   DATABASE_URL: postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}?schema=langfuse
   SALT: ${LANGFUSE_SALT:?set LANGFUSE_SALT in .env}
   ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?set LANGFUSE_ENCRYPTION_KEY in .env}
@@ -73,60 +73,61 @@ x-langfuse-env: &langfuse-env
   LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
 
 services:
-  api:
-    build: ./backend
-    logging: *app-logging
-    environment: *app-env
-    ports:
-      - "127.0.0.1:${API_PORT:-8000}:8000"
-    depends_on:
-      postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
-      qdrant: {condition: service_healthy}
-      neo4j: {condition: service_healthy}
-      minio: {condition: service_healthy}
-    healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-    mem_limit: 512m
+  # api:
+  #   build: ./backend
+  #   logging: *app-logging
+  #   environment: *app-env
+  #   ports:
+  #     - "127.0.0.1:${API_PORT:-8000}:8000"
+  #   depends_on:
+  #     postgres: {condition: service_healthy}
+  #     redis: {condition: service_healthy}
+  #     qdrant: {condition: service_healthy}
+  #     neo4j: {condition: service_healthy}
+  #     minio: {condition: service_healthy}
+  #   healthcheck:
+  #     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 12
+  #   mem_limit: 512m
 
-  worker:
-    build: ./backend
-    logging: *app-logging
-    command: ["arq", "app.worker.WorkerSettings"]
-    environment: *app-env
-    depends_on:
-      redis: {condition: service_healthy}
-      minio: {condition: service_healthy}
-      clamav: {condition: service_healthy}
-      api: {condition: service_healthy}  # api runs the migrations
-    healthcheck:
-      # arq refreshes a health key in Redis while the worker loop runs.
-      test: ["CMD", "arq", "--check", "app.worker.WorkerSettings"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 15s
-    # Docling layout models + RapidOCR (spec 003, plan risk); re-measure after Ingestion/002.
-    mem_limit: 2g
+  # worker:
+  #   build: ./backend
+  #   logging: *app-logging
+  #   command: ["arq", "app.worker.WorkerSettings"]
+  #   environment: *app-env
+  #   depends_on:
+  #     redis: {condition: service_healthy}
+  #     minio: {condition: service_healthy}
+  #     clamav: {condition: service_healthy}
+  #     api: {condition: service_healthy}  # api runs the migrations
+  #   healthcheck:
+  #     # arq refreshes a health key in Redis while the worker loop runs.
+  #     test: ["CMD", "arq", "--check", "app.worker.WorkerSettings"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 5
+  #     start_period: 15s
+  #   # Docling + RapidOCR + Presidio/spaCy sm: measured peak 1.89 GiB on small fixtures
+  #   # (TD-0023); 3g gives margin for larger scans (D-0055). One job at a time (worker.py).
+  #   mem_limit: 3g
 
-  frontend:
-    build: ${FRONTEND_DIR:-../RAG_FRONTEND}
-    logging: *app-logging
-    environment:
-      API_URL: http://api:8000
-    ports:
-      - "127.0.0.1:${FRONTEND_PORT:-3001}:3000"
-    depends_on:
-      api: {condition: service_healthy}
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-    mem_limit: 384m
+  # frontend:
+  #   build: ${FRONTEND_DIR:-../RAG_FRONTEND}
+  #   logging: *app-logging
+  #   environment:
+  #     API_URL: http://api:8000
+  #   ports:
+  #     - "127.0.0.1:${FRONTEND_PORT:-3001}:3000"
+  #   depends_on:
+  #     api: {condition: service_healthy}
+  #   healthcheck:
+  #     test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 12
+  #   mem_limit: 384m
 
   postgres:
     image: postgres:18.6-alpine3.24
@@ -167,7 +168,11 @@ services:
       - qdrant-data:/qdrant/storage
     healthcheck:
       # Image ships no curl/wget; bash /dev/tcp probe of the readiness endpoint.
-      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'"]
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'",
+        ]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -187,7 +192,8 @@ services:
     volumes:
       - neo4j-data:/data
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null || exit 1"]
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null || exit 1"]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -233,7 +239,7 @@ services:
       interval: 30s
       timeout: 10s
       retries: 10
-      start_period: 120s  # first start downloads signatures
+      start_period: 120s # first start downloads signatures
     # Measured 2026-12-07: ~1.01 GiB resident with signatures loaded; headroom for growth.
     mem_limit: 1536m
 
@@ -245,15 +251,28 @@ services:
       <<: *langfuse-env
       NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3010}
       NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?set LANGFUSE_NEXTAUTH_SECRET in .env}
+      LANGFUSE_INIT_ORG_ID: ${LANGFUSE_INIT_ORG_ID:-}
+      LANGFUSE_INIT_ORG_NAME: ${LANGFUSE_INIT_ORG_NAME:-}
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-}
+      LANGFUSE_INIT_PROJECT_NAME: ${LANGFUSE_INIT_PROJECT_NAME:-}
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-}
+      LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME:-}
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
     ports:
       - "127.0.0.1:${LANGFUSE_PORT:-3010}:3000"
     depends_on:
-      postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
-      clickhouse: {condition: service_healthy}
-      minio: {condition: service_healthy}
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      minio: { condition: service_healthy }
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://$$(hostname -i):3000/api/public/health || exit 1"]
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://$$(hostname -i):3000/api/public/health || exit 1",
+        ]
       interval: 10s
       timeout: 5s
       retries: 30
@@ -264,10 +283,10 @@ services:
     image: langfuse/langfuse-worker:3.227.1
     environment: *langfuse-env
     depends_on:
-      postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
-      clickhouse: {condition: service_healthy}
-      minio: {condition: service_healthy}
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      minio: { condition: service_healthy }
 
   clickhouse:
     profiles: [observability]
@@ -311,7 +330,7 @@ services:
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
     depends_on:
-      prometheus: {condition: service_healthy}
+      prometheus: { condition: service_healthy }
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 5s
@@ -331,7 +350,7 @@ services:
   cadvisor:
     profiles: [monitoring]
     image: gcr.io/cadvisor/cadvisor:v0.55.1
-    privileged: true  # reads cgroups of all containers
+    privileged: true # reads cgroups of all containers
     volumes:
       - /:/rootfs:ro
       - /var/run:/var/run:ro
@@ -347,12 +366,12 @@ services:
     profiles: [monitoring]
     image: otel/opentelemetry-collector-contrib:0.166.0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
-    user: "0"  # Docker's container log files are root-only (TD-0016)
+    user: "0" # Docker's container log files are root-only (TD-0016)
     volumes:
       - ./monitoring/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     ports:
-      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318"  # host-run backend can export here
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318" # host-run backend can export here
     depends_on:
       - loki
 

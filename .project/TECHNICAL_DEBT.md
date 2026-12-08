@@ -74,7 +74,23 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: OSS classifier behind the same `InjectionDetector` Protocol (milestone 7); measure on a labelled sample set.
 - Target: milestone 7 guardrails.    Status: Open
 
+### TD-0033 Docling model download in the image is not pinned
+- Type: tooling    Severity: low    Introduced: 2026-12-08, Ingestion/pii-redaction/010 (`backend/Dockerfile`)
+- Description: `docling-tools models download layout tableformer rapidocr` fetches the latest model revisions at build time.
+- Impact: image builds are not reproducible and need network; a model update could change parsing output.
+- Proposed fix: pin model revisions (or mirror the artifacts) once docling-tools supports it; otherwise checksum the downloaded folder in CI.
+- Target: deployment / hardening milestone.    Status: Open
+
 ## Resolved
+
+### TD-0023 Worker memory limit for Docling not yet measured
+- Type: infra    Severity: medium    Introduced: 2026-12-07, Ingestion/compose-budget/001 (`docker-compose.yml` worker `mem_limit: 2g`)
+- Description: Worker limit raised 512m → 2g from the plan estimate (Docling layout models + RapidOCR ~1.5–2.5 GiB); Docling is installed only in Ingestion/deps-and-settings/002, so no real peak exists yet. MinIO and ClamAV were measured.
+- Impact: Worker may OOM on large/scanned PDFs, or 2g may be over-reserved within the 8 GiB cap (D-0042).
+- Proposed fix: Measure worker `memory.peak` parsing the largest fixture and a scanned PDF once Docling is installed; adjust the limit. Headroom ~2.12 GiB after D-0044 (core 7.88 of 10 GiB).
+- Update 2026-12-08 (Ingestion/pii-redaction/010): the worker now also loads Presidio with spaCy `en_core_web_lg` (~0.9 GiB RSS measured on host, ~16 s load). Host estimate Docling ~1.45 GiB + Presidio ~0.9 GiB ≈ 2.3 GiB exceeds the 2g limit: likely OOM until measured and raised (or Presidio moved to a smaller model). Still unmeasured in a container.
+- Target: before Ingestion/service-interface/012 e2e run.    Status: Resolved 2026-12-08 (Ingestion/pii-redaction/010): container measured with the real image: 1.89 GiB peak of 2g on fixtures (PDF, scanned PDF x2, DOCX, PPTX, XLSX) with spaCy sm (D-0052); limit raised to 3g + Arq max_jobs=1 (D-0055); compose total 8.88 GiB. E2E upload of scanned PDF through api + worker containers reached `ready`, worker peak 1370 MiB, oom_kill 0.
+- Update 2026-12-07 (Ingestion/parsing/007): host (macOS arm64) peak RSS ~1.45 GiB parsing sample.pdf + scanned.pdf + sample.docx in one process. Container `memory.peak` still to measure in Ingestion/pipeline-job/008.
 
 ### TD-0025 No sweep yet for `pending` versions whose job was never enqueued
 - Type: design    Severity: medium    Introduced: 2026-12-07, Ingestion/upload-api/005 (D-0045, `modules/ingestion/service.py` _enqueue)
@@ -196,14 +212,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Settings for trusted proxy hops/CIDRs (e.g. uvicorn `--forwarded-allow-ips`), then key on the forwarded client IP. Decide with the frontend login milestone.
 - Target: frontend login milestone (14).    Status: Open
 
-### TD-0023 Worker memory limit for Docling not yet measured
-- Type: infra    Severity: medium    Introduced: 2026-12-07, Ingestion/compose-budget/001 (`docker-compose.yml` worker `mem_limit: 2g`)
-- Description: Worker limit raised 512m → 2g from the plan estimate (Docling layout models + RapidOCR ~1.5–2.5 GiB); Docling is installed only in Ingestion/deps-and-settings/002, so no real peak exists yet. MinIO and ClamAV were measured.
-- Impact: Worker may OOM on large/scanned PDFs, or 2g may be over-reserved within the 8 GiB cap (D-0042).
-- Proposed fix: Measure worker `memory.peak` parsing the largest fixture and a scanned PDF once Docling is installed; adjust the limit. Headroom ~2.12 GiB after D-0044 (core 7.88 of 10 GiB).
-- Target: Ingestion/docling-parse task (or 002).    Status: Open
-- Update 2026-12-07 (Ingestion/parsing/007): host (macOS arm64) peak RSS ~1.45 GiB parsing sample.pdf + scanned.pdf + sample.docx in one process. Container `memory.peak` still to measure in Ingestion/pipeline-job/008.
-
 ### TD-0024 Worker integration test calls /internal/jobs without Admin JWT
 - Type: test    Severity: medium    Introduced: 2026-12-06, Auth/require-user/006 (found 2026-12-07, Ingestion/schema-migration/003)
 - Description: `tests/integration/test_worker_live.py::test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result` posts to `/internal/jobs/ping` with no token; since D-0033 the route requires an Admin JWT, so it gets 401 and `make verify-integration` fails.
@@ -231,4 +239,5 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: Docling does not document `DocumentConverter.convert` as safe for concurrent calls, so one lock serializes parses in a process.
 - Impact: Several ingest jobs in one worker parse one after another; throughput limited to one document per worker process.
 - Proposed fix: Confirm Docling thread safety, or set Arq `max_jobs` for parse work / add worker processes within the memory cap.
+- Update 2026-12-08: Presidio redaction is serialized the same way (`PresidioRedactor._run_lock`), and the worker runs one job at a time (`max_jobs=1`, D-0055), so ingestion throughput is one document per worker; scale by adding worker replicas.
 - Target: Ingestion/pipeline-job/008 or later.    Status: Open

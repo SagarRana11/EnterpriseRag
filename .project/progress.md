@@ -4,12 +4,17 @@
 Phase: Phase 1, roadmap step 3 (Ingestion core): spec 003 Approved (D-0041), core memory cap 10 GiB (D-0044)
 Active spec: [003-ingestion-core](specs/003-ingestion-core/spec.md) Approved (D-0041); [004-frontend-auth](../../RAG_FRONTEND/.project/specs/004-frontend-auth/spec.md) (frontend records live in RAG_FRONTEND/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task: Ingestion/pii-redaction/010 [ ] (001..009 done; 009 uncommitted, awaiting owner approval to commit)
-Blockers: none. Docker Desktop memory raised by owner (VM reports 9.76 GiB, 2026-12-07). Worker 2g unmeasured until parsing task (TD-0023)
+Active task: Ingestion/gdrive-connector/011 [ ] (001..010 done; 010 uncommitted, awaiting owner approval to commit)
+Blockers: none. Worker 3g + max_jobs=1, measured (D-0055, TD-0023 resolved).
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: owner: approve commit of Ingestion/injection-quarantine/009; then Ingestion/pii-redaction/010. Owner also: confirm spec 004 Implemented after a live sign-in; decide TD-0030. Open: TD-0023 (measure worker memory.peak in container), TD-0024 (integration red), TD-0027 rest. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (stack cannot start). Disposable `ragint` stack is running (postgres, redis, minio, clamav, qdrant, neo4j).
+Next action: owner: approve commit of Ingestion/pii-redaction/010 (other session's uncommitted D-0054 batching edits to constitution/workflow/template are separate); then Ingestion/gdrive-connector/011. Owner also: confirm spec 004 Implemented after a live sign-in; decide TD-0030. Open: TD-0024 (integration red), TD-0027 rest. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017); align .env with .env.example (stack cannot start). Disposable `ragint` stack is running (postgres, redis, minio, clamav, qdrant, neo4j).
 
 ## Session log (newest first, keep last 5)
+### 2026-12-08 (session 13, cont. 2)
+Done: committed 009 (23fd57e). Ingestion/pii-redaction/010: Presidio adapter, pipeline wiring; owner decisions D-0051 (identifier types only), D-0052 (spaCy sm, keep UUID/MAC), D-0053 (single-job worker in Phase 1, per-step queues/Postgres queue → Phase 2 ADR), D-0055 (worker 3g, max_jobs=1, models in image). Found Docling models missing from image (L-0017). Pruned Docker build cache (owner-approved, 17.4 GB). TD-0023 resolved; TD-0033 new. Evaluator 2 rounds.
+Tests run: make verify exit 0 (unit 358); verify-integration 51 passed, 1 failed (TD-0024); container e2e upload → ready, worker peak 1370 MiB.
+Files modified: backend/app/modules/ingestion/{redaction,pipeline,jobs}.py, app/worker.py, Dockerfile, pyproject.toml, uv.lock, docker-compose.yml, tests, docs/getting-started.md, .project/{decisions,TECHNICAL_DEBT,LEARNINGS,progress}.md, specs/003/tasks.md
+
 ### 2026-12-08 (session 13, cont.)
 Done: committed 008 (4631ea9) and spec 004 in RAG_FRONTEND (20fce72, branch feat/frontend-auth). Ingestion/injection-quarantine/009: heuristic detector, quarantine in pipeline, Admin quarantine-decision route; D-0050 (reject keeps original), TD-0032. Evaluator 2 rounds: 1 major fixed, round 2 clean.
 Tests run: make verify exit 0; verify-integration 50 passed, 1 failed pre-existing (TD-0024).
@@ -30,8 +35,3 @@ Done: Ingestion/compose-budget/001: owner raised core cap to 8 GiB (D-0042); Min
 Committed 1a55dab. Ingestion/schema-migration/003: ingestion models + alembic 0003 (4 tables, no FKs to auth, C-ARCH-1); TD-0024 found (worker integration test 401). Evaluator: 0 blocker/major, 1 minor fixed. Committed 6654e63. Ingestion/object-store/004: S3ObjectStore + fake, tenant key layout, bounded streaming upload (~33 MiB peak at 48/128 MiB, L-0013). Evaluator: 0 blocker/major, 3 minors fixed. Committed 62e1222. Ingestion/upload-api/005: /documents Admin API (upload, versions, dedupe, list/get, streamed download, soft delete, retry), validation, python-multipart + enqueue policy (D-0045), dedupe rule (D-0046); TD-0025, TD-0026, L-0014. Evaluator: 2 majors + 4 minors fixed. Committed 400a3a1. Ingestion/malware-scan/006: own clamd INSTREAM client + scan_version (reject, event, delete), clamd StreamMaxLength 60M, loopback port 3310; TD-0027. Evaluator: 2 majors + 1 minor fixed. Committed 6fb0d3b. Ingestion/parsing/007 started: fixtures generated (9 files < 200 KB, incl. scanned PDF); first Docling run failed, disk full (owner freed Docker images, 6.4 GB free); paused by owner.
 Tests run: make verify exit 0 (unit 288); verify-integration 44 passed, 1 failed pre-existing (TD-0024); alembic check clean; image smoke import ok.
 Files modified: docker-compose.yml, scripts/check-compose.py, Makefile, AGENTS.md, .env.example, docs/getting-started.md, backend/tests/unit/{test_compose_budget,test_config}.py, .project/{decisions,LEARNINGS,TECHNICAL_DEBT,progress}.md, specs 001/003
-
-### 2026-12-07 (session 10)
-Done: Owner interview for spec 003 Ingestion core (D-0037..D-0040); spec 003 drafted and approved with deps/infra (D-0041); plan.md + tasks.md (Ingestion/001..012) written; G1 passed.
-Tests run: make check-trace (0 errors), check-links (0 broken), check-append-only (0 errors). No code changed.
-Files modified: .project/decisions.md, .project/specs/003-ingestion-core/{spec,plan,tasks}.md, .project/progress.md
