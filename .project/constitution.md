@@ -28,7 +28,7 @@ Permanent principles. **MUST** = mandatory. **SHOULD** = recommended. Change onl
 - **C-AI-1 MUST**: Never invent stack details, business rules, schemas, contracts, behaviour or progress. Unknown = `TBD - Requires confirmation`.
 - **C-AI-2 MUST**: Every rule has one home ([AGENTS.md](../AGENTS.md) ownership); link, don't duplicate.
 - **C-AI-3 MUST**: Implement only specs with `Status: Approved`. Set Approved only on explicit owner approval in-session, logged in `decisions.md`.
-- **C-AI-4 MUST**: Work one task at a time; stay inside its scope.
+- **C-AI-4 MUST**: Work one task, or one batch of up to 3 tasks marked `Batch:` in `tasks.md`, at a time; stay inside its scope (D-0054).
 - **C-AI-5 MUST**: Never record unfinished work as complete; never claim a check passes without running it.
 - **C-AI-6 MUST**: Status lives only in [progress](progress.md).
 - **C-AI-7 MUST**: Decision records are append-only. When a decision changes, add a new `decisions.md` entry (and a new ADR if architectural) that names what it supersedes; never edit or delete an existing entry. Accepted ADRs may change only their Status and Supersedes/Superseded-by lines. Enforced by `make check-append-only` (D-0019).
@@ -65,9 +65,9 @@ Scale to task size; items 4, 6, 10 never dropped.
 | Gate | Passes when |
 |---|---|
 | G1 Planning | Spec `Approved`; `plan.md` and `tasks.md` exist; trace check passes for coverage. |
-| G2 Implementation | Changes limited to active task scope; no ADR-level change without Accepted ADR. |
+| G2 Implementation | Changes limited to active task (or batch) scope; no ADR-level change without Accepted ADR. |
 | G3 Verification | `make verify` exits 0; new/changed behaviour has tests referencing AC IDs. |
-| G4 Review | Evaluator findings resolved or explicitly accepted by owner in `decisions.md`. |
+| G4 Review | Evaluator (once per batch for batched tasks, D-0054) findings resolved or explicitly accepted by owner in `decisions.md`. |
 | G5 Completion | Task `Evidence:` filled, `progress.md` updated, trace check passes. |
 
 A task is marked `[x]` only when G3–G5 pass, never because code was written.

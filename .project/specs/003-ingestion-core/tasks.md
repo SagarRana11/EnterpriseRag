@@ -2,6 +2,8 @@
 
 Task IDs: `Milestone/task-name/NNN` (D-0023).
 
+Batches: tasks sharing `Batch:` get one Evaluator pass, one `make verify-integration` and one commit (D-0054).
+
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
 - [x] Ingestion/compose-budget/001 MinIO in core, ClamAV service, worker memory for Docling; total ≤ 8 GiB (D-0042)
@@ -67,12 +69,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 - [ ] Ingestion/gdrive-connector/011 Admin OAuth, encrypted token, folders, manual + scheduled sync
   - Covers: FR-ING-13, FR-ING-14, FR-ING-15, BR-ING-04, AC-ING-10
   - Depends on: Ingestion/pipeline-job/008
+  - Batch: B1
   - Output: modules/ingestion/gdrive.py, api connectors routes, worker cron, tests (fake DriveClient)
   - Verify: cd backend && uv run pytest -k ac_ing_10
   - Evidence:
 - [ ] Ingestion/service-interface/012 Typed read interface for chunking; end-to-end integration run
   - Covers: FR-ING-16, NFR-ING-05, AC-ING-01
   - Depends on: Ingestion/pii-redaction/010, Ingestion/injection-quarantine/009
+  - Batch: B1
   - Output: ingestion.service/schemas read functions, e2e integration test, docs/getting-started.md
   - Verify: make verify && make verify-integration
   - Evidence:
