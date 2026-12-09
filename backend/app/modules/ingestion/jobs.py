@@ -15,7 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.db import create_engine
-from app.modules.ingestion.connectors import SYNC_JOB, SyncDeps, sync_job_id, sync_tenant
+from app.modules.ingestion.connectors import (
+    IMPORT_JOB,
+    SYNC_JOB,
+    SyncDeps,
+    import_files,
+    sync_job_id,
+    sync_tenant,
+)
 from app.modules.ingestion.gdrive import TokenCipher, google_drive_factory
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.parsing import DoclingParser
@@ -152,6 +159,31 @@ async def gdrive_sync(
     return result.model_dump() if result is not None else "not_connected"
 
 
+async def gdrive_import(
+    ctx: dict[str, Any],
+    tenant_id: str,
+    file_ids: list[str],
+    repo: GdriveRepository | None = None,
+) -> dict[str, int] | str:
+    """D-0060: import Drive files an Admin picked in the browser."""
+    settings: Settings = ctx["settings"]
+    if not settings.gdrive_enabled:
+        return "disabled"
+    if repo is None:
+        async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+            return await gdrive_import(ctx, tenant_id, file_ids, SqlIngestionRepository(session))
+    deps = SyncDeps(
+        repo=repo,
+        store=ctx["object_store"],
+        enqueuer=_RedisEnqueuer(ctx),
+        cipher=ctx.get("gdrive_cipher") or TokenCipher.from_settings(settings),
+        drive_factory=ctx.get("drive_factory") or google_drive_factory(settings),
+        max_bytes=settings.ingest_max_bytes,
+    )
+    result = await import_files(deps, uuid.UUID(tenant_id), file_ids)
+    return result.model_dump() if result is not None else "not_connected"
+
+
 async def gdrive_poll(ctx: dict[str, Any], repo: GdriveRepository | None = None) -> int:
     """FR-ING-14: enqueue a sync for every tenant with a folder older than
     GDRIVE_POLL_MINUTES. Revoked connections are not polled (D-0056)."""
@@ -181,6 +213,7 @@ INGEST_FUNCTIONS = [
     ),
     # keep_result=0 so a manual sync right after a finished one is not deduplicated.
     func(gdrive_sync, name=SYNC_JOB, keep_result=0, timeout=GDRIVE_SYNC_TIMEOUT_S, max_tries=1),
+    func(gdrive_import, name=IMPORT_JOB, keep_result=0, timeout=GDRIVE_SYNC_TIMEOUT_S, max_tries=1),
 ]
 INGEST_CRON = [
     cron(sweep, minute=set(range(0, 60, 5)), unique=True, timeout=120),

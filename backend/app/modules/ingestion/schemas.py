@@ -2,9 +2,9 @@
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 SourceName = Literal["upload", "gdrive"]
 StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", "rejected"]
@@ -102,6 +102,25 @@ class GdriveFolderOut(BaseModel):
     folder_id: str
     name: str
     last_synced_at: datetime | None
+
+
+class DriveItemOut(BaseModel):
+    """One entry of a Drive folder listing for the picker."""
+
+    id: str
+    name: str
+    mime_type: str
+    is_folder: bool
+    supported: bool  # an importable document type (folders: False)
+    size: int | None
+    modified_time: str
+
+
+class GdriveImportIn(BaseModel):
+    # Same allowlist as gdrive.valid_drive_id, so a bad id is a 422, not a 404 (D-0060).
+    file_ids: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,200}$")]] = Field(
+        min_length=1, max_length=50
+    )
 
 
 class SyncAccepted(BaseModel):

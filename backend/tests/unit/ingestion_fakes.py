@@ -357,6 +357,14 @@ class FakeDrive:
             raise DriveNotFoundError
         return DriveFile(folder_id, f"name-{folder_id}", FOLDER_MIME, None, None, "")
 
+    async def file(self, file_id: str) -> DriveFile:
+        self._check()
+        for files in self.tree.values():
+            for f in files:
+                if f.id == file_id:
+                    return f
+        raise DriveNotFoundError
+
     async def children(self, folder_id: str) -> list[DriveFile]:
         self._check()
         if folder_id not in self.tree:
@@ -402,6 +410,10 @@ class FakeStates:
 class FakeSyncEnqueuer:
     def __init__(self) -> None:
         self.tenants: list[uuid.UUID] = []
+        self.imports: list[tuple[uuid.UUID, list[str]]] = []
 
     async def enqueue_sync(self, tenant_id: uuid.UUID) -> None:
         self.tenants.append(tenant_id)
+
+    async def enqueue_import(self, tenant_id: uuid.UUID, file_ids: list[str]) -> None:
+        self.imports.append((tenant_id, file_ids))

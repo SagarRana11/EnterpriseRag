@@ -31,10 +31,12 @@ from app.modules.ingestion.repository import (
 from app.modules.ingestion.schemas import (
     DocumentDetail,
     DocumentOut,
+    DriveItemOut,
     GdriveAuthUrl,
     GdriveConnectionOut,
     GdriveFolderIn,
     GdriveFolderOut,
+    GdriveImportIn,
     QuarantineDecision,
     SyncAccepted,
     UploadAccepted,
@@ -304,6 +306,15 @@ class ArqSyncEnqueuer:
             connectors.SYNC_JOB, str(tenant_id), _job_id=connectors.sync_job_id(tenant_id)
         )
 
+    async def enqueue_import(self, tenant_id: uuid.UUID, file_ids: list[str]) -> None:
+        queue = await get_queue(self._request)
+        await queue.enqueue_job(
+            connectors.IMPORT_JOB,
+            str(tenant_id),
+            file_ids,
+            _job_id=connectors.import_job_id(tenant_id, file_ids),
+        )
+
 
 def get_sync_enqueuer(request: Request) -> connectors.SyncEnqueuer:
     return ArqSyncEnqueuer(request)
@@ -398,6 +409,37 @@ async def gdrive_remove_folder(folder_id: uuid.UUID, repo: DriveRepo, admin: Adm
 async def gdrive_sync(repo: DriveRepo, queue: SyncQueue, admin: Admin) -> SyncAccepted:
     try:
         await connectors.request_sync(repo, queue, admin)
+    except connectors.ConnectorUnavailableError as exc:
+        raise _unavailable() from exc
+    return SyncAccepted(queued=True)
+
+
+@connectors_router.get("/browse")
+async def gdrive_browse(
+    repo: DriveRepo,
+    cipher: Cipher,
+    factory: DriveFactory,
+    admin: Admin,
+    folder_id: str = "root",
+) -> list[DriveItemOut]:
+    """D-0060: one level of the connected Drive, for the file picker."""
+    try:
+        return await connectors.browse(repo, cipher, factory, admin, folder_id)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+    except connectors.ConnectorUnavailableError as exc:
+        raise _unavailable() from exc
+
+
+@connectors_router.post("/import", status_code=status.HTTP_202_ACCEPTED)
+async def gdrive_import(
+    body: GdriveImportIn, repo: DriveRepo, queue: SyncQueue, admin: Admin
+) -> SyncAccepted:
+    """D-0060: queue an import of picked Drive files."""
+    try:
+        await connectors.request_import(repo, queue, admin, body.file_ids)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
     except connectors.ConnectorUnavailableError as exc:
         raise _unavailable() from exc
     return SyncAccepted(queued=True)

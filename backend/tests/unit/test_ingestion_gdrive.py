@@ -565,3 +565,81 @@ async def test_fr_ing_14_broken_subfolder_keeps_reachable_files(w: World) -> Non
     result = await w.sync()
 
     assert (result.created, result.failed) == (1, 1)
+
+
+@sync
+async def test_d_0060_browse_lists_folders_first_with_supported_flag(w: World) -> None:
+    w.connect()
+    w.add(ROOT, drive_file("f1", "b.txt", b"x"), b"x")
+    w.add(ROOT, drive_file("p1", "a.png", b"x", mime="image/png"), b"x")
+    w.add(ROOT, w.drive.folder_node("sub1", "Zeta"), b"")
+
+    items = await connectors.browse(w.repo, w.cipher, w.factory, ADMIN, ROOT)
+
+    assert [(i.id, i.is_folder, i.supported) for i in items] == [
+        ("sub1", True, False),
+        ("p1", False, False),
+        ("f1", False, True),
+    ]
+
+
+@sync
+async def test_d_0060_browse_errors(w: World) -> None:
+    with pytest.raises(connectors.ConnectorUnavailableError):
+        await connectors.browse(w.repo, w.cipher, w.factory, ADMIN, ROOT)
+    w.connect()
+    with pytest.raises(NotFoundError):
+        await connectors.browse(w.repo, w.cipher, w.factory, ADMIN, "missing")
+    with pytest.raises(NotFoundError):
+        await connectors.browse(w.repo, w.cipher, w.factory, ADMIN, "bad id'")
+    w.drive.revoked = True
+    with pytest.raises(connectors.ConnectorUnavailableError):
+        await connectors.browse(w.repo, w.cipher, w.factory, ADMIN, ROOT)
+    assert w.repo.connections[TENANT].status == ConnectionStatus.REVOKED.value
+
+
+@sync
+async def test_d_0060_request_import_enqueues_deduped_ids(w: World) -> None:
+    q = FakeSyncEnqueuer()
+    with pytest.raises(connectors.ConnectorUnavailableError):
+        await connectors.request_import(w.repo, q, ADMIN, ["f1"])
+    w.connect()
+    with pytest.raises(NotFoundError):
+        await connectors.request_import(w.repo, q, ADMIN, ["bad id'"])
+    await connectors.request_import(w.repo, q, ADMIN, ["f1", "f2", "f1"])
+    assert q.imports == [(TENANT, ["f1", "f2"])]
+
+
+@sync
+async def test_d_0060_import_files_through_sync_path(w: World) -> None:
+    w.connect()
+    w.add("elsewhere", drive_file("f1", "a.txt", b"alpha"), b"alpha")
+    w.add("elsewhere", drive_file("p1", "a.png", b"x", mime="image/png"), b"x")
+    w.add("elsewhere", w.drive.folder_node("sub1"), b"")
+
+    result = await connectors.import_files(w.deps(), TENANT, ["f1", "p1", "sub1", "nope"])
+
+    assert result is not None
+    assert (result.created, result.skipped, result.failed) == (1, 2, 1)
+    assert {d.source_ref for d in w.repo.documents.values()} == {"f1"}
+    assert len(w.queue.jobs) == 1
+    again = await connectors.import_files(w.deps(), TENANT, ["f1"])
+    assert again is not None and again.unchanged == 1
+
+
+@sync
+async def test_d_0060_import_job(w: World) -> None:
+    w.connect()
+    w.add("elsewhere", drive_file("f1", "a.txt", b"alpha"), b"alpha")
+    ctx = {
+        "settings": _settings(),
+        "object_store": w.store,
+        "redis": AsyncMock(),
+        "gdrive_cipher": w.cipher,
+        "drive_factory": w.factory,
+    }
+    out = await jobs.gdrive_import(ctx, str(TENANT), ["f1"], repo=w.repo)
+    assert isinstance(out, dict) and out["created"] == 1
+    assert await jobs.gdrive_import(ctx, str(uuid.uuid4()), ["f1"], repo=w.repo) == "not_connected"
+    ctx["settings"] = _settings(enabled=False)
+    assert await jobs.gdrive_import(ctx, str(TENANT), ["f1"], repo=w.repo) == "disabled"

@@ -99,6 +99,7 @@ class OAuthClient(Protocol):
 
 class DriveClient(Protocol):
     async def folder(self, folder_id: str) -> DriveFile: ...
+    async def file(self, file_id: str) -> DriveFile: ...
     async def children(self, folder_id: str) -> list[DriveFile]: ...
     async def download(self, file: DriveFile, dest: BinaryIO, max_bytes: int) -> None: ...
 
@@ -254,6 +255,25 @@ class GoogleDriveClient:
         if not found.is_folder:
             raise DriveNotFoundError
         return found
+
+    async def file(self, file_id: str) -> DriveFile:
+        """Metadata of one file (picked in the Drive browser, D-0060)."""
+        if not valid_drive_id(file_id):
+            raise DriveNotFoundError
+        raw = await self._call(
+            lambda: (
+                self._service.files()
+                .get(
+                    fileId=file_id,
+                    fields="id, name, mimeType, size, md5Checksum, modifiedTime, trashed",
+                    supportsAllDrives=True,
+                )
+                .execute()
+            )
+        )
+        if raw.get("trashed"):
+            raise DriveNotFoundError
+        return _file(raw)
 
     async def children(self, folder_id: str) -> list[DriveFile]:
         if not valid_drive_id(folder_id):

@@ -1,6 +1,7 @@
 """Google Drive connector logic (FR-ING-13, FR-ING-14, FR-ING-15, BR-ING-04, D-0056).
 Internal to ingestion: routes and worker jobs call it; other modules do not."""
 
+import hashlib
 import logging
 import secrets
 import tempfile
@@ -33,6 +34,7 @@ from app.modules.ingestion.models import (
 )
 from app.modules.ingestion.repository import GdriveRepository
 from app.modules.ingestion.schemas import (
+    DriveItemOut,
     GdriveConnectionOut,
     GdriveFolderOut,
     SyncResult,
@@ -49,6 +51,7 @@ from app.modules.ingestion.storage import ObjectStore
 from app.modules.ingestion.validation import UploadRejectedError, validate_upload
 
 SYNC_JOB = "gdrive_sync"
+IMPORT_JOB = "gdrive_import"
 STATE_TTL_S = 600  # D-0056: one-time OAuth state lives 10 minutes
 # Bounds the folder walk against cycles (a folder can have several parents) and deep trees.
 MAX_DEPTH = 20
@@ -68,6 +71,7 @@ class StateStore(Protocol):
 
 class SyncEnqueuer(Protocol):
     async def enqueue_sync(self, tenant_id: uuid.UUID) -> None: ...
+    async def enqueue_import(self, tenant_id: uuid.UUID, file_ids: list[str]) -> None: ...
 
 
 class ConnectorUnavailableError(Exception):
@@ -81,6 +85,12 @@ class InvalidStateError(Exception):
 def sync_job_id(tenant_id: uuid.UUID) -> str:
     # One queued sync per tenant: manual and scheduled requests collapse in Arq.
     return f"gdrive-sync:{tenant_id}"
+
+
+def import_job_id(tenant_id: uuid.UUID, file_ids: list[str]) -> str:
+    # Same picked set while queued collapses to one job (double-click, D-0060).
+    digest = hashlib.sha256("\n".join(sorted(file_ids)).encode()).hexdigest()[:16]
+    return f"gdrive-import:{tenant_id}:{digest}"
 
 
 def _connection_out(c: GdriveConnection) -> GdriveConnectionOut:
@@ -235,6 +245,68 @@ async def request_sync(repo: GdriveRepository, enqueuer: SyncEnqueuer, admin: Cu
     await repo.rollback()  # read-only
     await enqueuer.enqueue_sync(admin.tenant_id)
     event("gdrive_sync_requested", user_id=admin.id, tenant_id=admin.tenant_id)
+
+
+async def _drive_for(
+    repo: GdriveRepository,
+    cipher: TokenCipher,
+    drive_factory: DriveClientFactory,
+    admin: CurrentUser,
+) -> tuple[GdriveConnection, DriveClient]:
+    connection = await _active(repo, admin.tenant_id)
+    try:
+        return connection, drive_factory(cipher.decrypt(connection.encrypted_refresh_token))
+    except TokenRevokedError:
+        await _mark_revoked(repo, connection)
+        raise ConnectorUnavailableError from None
+
+
+async def browse(
+    repo: GdriveRepository,
+    cipher: TokenCipher,
+    drive_factory: DriveClientFactory,
+    admin: CurrentUser,
+    folder_id: str,
+) -> list[DriveItemOut]:
+    """D-0060: one level of the Admin's Drive for the picker; folders first, then by name."""
+    folder_id = folder_id.strip() or "root"
+    if not valid_drive_id(folder_id):
+        raise NotFoundError(folder_id)
+    connection, drive = await _drive_for(repo, cipher, drive_factory, admin)
+    await repo.rollback()  # no transaction held across Drive calls
+    try:
+        children = await drive.children(folder_id)
+    except TokenRevokedError:
+        await _mark_revoked(repo, connection)
+        raise ConnectorUnavailableError from None
+    except DriveNotFoundError:
+        raise NotFoundError(folder_id) from None
+    items = [
+        DriveItemOut(
+            id=f.id,
+            name=f.name,
+            mime_type=f.mime_type,
+            is_folder=f.is_folder,
+            supported=not f.is_folder and f.filename is not None,
+            size=f.size,
+            modified_time=f.modified_time,
+        )
+        for f in children
+    ]
+    items.sort(key=lambda i: (not i.is_folder, i.name.lower()))
+    return items
+
+
+async def request_import(
+    repo: GdriveRepository, enqueuer: SyncEnqueuer, admin: CurrentUser, file_ids: list[str]
+) -> None:
+    ids = list(dict.fromkeys(f.strip() for f in file_ids))
+    if not ids or any(not valid_drive_id(f) for f in ids):
+        raise NotFoundError("drive file")
+    await _active(repo, admin.tenant_id)
+    await repo.rollback()  # read-only
+    await enqueuer.enqueue_import(admin.tenant_id, ids)
+    event("gdrive_import_requested", user_id=admin.id, tenant_id=admin.tenant_id, files=len(ids))
 
 
 @dataclass
@@ -443,4 +515,50 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
         f"files_{k}": v for k, v in result.model_dump().items()
     }  # `created` is a LogRecord key
     event("gdrive_sync_completed", tenant_id=tenant_id, **counts)
+    return result
+
+
+async def import_files(
+    deps: SyncDeps, tenant_id: uuid.UUID, file_ids: list[str]
+) -> SyncResult | None:
+    """D-0060: import files picked in the browser through the sync path (FR-ING-14).
+    None when the tenant has no active connection."""
+    repo = deps.repo
+    try:
+        connection = await _active(repo, tenant_id)
+    except ConnectorUnavailableError:
+        await repo.rollback()
+        return None
+    token, owner_id = connection.encrypted_refresh_token, connection.created_by
+    await repo.rollback()
+    result = SyncResult()
+    try:
+        drive = deps.drive_factory(deps.cipher.decrypt(token))
+        for file_id in file_ids:
+            if not valid_drive_id(file_id):
+                result.failed += 1
+                continue
+            try:
+                file = await drive.file(file_id)
+                if file.is_folder:
+                    result.skipped += 1
+                    continue
+                await _sync_file(deps, drive, tenant_id, owner_id, file, result)
+            except TokenRevokedError:
+                raise
+            except Exception as exc:
+                await repo.rollback()
+                log.warning(
+                    "gdrive_import_failed", extra={"file_id": file_id, "error": type(exc).__name__}
+                )
+                result.failed += 1
+    except TokenRevokedError:
+        await repo.rollback()
+        current = await repo.connection(tenant_id)
+        if current is not None and current.encrypted_refresh_token == token:
+            await _mark_revoked(repo, current)
+        else:
+            await repo.rollback()
+    counts = {f"files_{k}": v for k, v in result.model_dump().items()}
+    event("gdrive_import_completed", tenant_id=tenant_id, **counts)
     return result

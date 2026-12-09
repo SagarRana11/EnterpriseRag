@@ -24,6 +24,7 @@ from tests.unit.ingestion_fakes import (
     FakeOAuth,
     FakeStates,
     FakeSyncEnqueuer,
+    drive_file,
 )
 from tests.unit.test_auth_settings import _set_env
 from tests.unit.test_ingestion_settings import DRIVE, ENV
@@ -107,7 +108,7 @@ def test_br_ing_01_non_admin_forbidden_on_connector_routes(client: TestClient) -
         for method in ops:
             assert client.request(method, url, headers=_auth(USER)).status_code == 403, path
             checked += 1
-    assert checked == 7
+    assert checked == 9
 
 
 def test_fr_ing_13_connect_flow_end_to_end(client: TestClient, fakes: Fakes) -> None:
@@ -163,6 +164,36 @@ def test_fr_ing_14_manual_sync_enqueues(client: TestClient, fakes: Fakes) -> Non
     resp = client.post("/connectors/gdrive/sync", headers=h)
     assert resp.status_code == 202
     assert fakes.sync.tenants == [ADMIN.tenant_id]
+
+
+def test_d_0060_browse_and_import_routes(client: TestClient, fakes: Fakes) -> None:
+    h = _auth(ADMIN)
+    assert client.get("/connectors/gdrive/browse", headers=h).status_code == 409
+    _connect(fakes)
+    fakes.drive.folder_node("root")
+    fakes.drive.put("root", drive_file("f1", "a.txt", b"a"), b"a")
+
+    listed = client.get("/connectors/gdrive/browse", headers=h)
+    assert listed.status_code == 200, listed.text
+    assert [(i["id"], i["supported"]) for i in listed.json()] == [("f1", True)]
+    assert client.get("/connectors/gdrive/browse?folder_id=zz", headers=h).status_code == 404
+
+    resp = client.post("/connectors/gdrive/import", json={"file_ids": ["f1"]}, headers=h)
+    assert resp.status_code == 202
+    assert fakes.sync.imports == [(ADMIN.tenant_id, ["f1"])]
+    assert (
+        client.post("/connectors/gdrive/import", json={"file_ids": []}, headers=h).status_code
+        == 422
+    )
+    too_many = {"file_ids": [f"f{i}" for i in range(51)]}
+    assert client.post("/connectors/gdrive/import", json=too_many, headers=h).status_code == 422
+    bad = {"file_ids": ["f1", "a' or 'x"]}
+    assert client.post("/connectors/gdrive/import", json=bad, headers=h).status_code == 422
+
+    fakes.drive.revoked = True
+    # Revoked behaves like no active connection: 409, Admin must reconnect.
+    assert client.get("/connectors/gdrive/browse", headers=h).status_code == 409
+    assert client.get("/connectors/gdrive", headers=h).json()["status"] == "revoked"
 
 
 def test_fr_ing_15_disconnect(client: TestClient, fakes: Fakes) -> None:
