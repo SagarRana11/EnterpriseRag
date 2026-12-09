@@ -1,22 +1,36 @@
 """Ingestion service: upload, versions, listing, download, delete, retry (FR-ING-03,
 FR-ING-05, BR-ING-01..04). Callers pass an Admin CurrentUser; tenant comes from it
-(NFR-ING-01). The public read interface for other modules is added in Ingestion/012."""
+(NFR-ING-01). `IngestionReader` is the read interface for other modules (FR-ING-16,
+NFR-ING-05); it takes a tenant id, not an Admin."""
 
 import logging
 import uuid
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import BinaryIO, Protocol
 
+from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from app.core.config import Settings
 from app.core.logging import security_logger
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
 from app.modules.ingestion.pipeline import should_activate
-from app.modules.ingestion.repository import IngestionRepository
-from app.modules.ingestion.schemas import DocumentDetail, DocumentOut, UploadAccepted, VersionOut
+from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
+from app.modules.ingestion.schemas import (
+    ActiveParsed,
+    DocumentDetail,
+    DocumentOut,
+    ParsedDocument,
+    ReadyVersionRef,
+    UploadAccepted,
+    VersionOut,
+)
 from app.modules.ingestion.storage import (
     ObjectNotFoundError,
     ObjectStore,
+    S3ObjectStore,
     original_key,
     parsed_key,
 )
@@ -306,3 +320,104 @@ async def decide_quarantine(
             # Unreachable downstream anyway: only `ready` versions are read (BR-ING-03).
             log.warning("parsed_delete_failed", extra={"version_id": str(version_id)})
     return out
+
+
+READY_PAGE = 500
+_UTC_MIN = datetime.min.replace(tzinfo=UTC)
+_NIL = uuid.UUID(int=0)
+
+
+def overlap_cursor(
+    after: tuple[datetime, uuid.UUID] | None, lag: timedelta
+) -> tuple[datetime, uuid.UUID] | None:
+    """Cursor moved back by `lag`, for the FR-ING-16 feed contract (see IngestionReader)."""
+    if after is None:
+        return None
+    if after[0] - _UTC_MIN <= lag:
+        return None
+    return (after[0] - lag, _NIL)
+
+
+async def _ready_versions(
+    repo: IngestionRepository,
+    tenant_id: uuid.UUID,
+    after: tuple[datetime, uuid.UUID] | None,
+    limit: int,
+) -> list[ReadyVersionRef]:
+    rows = await repo.active_versions(tenant_id, after, max(1, min(limit, READY_PAGE)))
+    return [
+        ReadyVersionRef(
+            document_id=d.id, version_id=v.id, version=v.version, changed_at=d.updated_at
+        )
+        for d, v in rows
+    ]
+
+
+async def _active_parsed(
+    repo: IngestionRepository,
+    store: ObjectStore,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+) -> ActiveParsed | None:
+    document = await repo.document(tenant_id, document_id)
+    if document is None or document.active_version_id is None:
+        return None
+    version = await repo.version(tenant_id, document_id, document.active_version_id)
+    if version is None:
+        return None
+    try:
+        raw = await store.get_bytes(parsed_key(tenant_id, document_id, version.version))
+        parsed = ParsedDocument.model_validate_json(raw)
+    except ObjectNotFoundError:
+        log.warning("parsed_missing", extra={"version_id": str(version.id)})
+        return None
+    except ValidationError:
+        log.error("parsed_corrupt", extra={"version_id": str(version.id)})
+        return None
+    return ActiveParsed(
+        document_id=document_id,
+        version_id=version.id,
+        version=version.version,
+        title=document.title,
+        filename=version.filename,
+        mime_type=version.mime_type,
+        source=Source(document.source).value,
+        parsed=parsed,
+    )
+
+
+class IngestionReader:
+    """FR-ING-16 read interface for other modules (NFR-ING-05): built from the engine and
+    settings, takes only ids, so callers import nothing internal to ingestion.
+
+    Feed contract for `list_ready_versions`: rows come oldest change first after the cursor
+    (`changed_at`, `document_id`) of the last row read (all if None). `changed_at` is the
+    transaction start time, so a slow transaction can commit a row older than a cursor
+    already passed: callers re-read with `overlap_cursor(cursor, lag)` (lag > longest
+    ingestion transaction), page forward until a page comes back short, and dedupe on
+    `version_id` (TD-0037). A document also reappears
+    on any document update, not only a new active version. Deleted documents simply stop
+    appearing; how deletions reach chunking is TBD - Requires confirmation (TD-0037).
+    `get_active_parsed` returns None when the document is missing, deleted, in another
+    tenant, has no active version, or its parsed.json is missing or corrupt."""
+
+    def __init__(self, engine: AsyncEngine, settings: Settings) -> None:
+        self._engine = engine
+        self._store = S3ObjectStore.from_settings(settings)
+
+    async def get_active_parsed(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> ActiveParsed | None:
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            return await _active_parsed(
+                SqlIngestionRepository(session), self._store, tenant_id, document_id
+            )
+
+    async def list_ready_versions(
+        self,
+        tenant_id: uuid.UUID,
+        after: tuple[datetime, uuid.UUID] | None,
+        limit: int = READY_PAGE,
+    ) -> list[ReadyVersionRef]:
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            return await _ready_versions(SqlIngestionRepository(session), tenant_id, after, limit)

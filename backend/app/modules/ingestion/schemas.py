@@ -82,6 +82,29 @@ class ParsedDocument(BaseModel):
         return "\n\n".join(e.text for e in self.elements)
 
 
+class ReadyVersionRef(BaseModel):
+    """Active version of a live document (FR-ING-16). (`changed_at`, `document_id`) of the
+    last row read is the cursor for the next `list_ready_versions` call."""
+
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    changed_at: datetime
+
+
+class ActiveParsed(BaseModel):
+    """Parsed output of a document's active version, for chunking (FR-ING-16)."""
+
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    title: str
+    filename: str
+    mime_type: str
+    source: Literal["upload", "gdrive"]
+    parsed: ParsedDocument
+
+
 class GdriveAuthUrl(BaseModel):
     url: str
 

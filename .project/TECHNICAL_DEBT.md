@@ -95,6 +95,20 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: documented manual check with a test Google project before first real use; optional recorded-HTTP tests.
 - Target: before production Drive use.    Status: Open
 
+### TD-0036 Two integration tests fail on the owner stack while the host API runs
+- Type: test    Severity: medium    Introduced: found 2026-12-09, Ingestion/service-interface/012 (D-0058 switched integration to the owner stack)
+- Description: on the `enterpriserag` stack with uvicorn running on the host, `test_health_live::test_ac_fnd_02_ac_fnd_12_live_all_up` (`relation "tenants" does not exist`: the fixture left the schema at base) and `test_auth_schema_live::test_ac_auth_01_downgrade_removes_tables_and_enum` (`users` table still present after downgrade) fail. Both fail with and without the 012 change. Cause not confirmed; suspected interaction with the running host API on the same database; at the time the host API on :8000 did not answer `/health` within 120 s.
+- Impact: `make verify-integration` red beyond TD-0024; AC-FND-02/12 and AC-AUTH-01 not re-verified on this stack.
+- Proposed fix: confirm by re-running with the host API stopped; if confirmed, document "stop the API before verify-integration" or give integration its own database on the same Postgres.
+- Target: before spec 003 Implemented.    Status: Open
+
+### TD-0037 Ready-version feed: transaction-time cursor, no deletions, no index
+- Type: architecture    Severity: medium    Introduced: 2026-12-09, Ingestion/service-interface/012
+- Description: `IngestionReader.list_ready_versions` pages on `documents.updated_at`, which is the transaction start time, so a row committed late can sort below a cursor a reader already passed. The contract asks callers to re-read with `overlap_cursor` and dedupe on `version_id`. Deleted documents simply drop out of the feed; how deletions reach chunking is TBD - Requires confirmation. No `(tenant_id, updated_at, id)` index backs the keyset query.
+- Impact: milestone 4 must follow the overlap contract or may miss a version; it has no deletion signal yet; feed pages sort the tenant's documents in full.
+- Proposed fix: at milestone 4, decide on a commit-ordered change log or snapshot watermark, a deletion signal (tombstones or event), and add the index.
+- Target: milestone 4 (chunking) spec.    Status: Open
+
 ## Resolved
 
 ### TD-0023 Worker memory limit for Docling not yet measured

@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import Select, delete, or_, select
+from sqlalchemy import Select, delete, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.ingestion.models import (
@@ -37,6 +37,9 @@ class IngestionRepository(Protocol):
     async def version_for_update(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
     ) -> DocumentVersion | None: ...
+    async def active_versions(
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int
+    ) -> list[tuple[Document, DocumentVersion]]: ...
     async def commit(self) -> None: ...
     async def rollback(self) -> None: ...
 
@@ -160,6 +163,25 @@ class SqlIngestionRepository:
         stmt = self._version(tenant_id, document_id, version_id).with_for_update(of=DocumentVersion)
         found: DocumentVersion | None = await self._session.scalar(stmt)
         return found
+
+    async def active_versions(
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int
+    ) -> list[tuple[Document, DocumentVersion]]:
+        stmt = (
+            select(Document, DocumentVersion)
+            .join(DocumentVersion, DocumentVersion.id == Document.active_version_id)
+            .where(
+                Document.tenant_id == tenant_id,
+                DocumentVersion.tenant_id == tenant_id,
+                Document.deleted_at.is_(None),
+            )
+            .order_by(Document.updated_at, Document.id)
+            .limit(limit)
+        )
+        if after is not None:
+            # Keyset on (updated_at, id): rows sharing a timestamp are not skipped between pages.
+            stmt = stmt.where(tuple_(Document.updated_at, Document.id) > tuple_(*after))
+        return [(d, v) for d, v in (await self._session.execute(stmt)).all()]
 
     async def commit(self) -> None:
         await self._session.commit()

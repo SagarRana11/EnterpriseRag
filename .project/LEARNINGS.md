@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0019 Task ids must be three digits; tests must open sessions like the app
+Date: 2026-12-09    Area: tooling
+What happened: a task id `011a` was not parsed as a task by check-trace, so its fields attached to task 011 and broke trace. Separately, a live test using `AsyncSession(engine)` failed with `MissingGreenlet` after commit, because the app opens sessions with `expire_on_commit=False`.
+Lesson: number inserted tasks with the next free NNN; in live tests open `AsyncSession(..., expire_on_commit=False)` as `api.py` does.
+Refs: scripts/check-trace.py, backend/tests/integration/test_ingestion_e2e_live.py
+
 ### L-0017 Host-only tests hid that Docling could not load models in the image
 Date: 2026-12-08    Area: library:docling
 What happened: Docling downloads its layout/table/OCR models from Hugging Face on first use. On the host this worked silently; in the worker image the non-root user has no writable home, so every PDF parse failed (`PermissionError: /home/app`). Found only when measuring memory in the container.

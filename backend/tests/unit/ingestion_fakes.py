@@ -125,6 +125,19 @@ class FakeIngestionRepo:
     ) -> DocumentVersion | None:
         return await self.version(tenant_id, document_id, version_id)
 
+    async def active_versions(
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int
+    ) -> list[tuple[Document, DocumentVersion]]:
+        rows = [
+            (d, self.versions_by_id[d.active_version_id])
+            for d in self.documents.values()
+            if d.tenant_id == tenant_id
+            and d.deleted_at is None
+            and d.active_version_id is not None
+            and (after is None or (d.updated_at, d.id) > after)
+        ]
+        return sorted(rows, key=lambda r: (r[0].updated_at, r[0].id))[:limit]
+
     async def commit(self) -> None:
         self.commits += 1
 
