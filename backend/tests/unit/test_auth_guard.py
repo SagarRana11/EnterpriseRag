@@ -15,7 +15,8 @@ from app.modules.auth.security import create_access_token
 from tests.unit.auth_fakes import AllowAllLimiter, FakeRepo, make_user, settings
 from tests.unit.test_auth_settings import BASE, _set_env
 
-PUBLIC = {"/health", "/metrics", "/auth/login", "/auth/refresh"}
+# D-0057: the Drive OAuth callback is authenticated by its one-time state, not a JWT.
+PUBLIC = {"/health", "/metrics", "/auth/login", "/auth/refresh", "/connectors/gdrive/callback"}
 
 
 USER = make_user()

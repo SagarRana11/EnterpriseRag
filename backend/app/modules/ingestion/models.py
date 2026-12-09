@@ -124,6 +124,9 @@ class DocumentVersion(Base):
     # Safe message only (FR-ING-12, NFR-ING-04): never document content.
     error: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    # D-0056: Drive md5Checksum (or modifiedTime for Google-native files) this version was
+    # downloaded at; a sync with the same marker skips the file. Null for uploads.
+    source_revision: Mapped[str | None] = mapped_column(String(200))
     # FR-ING-11: entity types only, never PII values (NFR-ING-04).
     pii_entities: Mapped[list[str]] = mapped_column(
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
@@ -131,6 +134,11 @@ class DocumentVersion(Base):
     quarantine_reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
+
+
+class ConnectionStatus(enum.StrEnum):
+    ACTIVE = "active"
+    REVOKED = "revoked"
 
 
 class GdriveConnection(Base):
@@ -142,6 +150,10 @@ class GdriveConnection(Base):
     # Fernet ciphertext of the OAuth refresh token (FR-ING-13); plaintext never stored.
     encrypted_refresh_token: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     account_email: Mapped[str] = mapped_column(String(320), nullable=False)
+    # D-0056: `revoked` after Google refuses the refresh token; polling stops until reconnect.
+    status: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=ConnectionStatus.ACTIVE.value
+    )
     created_by: Mapped[uuid.UUID] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()

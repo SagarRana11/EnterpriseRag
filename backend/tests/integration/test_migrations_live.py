@@ -14,7 +14,7 @@ from app.core.db import create_engine
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0003_ingestion"
+HEAD = "0004_gdrive_sync"
 
 
 def _versions() -> list[str]:

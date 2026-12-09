@@ -65,6 +65,8 @@ class Settings(BaseSettings):
     gdrive_redirect_uri: str | None = None
     gdrive_token_key: SecretStr | None = None
     gdrive_poll_minutes: int = Field(default=30, gt=0)
+    # D-0056: where the OAuth callback sends the Admin's browser (`?gdrive=connected|error`).
+    gdrive_connected_redirect_url: str = "/"
 
     @property
     def gdrive_enabled(self) -> bool:

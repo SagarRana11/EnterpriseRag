@@ -38,7 +38,7 @@ class Enqueuer(Protocol):
     async def enqueue_ingest(self, version_id: uuid.UUID) -> None: ...
 
 
-def _event(name: str, **fields: object) -> None:
+def event(name: str, **fields: object) -> None:
     # NFR-ING-04: ids only, never filenames or content.
     security_logger().info(name, extra={k: str(v) for k, v in fields.items()})
 
@@ -86,7 +86,7 @@ def _accepted(v: DocumentVersion, created: bool) -> UploadAccepted:
     )
 
 
-async def _enqueue(enqueuer: Enqueuer, version_id: uuid.UUID) -> None:
+async def enqueue(enqueuer: Enqueuer, version_id: uuid.UUID) -> None:
     # D-0045: the version is committed; a failed enqueue leaves it `pending` for the sweep.
     try:
         await enqueuer.enqueue_ingest(version_id)
@@ -94,19 +94,20 @@ async def _enqueue(enqueuer: Enqueuer, version_id: uuid.UUID) -> None:
         log.warning("ingest_enqueue_failed", extra={"version_id": str(version_id)})
 
 
-async def _store_version(
+async def store_version(
     repo: IngestionRepository,
     store: ObjectStore,
-    admin: CurrentUser,
+    tenant_id: uuid.UUID,
     document_id: uuid.UUID,
     number: int,
     upload: ValidatedUpload,
     file: BinaryIO,
+    source_revision: str | None = None,
 ) -> DocumentVersion:
-    key = original_key(admin.tenant_id, document_id, number)
+    key = original_key(tenant_id, document_id, number)
     version = DocumentVersion(
         id=uuid.uuid4(),
-        tenant_id=admin.tenant_id,
+        tenant_id=tenant_id,
         document_id=document_id,
         version=number,
         object_key=key,
@@ -117,6 +118,7 @@ async def _store_version(
         status=VersionStatus.PENDING,
         attempts=0,
         pii_entities=[],
+        source_revision=source_revision,
     )
     await repo.add_version(version)
     try:
@@ -146,9 +148,9 @@ async def upload_document(
         created_by=admin.id,
     )
     await repo.add_document(document)
-    version = await _store_version(repo, store, admin, document.id, 1, upload, file)
-    _event("document_uploaded", user_id=admin.id, document_id=document.id, version_id=version.id)
-    await _enqueue(enqueuer, version.id)
+    version = await store_version(repo, store, admin.tenant_id, document.id, 1, upload, file)
+    event("document_uploaded", user_id=admin.id, document_id=document.id, version_id=version.id)
+    await enqueue(enqueuer, version.id)
     return _accepted(version, created=True)
 
 
@@ -173,9 +175,9 @@ async def upload_version(
         await repo.rollback()  # release the row lock
         return result
     number = latest.version + 1 if latest else 1
-    version = await _store_version(repo, store, admin, document_id, number, upload, file)
-    _event("document_uploaded", user_id=admin.id, document_id=document_id, version_id=version.id)
-    await _enqueue(enqueuer, version.id)
+    version = await store_version(repo, store, admin.tenant_id, document_id, number, upload, file)
+    event("document_uploaded", user_id=admin.id, document_id=document_id, version_id=version.id)
+    await enqueue(enqueuer, version.id)
     return _accepted(version, created=True)
 
 
@@ -228,7 +230,7 @@ async def delete_document(
         raise NotFoundError(document_id)
     document.deleted_at = datetime.now(UTC)
     await repo.commit()
-    _event("document_deleted", user_id=admin.id, document_id=document_id)
+    event("document_deleted", user_id=admin.id, document_id=document_id)
 
 
 async def retry_version(
@@ -249,8 +251,8 @@ async def retry_version(
     version.attempts = 0
     version.error = None
     await repo.commit()
-    _event("ingestion_retried", user_id=admin.id, document_id=document_id, version_id=version_id)
-    await _enqueue(enqueuer, version.id)
+    event("ingestion_retried", user_id=admin.id, document_id=document_id, version_id=version_id)
+    await enqueue(enqueuer, version.id)
     return _accepted(version, created=False)
 
 
@@ -289,7 +291,7 @@ async def decide_quarantine(
         version.status = VersionStatus.REJECTED
     out = _version_out(version)
     await repo.commit()
-    _event(
+    event(
         "quarantine_decision",
         user_id=admin.id,
         document_id=document_id,

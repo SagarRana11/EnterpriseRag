@@ -114,3 +114,9 @@ Date: 2026-12-03    Area: library:starlette
 What happened: Using `httpx` with `starlette.testclient` raises a deprecation warning.
 Lesson: Use `httpx2` as the test dependency (D-0014).
 Refs: backend/pyproject.toml
+
+### L-0018 Logging `extra` keys must not clash with LogRecord attributes
+Date: 2026-12-08    Area: logging
+What happened: a security event passed `created=<count>` in `extra`; `logging` raised `KeyError: "Attempt to overwrite 'created' in LogRecord"` and the sync crashed. Unit tests caught it only because the event ran in the tested path.
+Lesson: prefix count/field names in `extra` (e.g. `files_created`); avoid `created`, `name`, `msg`, `args`, `module`, `filename`, `lineno`, `process`, `thread`.
+Refs: Ingestion/gdrive-connector/011, connectors.py `gdrive_sync_completed`

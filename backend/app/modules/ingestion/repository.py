@@ -6,10 +6,18 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import Select, select
+from sqlalchemy import Select, delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.ingestion.models import Document, DocumentVersion, VersionStatus
+from app.modules.ingestion.models import (
+    ConnectionStatus,
+    Document,
+    DocumentVersion,
+    GdriveConnection,
+    GdriveFolder,
+    Source,
+    VersionStatus,
+)
 
 
 class IngestionRepository(Protocol):
@@ -46,6 +54,27 @@ class PipelineRepository(IngestionRepository, Protocol):
     async def rejected_since(
         self, updated_after: datetime, limit: int
     ) -> list[DocumentVersion]: ...
+
+
+class GdriveRepository(IngestionRepository, Protocol):
+    """Drive connector persistence (FR-ING-13, FR-ING-14); every call is tenant-scoped."""
+
+    async def connection(self, tenant_id: uuid.UUID) -> GdriveConnection | None: ...
+    async def add_connection(self, connection: GdriveConnection) -> None: ...
+    async def delete_connection(self, tenant_id: uuid.UUID) -> bool: ...
+    async def folders(self, tenant_id: uuid.UUID) -> list[GdriveFolder]: ...
+    async def add_folder(self, folder: GdriveFolder) -> None: ...
+    async def folder(
+        self, tenant_id: uuid.UUID, folder_row_id: uuid.UUID
+    ) -> GdriveFolder | None: ...
+    async def folder_by_drive_id(
+        self, tenant_id: uuid.UUID, folder_id: str
+    ) -> GdriveFolder | None: ...
+    async def delete_folder(self, folder: GdriveFolder) -> None: ...
+    async def drive_document_for_update(
+        self, tenant_id: uuid.UUID, file_id: str
+    ) -> Document | None: ...
+    async def tenants_due_for_sync(self, synced_before: datetime) -> list[uuid.UUID]: ...
 
 
 class SqlIngestionRepository:
@@ -180,5 +209,82 @@ class SqlIngestionRepository:
             )
             .order_by(DocumentVersion.updated_at)
             .limit(limit)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def connection(self, tenant_id: uuid.UUID) -> GdriveConnection | None:
+        stmt = select(GdriveConnection).where(GdriveConnection.tenant_id == tenant_id)
+        found: GdriveConnection | None = await self._session.scalar(stmt)
+        return found
+
+    async def add_connection(self, connection: GdriveConnection) -> None:
+        self._session.add(connection)
+        await self._session.flush()
+
+    async def delete_connection(self, tenant_id: uuid.UUID) -> bool:
+        # Folders go with it (ON DELETE CASCADE); documents stay (BR-ING-04).
+        result = await self._session.execute(
+            delete(GdriveConnection).where(GdriveConnection.tenant_id == tenant_id)
+        )
+        return bool(result.rowcount)  # type: ignore[attr-defined]
+
+    async def folders(self, tenant_id: uuid.UUID) -> list[GdriveFolder]:
+        stmt = (
+            select(GdriveFolder)
+            .where(GdriveFolder.tenant_id == tenant_id)
+            .order_by(GdriveFolder.name, GdriveFolder.id)
+        )
+        return list(await self._session.scalars(stmt))
+
+    async def add_folder(self, folder: GdriveFolder) -> None:
+        self._session.add(folder)
+        await self._session.flush()
+
+    async def folder(self, tenant_id: uuid.UUID, folder_row_id: uuid.UUID) -> GdriveFolder | None:
+        stmt = select(GdriveFolder).where(
+            GdriveFolder.tenant_id == tenant_id, GdriveFolder.id == folder_row_id
+        )
+        found: GdriveFolder | None = await self._session.scalar(stmt)
+        return found
+
+    async def folder_by_drive_id(self, tenant_id: uuid.UUID, folder_id: str) -> GdriveFolder | None:
+        stmt = select(GdriveFolder).where(
+            GdriveFolder.tenant_id == tenant_id, GdriveFolder.folder_id == folder_id
+        )
+        found: GdriveFolder | None = await self._session.scalar(stmt)
+        return found
+
+    async def delete_folder(self, folder: GdriveFolder) -> None:
+        await self._session.delete(folder)
+        await self._session.flush()
+
+    async def drive_document_for_update(
+        self, tenant_id: uuid.UUID, file_id: str
+    ) -> Document | None:
+        # Includes soft-deleted documents: an Admin-deleted Drive file is never re-created.
+        stmt = (
+            select(Document)
+            .where(
+                Document.tenant_id == tenant_id,
+                Document.source == Source.GDRIVE,
+                Document.source_ref == file_id,
+            )
+            .with_for_update()
+        )
+        doc: Document | None = await self._session.scalar(stmt)
+        return doc
+
+    async def tenants_due_for_sync(self, synced_before: datetime) -> list[uuid.UUID]:
+        stmt = (
+            select(GdriveConnection.tenant_id)
+            .join(GdriveFolder, GdriveFolder.connection_id == GdriveConnection.id)
+            .where(
+                GdriveConnection.status == ConnectionStatus.ACTIVE.value,
+                or_(
+                    GdriveFolder.last_synced_at.is_(None),
+                    GdriveFolder.last_synced_at < synced_before,
+                ),
+            )
+            .distinct()
         )
         return list(await self._session.scalars(stmt))

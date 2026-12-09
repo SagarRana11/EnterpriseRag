@@ -5,7 +5,23 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import BinaryIO
 
-from app.modules.ingestion.models import Document, DocumentVersion, VersionStatus
+from app.modules.ingestion.gdrive import (
+    FOLDER_MIME,
+    DriveFile,
+    DriveFileTooLargeError,
+    DriveNotFoundError,
+    OAuthGrant,
+    TokenRevokedError,
+)
+from app.modules.ingestion.models import (
+    ConnectionStatus,
+    Document,
+    DocumentVersion,
+    GdriveConnection,
+    GdriveFolder,
+    Source,
+    VersionStatus,
+)
 from app.modules.ingestion.redaction import Redacted
 from app.modules.ingestion.scanners import ScannerUnavailableError, ScanResult
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
@@ -214,3 +230,178 @@ class FakeRedactor:
             document=document.model_copy(update={"elements": elements}),
             entities=["PERSON"] if found else [],
         )
+
+
+class FakeGdriveRepo(FakeIngestionRepo):
+    """In-memory GdriveRepository (one connection per tenant, folders cascade)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.connections: dict[uuid.UUID, GdriveConnection] = {}
+        self.folder_rows: dict[uuid.UUID, GdriveFolder] = {}
+
+    async def connection(self, tenant_id: uuid.UUID) -> GdriveConnection | None:
+        return self.connections.get(tenant_id)
+
+    async def add_connection(self, connection: GdriveConnection) -> None:
+        connection.created_at = connection.created_at or datetime.now(UTC)
+        self.connections[connection.tenant_id] = connection
+
+    async def delete_connection(self, tenant_id: uuid.UUID) -> bool:
+        c = self.connections.pop(tenant_id, None)
+        if c is None:
+            return False
+        for fid in [f.id for f in self.folder_rows.values() if f.connection_id == c.id]:
+            del self.folder_rows[fid]
+        return True
+
+    async def folders(self, tenant_id: uuid.UUID) -> list[GdriveFolder]:
+        return [f for f in self.folder_rows.values() if f.tenant_id == tenant_id]
+
+    async def add_folder(self, folder: GdriveFolder) -> None:
+        self.folder_rows[folder.id] = folder
+
+    async def folder(self, tenant_id: uuid.UUID, folder_row_id: uuid.UUID) -> GdriveFolder | None:
+        f = self.folder_rows.get(folder_row_id)
+        return f if f and f.tenant_id == tenant_id else None
+
+    async def folder_by_drive_id(self, tenant_id: uuid.UUID, folder_id: str) -> GdriveFolder | None:
+        return next(
+            (
+                f
+                for f in self.folder_rows.values()
+                if f.tenant_id == tenant_id and f.folder_id == folder_id
+            ),
+            None,
+        )
+
+    async def delete_folder(self, folder: GdriveFolder) -> None:
+        self.folder_rows.pop(folder.id, None)
+
+    async def drive_document_for_update(
+        self, tenant_id: uuid.UUID, file_id: str
+    ) -> Document | None:
+        return next(
+            (
+                d
+                for d in self.documents.values()
+                if d.tenant_id == tenant_id
+                and d.source == Source.GDRIVE
+                and d.source_ref == file_id
+            ),
+            None,
+        )
+
+    async def tenants_due_for_sync(self, synced_before: datetime) -> list[uuid.UUID]:
+        active = {
+            c.id: t for t, c in self.connections.items() if c.status == ConnectionStatus.ACTIVE
+        }
+        return sorted(
+            {
+                active[f.connection_id]
+                for f in self.folder_rows.values()
+                if f.connection_id in active
+                and (f.last_synced_at is None or f.last_synced_at < synced_before)
+            },
+            key=str,
+        )
+
+
+def drive_file(
+    file_id: str,
+    name: str,
+    content: bytes = b"",
+    mime: str = "text/plain",
+    md5: str | None = "auto",
+    modified: str = "2026-12-01T00:00:00Z",
+) -> DriveFile:
+    import hashlib
+
+    native = mime.startswith("application/vnd.google-apps")
+    return DriveFile(
+        id=file_id,
+        name=name,
+        mime_type=mime,
+        size=None if native else len(content),
+        md5=None if native else (hashlib.md5(content).hexdigest() if md5 == "auto" else md5),  # noqa: S324  # Drive's checksum
+        modified_time=modified,
+    )
+
+
+class FakeDrive:
+    """Fake DriveClient: a tree of folders and files with bytes per file id."""
+
+    def __init__(self) -> None:
+        self.tree: dict[str, list[DriveFile]] = {}
+        self.content: dict[str, bytes] = {}
+        self.downloads: list[str] = []
+        self.revoked = False
+
+    def folder_node(self, folder_id: str, name: str = "Folder") -> DriveFile:
+        self.tree.setdefault(folder_id, [])
+        return DriveFile(folder_id, name, FOLDER_MIME, None, None, "")
+
+    def put(self, parent: str, file: DriveFile, content: bytes = b"") -> None:
+        self.tree.setdefault(parent, [])
+        self.tree[parent] = [f for f in self.tree[parent] if f.id != file.id] + [file]
+        if not file.is_folder:
+            self.content[file.id] = content
+
+    def _check(self) -> None:
+        if self.revoked:
+            raise TokenRevokedError
+
+    async def folder(self, folder_id: str) -> DriveFile:
+        self._check()
+        if folder_id not in self.tree:
+            raise DriveNotFoundError
+        return DriveFile(folder_id, f"name-{folder_id}", FOLDER_MIME, None, None, "")
+
+    async def children(self, folder_id: str) -> list[DriveFile]:
+        self._check()
+        if folder_id not in self.tree:
+            raise DriveNotFoundError
+        return list(self.tree[folder_id])
+
+    async def download(self, file: DriveFile, dest: BinaryIO, max_bytes: int) -> None:
+        self._check()
+        data = self.content[file.id]
+        if len(data) > max_bytes:
+            raise DriveFileTooLargeError
+        self.downloads.append(file.id)
+        dest.write(data)
+
+
+class FakeOAuth:
+    def __init__(self, grant: OAuthGrant | None = None) -> None:
+        self.grant = grant or OAuthGrant("refresh-secret-token", "admin@drive.example")
+        self.exchanged: list[tuple[str, str]] = []
+
+    def authorization_url(self, state: str, code_verifier: str) -> str:
+        return f"https://accounts.example/auth?state={state}"
+
+    async def exchange(self, code: str, code_verifier: str) -> OAuthGrant:
+        if code == "bad":
+            raise ValueError("invalid_grant")
+        self.exchanged.append((code, code_verifier))
+        return self.grant
+
+
+class FakeStates:
+    def __init__(self) -> None:
+        self.data: dict[str, dict[str, str]] = {}
+        self.ttls: dict[str, int] = {}
+
+    async def put(self, key: str, value: dict[str, str], ttl_s: int) -> None:
+        self.data[key], self.ttls[key] = dict(value), ttl_s
+
+    async def pop(self, key: str) -> dict[str, str] | None:
+        return self.data.pop(key, None)
+
+
+class FakeSyncEnqueuer:
+    def __init__(self) -> None:
+        self.tenants: list[uuid.UUID] = []
+
+    async def enqueue_sync(self, tenant_id: uuid.UUID) -> None:
+        self.tenants.append(tenant_id)

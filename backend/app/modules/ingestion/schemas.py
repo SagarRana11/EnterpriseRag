@@ -80,3 +80,39 @@ class ParsedDocument(BaseModel):
     @property
     def text(self) -> str:
         return "\n\n".join(e.text for e in self.elements)
+
+
+class GdriveAuthUrl(BaseModel):
+    url: str
+
+
+class GdriveConnectionOut(BaseModel):
+    account_email: str
+    status: Literal["active", "revoked"]
+    created_by: uuid.UUID
+    created_at: datetime
+
+
+class GdriveFolderIn(BaseModel):
+    folder_id: str
+
+
+class GdriveFolderOut(BaseModel):
+    id: uuid.UUID
+    folder_id: str
+    name: str
+    last_synced_at: datetime | None
+
+
+class SyncAccepted(BaseModel):
+    queued: bool
+
+
+class SyncResult(BaseModel):
+    """FR-ING-14 counts of one tenant sync (D-0056: skipped = unsupported or too large)."""
+
+    created: int = 0
+    updated: int = 0
+    unchanged: int = 0
+    skipped: int = 0
+    failed: int = 0

@@ -1,4 +1,5 @@
-"""Arq jobs of the ingestion module: `ingest_version` and the sweep cron (plan "Pipeline").
+"""Arq jobs of the ingestion module: `ingest_version`, the sweep cron (plan "Pipeline"), and
+Drive sync with its poll cron (FR-ING-14, D-0056).
 
 Worker resources (DB engine, object store, scanner, parser) are created once in `startup`.
 """
@@ -14,11 +15,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.db import create_engine
+from app.modules.ingestion.connectors import SYNC_JOB, SyncDeps, sync_job_id, sync_tenant
+from app.modules.ingestion.gdrive import TokenCipher, google_drive_factory
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.parsing import DoclingParser
 from app.modules.ingestion.pipeline import PipelineDeps, RetryLater, process_version
 from app.modules.ingestion.redaction import PresidioRedactor
-from app.modules.ingestion.repository import PipelineRepository, SqlIngestionRepository
+from app.modules.ingestion.repository import (
+    GdriveRepository,
+    PipelineRepository,
+    SqlIngestionRepository,
+)
 from app.modules.ingestion.scanners import ClamdScanner, HeuristicInjectionDetector
 from app.modules.ingestion.service import INGEST_JOB
 from app.modules.ingestion.storage import S3ObjectStore
@@ -37,6 +44,8 @@ STALE_PROCESSING = timedelta(minutes=30)
 # rejection of a quarantined version keeps its original).
 REJECTED_WINDOW = timedelta(days=1)
 SWEEP_BATCH = 100
+# Downloads only; parsing runs in the per-version ingest jobs it enqueues.
+GDRIVE_SYNC_TIMEOUT_S = 1800
 
 log = logging.getLogger(__name__)
 
@@ -46,6 +55,7 @@ def job_id(version_id: uuid.UUID) -> str:
 
 
 async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
+    ctx["settings"] = settings
     ctx["db_engine"] = create_engine(settings)
     ctx["object_store"] = S3ObjectStore.from_settings(settings)
     ctx["scanner"] = ClamdScanner.from_settings(settings)
@@ -111,6 +121,54 @@ async def sweep(ctx: dict[str, Any], repo: PipelineRepository | None = None) -> 
     return {"requeued": len(stale_ids), "rejected_deleted": deleted}
 
 
+class _RedisEnqueuer:
+    """Worker-side ingest enqueue for versions created by a Drive sync."""
+
+    def __init__(self, ctx: dict[str, Any]) -> None:
+        self._redis = ctx["redis"]
+
+    async def enqueue_ingest(self, version_id: uuid.UUID) -> None:
+        await self._redis.enqueue_job(INGEST_JOB, str(version_id), _job_id=job_id(version_id))
+
+
+async def gdrive_sync(
+    ctx: dict[str, Any], tenant_id: str, repo: GdriveRepository | None = None
+) -> dict[str, int] | str:
+    settings: Settings = ctx["settings"]
+    if not settings.gdrive_enabled:
+        return "disabled"
+    if repo is None:
+        async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+            return await gdrive_sync(ctx, tenant_id, SqlIngestionRepository(session))
+    deps = SyncDeps(
+        repo=repo,
+        store=ctx["object_store"],
+        enqueuer=_RedisEnqueuer(ctx),
+        cipher=ctx.get("gdrive_cipher") or TokenCipher.from_settings(settings),
+        drive_factory=ctx.get("drive_factory") or google_drive_factory(settings),
+        max_bytes=settings.ingest_max_bytes,
+    )
+    result = await sync_tenant(deps, uuid.UUID(tenant_id))
+    return result.model_dump() if result is not None else "not_connected"
+
+
+async def gdrive_poll(ctx: dict[str, Any], repo: GdriveRepository | None = None) -> int:
+    """FR-ING-14: enqueue a sync for every tenant with a folder older than
+    GDRIVE_POLL_MINUTES. Revoked connections are not polled (D-0056)."""
+    settings: Settings = ctx["settings"]
+    if not settings.gdrive_enabled:
+        return 0
+    if repo is None:
+        async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+            return await gdrive_poll(ctx, SqlIngestionRepository(session))
+    due_before = datetime.now(UTC) - timedelta(minutes=settings.gdrive_poll_minutes)
+    tenants = await repo.tenants_due_for_sync(due_before)
+    await repo.rollback()
+    for tenant in tenants:
+        await ctx["redis"].enqueue_job(SYNC_JOB, str(tenant), _job_id=sync_job_id(tenant))
+    return len(tenants)
+
+
 # keep_result=0: no stored result, so the Admin retry (FR-ING-05) can re-enqueue the same
 # job id right after a run finishes.
 INGEST_FUNCTIONS = [
@@ -120,6 +178,12 @@ INGEST_FUNCTIONS = [
         keep_result=0,
         timeout=INGEST_TIMEOUT_S,
         max_tries=INGEST_MAX_TRIES,
-    )
+    ),
+    # keep_result=0 so a manual sync right after a finished one is not deduplicated.
+    func(gdrive_sync, name=SYNC_JOB, keep_result=0, timeout=GDRIVE_SYNC_TIMEOUT_S, max_tries=1),
 ]
-INGEST_CRON = [cron(sweep, minute=set(range(0, 60, 5)), unique=True, timeout=120)]
+INGEST_CRON = [
+    cron(sweep, minute=set(range(0, 60, 5)), unique=True, timeout=120),
+    # Checked every 5 minutes; each tenant syncs once GDRIVE_POLL_MINUTES have passed.
+    cron(gdrive_poll, minute=set(range(1, 60, 5)), unique=True, timeout=60),
+]

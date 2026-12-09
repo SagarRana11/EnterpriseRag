@@ -81,6 +81,20 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: pin model revisions (or mirror the artifacts) once docling-tools supports it; otherwise checksum the downloaded folder in CI.
 - Target: deployment / hardening milestone.    Status: Open
 
+### TD-0034 Drive sync shares the single-job worker with ingestion
+- Type: architecture    Severity: medium    Introduced: 2026-12-08, Ingestion/gdrive-connector/011 (`jobs.py` `gdrive_sync`, `worker.py` `max_jobs=1`)
+- Description: `gdrive_sync` runs in the same Arq worker as `ingest_version` with `max_jobs=1` (D-0055); a large Drive tree can hold the worker for up to `GDRIVE_SYNC_TIMEOUT_S` (30 min).
+- Impact: uploads, retries and the sweep wait behind a long sync; documents stay `pending` meanwhile.
+- Proposed fix: per-step queues with separately sized workers (D-0053, Phase 2 ADR), or cap files per sync run and continue in a follow-up job.
+- Target: Phase 2 worker topology ADR (D-0053).    Status: Open
+
+### TD-0035 Drive OAuth callback tested with fakes only
+- Type: test    Severity: low    Introduced: 2026-12-08, Ingestion/gdrive-connector/011
+- Description: `GoogleOAuthClient` / `GoogleDriveClient` (PKCE flow, export, paging) have no automated test against Google; unit and integration tests use fake clients (plan risk "OAuth callback needs browser flow").
+- Impact: a library or API change could break connect/sync unnoticed until a manual check.
+- Proposed fix: documented manual check with a test Google project before first real use; optional recorded-HTTP tests.
+- Target: before production Drive use.    Status: Open
+
 ## Resolved
 
 ### TD-0023 Worker memory limit for Docling not yet measured

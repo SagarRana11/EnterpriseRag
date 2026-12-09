@@ -22,6 +22,8 @@ from app.modules.auth.service import require_admin, require_user, seed_admin
 from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
+from app.modules.ingestion.api import callback_router as gdrive_callback_router
+from app.modules.ingestion.api import connectors_router as gdrive_router
 from app.modules.ingestion.api import router as ingestion_router
 from app.modules.ingestion.storage import S3ObjectStore
 from app.modules.retrieval.api import router as retrieval_router
@@ -67,8 +69,10 @@ app.include_router(auth_router)  # guards its own routes
 app.include_router(admin_router)  # require_admin on the router
 # FR-AUTH-14: prod 404 runs first so the route stays hidden (D-0025).
 app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
+app.include_router(gdrive_callback_router)  # D-0057: public, state-authenticated
 for router in (
     ingestion_router,
+    gdrive_router,
     retrieval_router,
     agent_router,
     conversation_router,
