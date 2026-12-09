@@ -95,13 +95,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: documented manual check with a test Google project before first real use; optional recorded-HTTP tests.
 - Target: before production Drive use.    Status: Open
 
-### TD-0036 Two integration tests fail on the owner stack while the host API runs
-- Type: test    Severity: medium    Introduced: found 2026-12-09, Ingestion/service-interface/012 (D-0058 switched integration to the owner stack)
-- Description: on the `enterpriserag` stack with uvicorn running on the host, `test_health_live::test_ac_fnd_02_ac_fnd_12_live_all_up` (`relation "tenants" does not exist`: the fixture left the schema at base) and `test_auth_schema_live::test_ac_auth_01_downgrade_removes_tables_and_enum` (`users` table still present after downgrade) fail. Both fail with and without the 012 change. Cause not confirmed; suspected interaction with the running host API on the same database; at the time the host API on :8000 did not answer `/health` within 120 s.
-- Impact: `make verify-integration` red beyond TD-0024; AC-FND-02/12 and AC-AUTH-01 not re-verified on this stack.
-- Proposed fix: confirm by re-running with the host API stopped; if confirmed, document "stop the API before verify-integration" or give integration its own database on the same Postgres.
-- Target: before spec 003 Implemented.    Status: Open
-
 ### TD-0037 Ready-version feed: transaction-time cursor, no deletions, no index
 - Type: architecture    Severity: medium    Introduced: 2026-12-09, Ingestion/service-interface/012
 - Description: `IngestionReader.list_ready_versions` pages on `documents.updated_at`, which is the transaction start time, so a row committed late can sort below a cursor a reader already passed. The contract asks callers to re-read with `overlap_cursor` and dedupe on `version_id`. Deleted documents simply drop out of the feed; how deletions reach chunking is TBD - Requires confirmation. No `(tenant_id, updated_at, id)` index backs the keyset query.
@@ -110,6 +103,20 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Target: milestone 4 (chunking) spec.    Status: Open
 
 ## Resolved
+
+### TD-0036 Two integration tests fail on the owner stack while the host API runs
+- Type: test    Severity: medium    Introduced: found 2026-12-09, Ingestion/service-interface/012 (D-0058 switched integration to the owner stack)
+- Description: on the `enterpriserag` stack with uvicorn running on the host, `test_health_live::test_ac_fnd_02_ac_fnd_12_live_all_up` (`relation "tenants" does not exist`: the fixture left the schema at base) and `test_auth_schema_live::test_ac_auth_01_downgrade_removes_tables_and_enum` (`users` table still present after downgrade) fail. Both fail with and without the 012 change. Cause not confirmed; suspected interaction with the running host API on the same database; at the time the host API on :8000 did not answer `/health` within 120 s.
+- Impact: `make verify-integration` red beyond TD-0024; AC-FND-02/12 and AC-AUTH-01 not re-verified on this stack.
+- Proposed fix: confirm by re-running with the host API stopped; if confirmed, document "stop the API before verify-integration" or give integration its own database on the same Postgres.
+- Target: before spec 003 Implemented.    Status: Resolved (2026-12-09): causes were in the tests, not the host API. auth-schema test matched Langfuse's `langfuse.users`; now filters `table_schema = current_schema()`. Health test started the app (admin seed) on a schema left at base by earlier tests; now uses the `migrated` fixture. verify-integration 55 passed with the host API running.
+
+### TD-0024 Worker integration test calls /internal/jobs without Admin JWT
+- Type: test    Severity: medium    Introduced: 2026-12-06, Auth/require-user/006 (found 2026-12-07, Ingestion/schema-migration/003)
+- Description: `tests/integration/test_worker_live.py::test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result` posts to `/internal/jobs/ping` with no token; since D-0033 the route requires an Admin JWT, so it gets 401 and `make verify-integration` fails.
+- Impact: AC-FND-05 end-to-end path is not verified; integration suite red.
+- Proposed fix: Seed an Admin (as in test_auth_tokens_live) and send its bearer token in the test.
+- Target: next task touching worker or a small fix task.    Status: Resolved (2026-12-09): test logs in as the seeded Admin and sends the JWT; uses the `migrated` fixture. verify-integration 55 passed.
 
 ### TD-0023 Worker memory limit for Docling not yet measured
 - Type: infra    Severity: medium    Introduced: 2026-12-07, Ingestion/compose-budget/001 (`docker-compose.yml` worker `mem_limit: 2g`)
@@ -239,13 +246,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: Legitimate logins may be throttled together behind a proxy; per-IP protection only works for direct clients.
 - Proposed fix: Settings for trusted proxy hops/CIDRs (e.g. uvicorn `--forwarded-allow-ips`), then key on the forwarded client IP. Decide with the frontend login milestone.
 - Target: frontend login milestone (14).    Status: Open
-
-### TD-0024 Worker integration test calls /internal/jobs without Admin JWT
-- Type: test    Severity: medium    Introduced: 2026-12-06, Auth/require-user/006 (found 2026-12-07, Ingestion/schema-migration/003)
-- Description: `tests/integration/test_worker_live.py::test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result` posts to `/internal/jobs/ping` with no token; since D-0033 the route requires an Admin JWT, so it gets 401 and `make verify-integration` fails.
-- Impact: AC-FND-05 end-to-end path is not verified; integration suite red.
-- Proposed fix: Seed an Admin (as in test_auth_tokens_live) and send its bearer token in the test.
-- Target: next task touching worker or a small fix task.    Status: Open
 
 ### TD-0026 Chunked uploads are spooled fully before the size check
 - Type: security    Severity: low    Introduced: 2026-12-07, Ingestion/upload-api/005 (`modules/ingestion/api.py` limit_request_size)

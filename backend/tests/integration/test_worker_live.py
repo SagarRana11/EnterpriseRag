@@ -9,6 +9,10 @@ from arq import Worker
 from fastapi.testclient import TestClient
 
 from app.core import queue as queue_mod
+from tests.integration.test_auth_schema_live import migrated
+from tests.integration.test_ingestion_upload_live import EMAIL, PASSWORD
+
+__all__ = ["migrated"]
 
 pytestmark = pytest.mark.integration
 
@@ -29,7 +33,7 @@ def _run_worker(queue_name: str) -> None:
 
 
 def test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, migrated: None
 ) -> None:
     # Isolated queue so a running dev worker cannot take the job.
     queue_name = f"test:{uuid.uuid4()}"
@@ -41,9 +45,14 @@ def test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result(
         return q
 
     monkeypatch.setattr(queue_mod, "create_queue", create_isolated)
+    # /internal/jobs requires an Admin JWT since D-0033 (TD-0024).
+    monkeypatch.setenv("ADMIN_EMAIL", EMAIL)
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     from app.main import app
 
     with TestClient(app) as client:
+        login = client.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
+        client.headers["Authorization"] = f"Bearer {login.json()['access_token']}"
         resp = client.post("/internal/jobs/ping")
         assert resp.status_code == 202, resp.text
         job_id = resp.json()["job_id"]

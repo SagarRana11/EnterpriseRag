@@ -7,11 +7,15 @@ from fastapi.testclient import TestClient
 
 from app.core.config import load_settings
 from app.core.health import build_checks, run_checks
+from tests.integration.test_auth_schema_live import migrated
+
+__all__ = ["migrated"]
 
 pytestmark = pytest.mark.integration
 
 
-def test_ac_fnd_02_ac_fnd_12_live_all_up() -> None:
+def test_ac_fnd_02_ac_fnd_12_live_all_up(migrated: None) -> None:
+    # Startup seeds the admin when ADMIN_EMAIL is set, so the schema must exist (TD-0036).
     from app.main import app
 
     with TestClient(app) as client:

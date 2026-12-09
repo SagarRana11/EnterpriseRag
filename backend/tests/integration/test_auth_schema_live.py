@@ -73,7 +73,9 @@ def test_ac_auth_01_downgrade_removes_tables_and_enum(migrated: None) -> None:
     command.downgrade(CFG, "0001_baseline")
     tables = _run(
         "SELECT table_name FROM information_schema.tables "
-        "WHERE table_name IN ('tenants','users','refresh_tokens')"
+        # Own schema only: the stack's Langfuse has its own `langfuse.users` (TD-0036).
+        "WHERE table_schema = current_schema() "
+        "AND table_name IN ('tenants','users','refresh_tokens')"
     )
     enums = _run("SELECT 1 FROM pg_type WHERE typname = 'user_role'")
     assert tables == [] and enums == []
