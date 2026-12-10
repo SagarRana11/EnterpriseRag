@@ -1,0 +1,87 @@
+"""Per-check report derived from stored version fields (FR-ING-17, AC-ING-12; design
+docs/superpowers/specs/2026-12-09-upload-check-report-design.md). No per-check state is
+stored: the pipeline order malware → parse → injection detect → PII redact → quarantine or
+ready lets each status imply which checks ran."""
+
+from app.modules.ingestion.models import VersionStatus
+from app.modules.ingestion.schemas import CheckResult, CheckState
+
+S = VersionStatus
+
+
+def _rule(reason: str) -> str:
+    # quarantine_reason is "Prompt-injection rule matched: <rule>" (pipeline.py).
+    return reason.rsplit(": ", 1)[-1] or "unknown"
+
+
+def _pii(entities: list[str]) -> CheckResult:
+    if entities:
+        return CheckResult(
+            name="pii", result="issue_found", detail="PII redacted: " + ", ".join(sorted(entities))
+        )
+    return CheckResult(name="pii", result="passed")
+
+
+def compute_checks(
+    status: VersionStatus,
+    attempts: int,
+    error: str | None,
+    quarantine_reason: str | None,
+    pii_entities: list[str],
+) -> list[CheckResult]:
+    def c(name: str, result: CheckState, detail: str | None = None) -> CheckResult:
+        return CheckResult(name=name, result=result, detail=detail)  # type: ignore[arg-type]
+
+    # The scan is skipped once a parse run started, so attempts > 0 means it passed.
+    scanned = attempts > 0
+    status = S(status)
+    if status in (S.PENDING, S.PROCESSING):
+        return [
+            c("malware", "passed" if scanned else "pending"),
+            c("parsing", "pending"),
+            c("prompt_injection", "pending"),
+            c("pii", "pending"),
+        ]
+    if status == S.REJECTED and quarantine_reason is None:
+        return [
+            c("malware", "issue_found", "Malware detected"),
+            c("parsing", "not_run"),
+            c("prompt_injection", "not_run"),
+            c("pii", "not_run"),
+        ]
+    if status == S.FAILED and not scanned:
+        # Failed before any parse run: the original went missing during the scan.
+        return [
+            c("malware", "failed", error),
+            c("parsing", "not_run"),
+            c("prompt_injection", "not_run"),
+            c("pii", "not_run"),
+        ]
+    if status == S.FAILED:
+        return [
+            c("malware", "passed"),
+            c("parsing", "failed", error),
+            c("prompt_injection", "not_run"),
+            c("pii", "not_run"),
+        ]
+    if status == S.REJECTED:  # Admin rejected after quarantine (D-0050)
+        injection = c(
+            "prompt_injection",
+            "issue_found",
+            f"Rule {_rule(quarantine_reason or '')} matched; rejected by Admin",
+        )
+    elif status == S.QUARANTINED:
+        injection = c(
+            "prompt_injection",
+            "issue_found",
+            f"Rule {_rule(quarantine_reason or '')} matched; awaiting Admin decision",
+        )
+    elif quarantine_reason:  # ready after Admin approval
+        injection = c(
+            "prompt_injection",
+            "passed",
+            f"Rule {_rule(quarantine_reason)} matched; approved by Admin",
+        )
+    else:
+        injection = c("prompt_injection", "passed")
+    return [c("malware", "passed"), c("parsing", "passed"), injection, _pii(pii_entities)]

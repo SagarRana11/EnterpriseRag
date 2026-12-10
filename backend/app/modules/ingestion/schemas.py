@@ -10,6 +10,19 @@ SourceName = Literal["upload", "gdrive"]
 StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", "rejected"]
 
 
+CheckName = Literal["malware", "parsing", "prompt_injection", "pii"]
+CheckState = Literal["pending", "passed", "issue_found", "not_run", "failed"]
+
+
+class CheckResult(BaseModel):
+    """One ingestion check's outcome (FR-ING-17). `detail` names rules or entity types
+    only, never content or PII values (NFR-ING-04)."""
+
+    name: CheckName
+    result: CheckState
+    detail: str | None = None
+
+
 class VersionOut(BaseModel):
     id: uuid.UUID
     document_id: uuid.UUID
@@ -26,6 +39,7 @@ class VersionOut(BaseModel):
     quarantine_reason: str | None
     created_at: datetime
     updated_at: datetime
+    checks: list[CheckResult]
 
 
 class DocumentOut(BaseModel):

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.core.config import Settings
 from app.core.logging import security_logger
 from app.modules.auth.schemas import CurrentUser
+from app.modules.ingestion.checks import compute_checks
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
 from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
@@ -73,6 +74,13 @@ def _version_out(v: DocumentVersion) -> VersionOut:
         quarantine_reason=v.quarantine_reason,
         created_at=v.created_at,
         updated_at=v.updated_at,
+        checks=compute_checks(
+            VersionStatus(v.status),
+            v.attempts,
+            v.error,
+            v.quarantine_reason,
+            list(v.pii_entities or []),
+        ),
     )
 
 

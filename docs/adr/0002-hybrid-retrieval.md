@@ -5,7 +5,7 @@
 - Date: 2026-12-03
 - Accepted by / on: sagar rana / 2026-12-03 (D-0008)
 - Related specs: none yet
-- Supersedes / Superseded by: -
+- Supersedes / Superseded by: keyword index (`rank_bm25`) superseded by [ADR-0005](0005-keyword-index-qdrant-sparse.md)
 
 ## Context
 Owner chose Qdrant, OpenAI embeddings, `rank_bm25`, Cohere reranking (D-0002).

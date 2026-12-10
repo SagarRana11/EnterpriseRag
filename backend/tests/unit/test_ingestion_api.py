@@ -178,3 +178,12 @@ def test_ac_ing_07_quarantine_decision_over_http(client: TestClient, fakes: Fake
     assert (
         client.post(missing, json={"decision": "reject"}, headers=_auth(ADMIN)).status_code == 404
     )
+
+
+def test_ac_ing_12_detail_has_checks(client: TestClient) -> None:
+    up = client.post("/documents", files={"file": ("a.txt", b"x")}, headers=_auth(ADMIN))
+    detail = client.get(f"/documents/{up.json()['document_id']}", headers=_auth(ADMIN)).json()
+    checks = detail["latest_version"]["checks"]
+    assert [c["name"] for c in checks] == ["malware", "parsing", "prompt_injection", "pii"]
+    assert {c["result"] for c in checks} == {"pending"}
+    assert all("checks" in v for v in detail["versions"])
