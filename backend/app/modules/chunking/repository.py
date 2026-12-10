@@ -25,6 +25,9 @@ class ChunkingRepository(Protocol):
     async def add(self, state: ChunkIndexState) -> None: ...
     async def remove(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None: ...
     async def stuck(self, before: datetime) -> list[ChunkIndexState]: ...
+    async def tenant_states(self, tenant_id: uuid.UUID) -> list[ChunkIndexState]: ...
+    async def tenants(self) -> list[uuid.UUID]: ...
+    async def commit(self) -> None: ...
 
 
 class SqlChunkingRepository:
@@ -84,4 +87,17 @@ class SqlChunkingRepository:
                 ChunkIndexState.updated_at < before,
             )
         )
+        return list(rows)
+
+    async def commit(self) -> None:
+        await self._s.commit()
+
+    async def tenant_states(self, tenant_id: uuid.UUID) -> list[ChunkIndexState]:
+        rows = await self._s.scalars(
+            select(ChunkIndexState).where(ChunkIndexState.tenant_id == tenant_id)
+        )
+        return list(rows)
+
+    async def tenants(self) -> list[uuid.UUID]:
+        rows = await self._s.scalars(select(ChunkIndexState.tenant_id).distinct())
         return list(rows)

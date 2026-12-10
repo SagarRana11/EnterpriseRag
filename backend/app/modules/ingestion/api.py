@@ -37,6 +37,7 @@ from app.modules.ingestion.schemas import (
     GdriveFolderIn,
     GdriveFolderOut,
     GdriveImportIn,
+    ParsedDocument,
     QuarantineDecision,
     SyncAccepted,
     UploadAccepted,
@@ -78,9 +79,20 @@ def get_enqueuer(request: Request) -> service.Enqueuer:
     return ArqEnqueuer(request)
 
 
+def get_index_notifier(request: Request) -> service.IndexNotifier:
+    # Set by main.py (chunking implementation); absent in tests that build their own app.
+    notifier: service.IndexNotifier = getattr(
+        request.app.state, "index_notifier", service.NULL_NOTIFIER
+    )
+    return notifier
+
+
 Repo = Annotated[IngestionRepository, Depends(get_repo)]
 Store = Annotated[ObjectStore, Depends(get_store)]
 Queue = Annotated[service.Enqueuer, Depends(get_enqueuer)]
+Notifier = Annotated[service.IndexNotifier, Depends(get_index_notifier)]
+
+
 Admin = Annotated[CurrentUser, Depends(require_admin)]
 Config = Annotated[Settings, Depends(get_settings)]
 
@@ -170,6 +182,16 @@ async def get_document(document_id: uuid.UUID, repo: Repo, admin: Admin) -> Docu
         raise _not_found() from exc
 
 
+@router.get("/{document_id}/versions/{version_id}/parsed")
+async def get_parsed(
+    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, store: Store, admin: Admin
+) -> ParsedDocument:
+    try:
+        return await service.get_parsed(repo, store, admin, document_id, version_id)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+
+
 @router.get("/{document_id}/versions/{version_id}/original")
 async def download_original(
     document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, store: Store, admin: Admin
@@ -193,9 +215,11 @@ async def download_original(
 
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_document(document_id: uuid.UUID, repo: Repo, admin: Admin) -> None:
+async def delete_document(
+    document_id: uuid.UUID, repo: Repo, admin: Admin, notifier: Notifier
+) -> None:
     try:
-        await service.delete_document(repo, admin, document_id)
+        await service.delete_document(repo, admin, document_id, notifier)
     except service.NotFoundError as exc:
         raise _not_found() from exc
 
@@ -220,10 +244,11 @@ async def quarantine_decision(
     repo: Repo,
     store: Store,
     admin: Admin,
+    notifier: Notifier,
 ) -> VersionOut:
     try:
         return await service.decide_quarantine(
-            repo, store, admin, document_id, version_id, body.decision == "approve"
+            repo, store, admin, document_id, version_id, body.decision == "approve", notifier
         )
     except service.NotFoundError as exc:
         raise _not_found() from exc

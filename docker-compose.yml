@@ -169,7 +169,7 @@ services:
     mem_limit: 256m
 
   qdrant:
-    # Pinned (D-0066): sparse vectors + IDF modifier; keep in step with qdrant-client.
+    # Pinned (D-0068): sparse vectors + IDF modifier; keep in step with qdrant-client.
     image: qdrant/qdrant:v1.20.3
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6333}:6333"

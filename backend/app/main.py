@@ -11,7 +11,7 @@ from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.metrics import metrics_middleware
 from app.core.metrics import router as metrics_router
-from app.core.queue import close_queue, require_non_prod
+from app.core.queue import close_queue, queue_from_state, require_non_prod
 from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
@@ -19,6 +19,7 @@ from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
 from app.modules.auth.service import require_admin, require_user, seed_admin
+from app.modules.chunking.service import ArqIndexNotifier
 from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
@@ -45,6 +46,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         await seed_admin(app.state.db_engine, settings)  # FR-AUTH-02
     app.state.queue = None
     app.state.queue_lock = asyncio.Lock()
+    # FR-CHK-01/02: ingestion sends index events through this (C-ARCH-1 wiring).
+    app.state.index_notifier = ArqIndexNotifier(lambda: queue_from_state(app.state))
     try:
         yield
     finally:

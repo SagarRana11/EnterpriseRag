@@ -25,6 +25,7 @@ from app.modules.ingestion.connectors import (
 )
 from app.modules.ingestion.gdrive import TokenCipher, google_drive_factory
 from app.modules.ingestion.models import VersionStatus
+from app.modules.ingestion.notify import NULL_NOTIFIER
 from app.modules.ingestion.parsing import DoclingParser
 from app.modules.ingestion.pipeline import PipelineDeps, RetryLater, process_version
 from app.modules.ingestion.redaction import PresidioRedactor
@@ -86,6 +87,8 @@ def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
         parser=ctx["parser"],
         injection=ctx["injection"],
         redactor=ctx["redactor"],
+        # Set by worker.py (chunking implementation, FR-CHK-01).
+        notifier=ctx.get("index_notifier", NULL_NOTIFIER),
     )
 
 

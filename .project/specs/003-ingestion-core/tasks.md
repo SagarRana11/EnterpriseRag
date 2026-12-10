@@ -92,3 +92,9 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: schemas `CheckResult`, service mapping function, tests
   - Verify: cd backend && uv run pytest -k ac_ing_12
   - Evidence: 2026-12-09. checks.py `compute_checks` (pure; status + attempts + error + quarantine_reason + pii_entities → 4 `CheckResult` in order malware, parsing, prompt_injection, pii); schemas `CheckResult`, `VersionOut.checks`; service `_version_out` fills it, so detail, latest_version and quarantine-decision responses carry it. Unit test_ingestion_checks 11 cases (pending, processing after scan, malware, Admin rejected, parse failed, failed before scan, retries exhausted, quarantined, ready clean/PII/approved) + API detail test: pytest -k ac_ing_12 14 passed. make verify backend steps pass (unit 431). Evaluator 1 round: PASS, 0 blocker/major; minors fixed (failed with attempts 0 → malware failed, `_rule` fallback, extra case); approved-after-quarantine kept as passed + detail per design.
+- [x] Ingestion/parsed-output/015 Admin route for a version's parsed.json
+  - Covers: FR-ING-18, AC-ING-13
+  - Depends on: Ingestion/check-report/014
+  - Output: service `get_parsed`, api route, tests
+  - Verify: cd backend && uv run pytest -k "fr_ing_18 or ac_ing_02"
+  - Evidence: 2026-12-10. service.get_parsed (tenant-scoped version lookup, parsed_key, ObjectNotFoundError/ValidationError → NotFoundError) and `GET /documents/{id}/versions/{vid}/parsed` returning `ParsedDocument`. Test test_fr_ing_18_parsed_output_admin_only (404 before parse, 200 with redacted text, 403 non-Admin, 404 unknown version); AC-ING-02 sweep now 9 routes; rejected version 404 even if its object remains. Evaluator PASS (minors fixed: rejected → 404, element cap in frontend). Unit suite 497 passed.

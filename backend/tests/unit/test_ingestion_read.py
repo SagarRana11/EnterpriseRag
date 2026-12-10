@@ -157,3 +157,15 @@ async def test_fr_ing_16_limit_is_clamped() -> None:
     await _make_ready(env, b"one", "a")
     await _make_ready(env, b"two", "b")
     assert len(await service._ready_versions(env.repo, TENANT, None, 0)) == 1
+
+
+@sync
+async def test_fr_ing_16_active_version_without_parsed_read() -> None:
+    env = Env()
+    doc_id, version_id = await _make_ready(env, b"v1", "x")
+    env.store.objects.clear()  # parsed.json gone: version still reported (spec 004)
+    ref = await service._active_version(env.repo, TENANT, doc_id)
+    assert ref is not None and (ref.version_id, ref.version) == (version_id, 1)
+    assert await service._active_version(env.repo, uuid.uuid4(), doc_id) is None
+    env.repo.documents[doc_id].deleted_at = datetime.now(UTC)
+    assert await service._active_version(env.repo, TENANT, doc_id) is None

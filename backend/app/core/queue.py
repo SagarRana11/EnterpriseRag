@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from arq import create_pool
 from arq.connections import ArqRedis, RedisSettings
@@ -29,8 +29,11 @@ async def enqueue_ping(queue: ArqRedis) -> str:
 
 
 async def get_queue(request: Request) -> ArqRedis:
+    return await queue_from_state(request.app.state)
+
+
+async def queue_from_state(state: Any) -> ArqRedis:
     # Lazy so the API starts with Redis down and /health can report it (D-0025).
-    state = request.app.state
     async with state.queue_lock:
         if getattr(state, "queue", None) is None:
             state.queue = await create_queue(state.settings)

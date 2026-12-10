@@ -1,7 +1,7 @@
 # Spec: Ingestion core
 
 Feature code: ING
-Status: Implemented (D-0066; FR-ING-17 added D-0064; first Implemented D-0061; approved D-0041)
+Status: Implemented (D-0067 adds FR-ING-18, done same session; D-0066; FR-ING-17 added D-0064; first Implemented D-0061; approved D-0041)
 Approved by: sagar rana      Approved on: 2026-12-07 (D-0041)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md)
 
@@ -35,6 +35,7 @@ Chunking, embedding, indexing (milestone 4). Audio/video (milestone 12). Table-a
 - FR-ING-15: Security events: upload, malware rejected, quarantine, quarantine decision, Drive connect/disconnect, document deleted.
 - FR-ING-16: `ingestion.service` exposes a typed interface for milestone 4 to read parsed output of the active version (C-ARCH-2).
 - FR-ING-17 (amendment, D-0064): every `VersionOut` carries `checks`: one `CheckResult` (`name` ∈ {malware, parsing, prompt_injection, pii}; `result` ∈ {pending, passed, issue_found, not_run, failed}; safe `detail` or null) per ingestion check, computed from stored fields (no migration) per the mapping in [design](../../../docs/superpowers/specs/2026-12-09-upload-check-report-design.md). Details carry rule names and entity types only (NFR-ING-04).
+- FR-ING-18 (amendment, D-0067): `GET /documents/{id}/versions/{vid}/parsed` (Admin, tenant-scoped) returns the version's redacted parsed.json as `ParsedDocument`; 404 when it does not exist (not parsed yet, failed, malware or Admin rejected) or cannot be read.
 
 ## Non-functional requirements
 - NFR-ING-01: All rows, objects and jobs carry `tenant_id`; queries filter by caller's `tenant_id` (D-0032).
@@ -77,6 +78,7 @@ Admin JWT on all endpoints (C-SEC-2). Tenant isolation by `tenant_id`. Malware s
 - AC-ING-10: Drive sync (mocked Google API) creates documents, new versions on change, skips unchanged.
 - AC-ING-11: Other tenant's document returns 404.
 - AC-ING-12: For each version state (pending, processing after scan, malware rejected, Admin rejected, failed, quarantined, ready with and without PII, ready after Admin approval) `checks` matches the design mapping, and no detail contains document text or PII values.
+- AC-ING-13: Admin gets the parsed output of a parsed version (redacted text); 404 before parsing and for an unknown version; non-Admin 403.
 - AC-ING-12: `make check-compose` passes with the new services.
 
 ## Dependencies

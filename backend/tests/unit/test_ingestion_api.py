@@ -76,7 +76,7 @@ def test_ac_ing_02_non_admin_forbidden_on_every_ingestion_route(client: TestClie
             resp = client.request(method, url, headers=_auth(USER))
             assert resp.status_code == 403, (method, path)
             checked += 1
-    assert checked == 8
+    assert checked == 9  # + parsed output (FR-ING-18)
 
 
 def test_fr_ing_03_upload_returns_202_and_enqueues(client: TestClient, fakes: Fakes) -> None:
@@ -187,3 +187,45 @@ def test_ac_ing_12_detail_has_checks(client: TestClient) -> None:
     assert [c["name"] for c in checks] == ["malware", "parsing", "prompt_injection", "pii"]
     assert {c["result"] for c in checks} == {"pending"}
     assert all("checks" in v for v in detail["versions"])
+
+
+def test_fr_ing_18_parsed_output_admin_only(client: TestClient, fakes: Fakes) -> None:
+    from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
+    from app.modules.ingestion.storage import parsed_key
+
+    up = client.post("/documents", files={"file": ("a.txt", b"x")}, headers=_auth(ADMIN)).json()
+    doc, vid = up["document_id"], up["version_id"]
+    url = f"/documents/{doc}/versions/{vid}/parsed"
+    assert client.get(url, headers=_auth(ADMIN)).status_code == 404  # not parsed yet
+
+    parsed = ParsedDocument(
+        page_count=1,
+        elements=[ParsedElement(kind="text", text="Hello <EMAIL_ADDRESS>", page=1, section=["A"])],
+    )
+    v = next(iter(fakes.repo.versions_by_id.values()))
+    fakes.store.objects[parsed_key(v.tenant_id, v.document_id, v.version)] = (
+        parsed.model_dump_json().encode(),
+        "application/json",
+    )
+    resp = client.get(url, headers=_auth(ADMIN))
+    assert resp.status_code == 200
+    assert resp.json()["elements"][0]["text"] == "Hello <EMAIL_ADDRESS>"
+    assert client.get(url, headers=_auth(USER)).status_code == 403
+    other = f"/documents/{doc}/versions/{uuid.uuid4()}/parsed"
+    assert client.get(other, headers=_auth(ADMIN)).status_code == 404
+
+
+def test_fr_ing_18_rejected_version_is_404_even_if_object_remains(
+    client: TestClient, fakes: Fakes
+) -> None:
+    from app.modules.ingestion.storage import parsed_key
+
+    up = client.post("/documents", files={"file": ("a.txt", b"x")}, headers=_auth(ADMIN)).json()
+    v = next(iter(fakes.repo.versions_by_id.values()))
+    fakes.store.objects[parsed_key(v.tenant_id, v.document_id, v.version)] = (
+        b'{"schema_version":1,"page_count":1,"elements":[]}',
+        "application/json",
+    )
+    v.status = VersionStatus.REJECTED  # delete of parsed.json failed on reject
+    url = f"/documents/{up['document_id']}/versions/{up['version_id']}/parsed"
+    assert client.get(url, headers=_auth(ADMIN)).status_code == 404

@@ -17,6 +17,21 @@ from app.core.logging import security_logger
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion.checks import compute_checks
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
+
+# Re-exported: other modules and the wiring files use these via ingestion.service.
+from app.modules.ingestion.notify import (
+    NULL_NOTIFIER as NULL_NOTIFIER,
+)
+from app.modules.ingestion.notify import (
+    IndexNotifier as IndexNotifier,
+)
+from app.modules.ingestion.notify import (
+    NullNotifier as NullNotifier,
+)
+from app.modules.ingestion.notify import (
+    notify_activated,
+    notify_deleted,
+)
 from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
 from app.modules.ingestion.schemas import (
@@ -243,8 +258,31 @@ async def open_original(
     return _version_out(version), stream
 
 
+async def get_parsed(
+    repo: IngestionRepository,
+    store: ObjectStore,
+    admin: CurrentUser,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+) -> ParsedDocument:
+    """FR-ING-18 (D-0067): a version's redacted parsed.json for the Admin. Missing (not
+    parsed yet, rejected, failed) or unreadable → NotFoundError."""
+    version = await repo.version(admin.tenant_id, document_id, version_id)
+    # Rejected output is withdrawn even if deleting its object failed (D-0050).
+    if version is None or VersionStatus(version.status) == VersionStatus.REJECTED:
+        raise NotFoundError(version_id)
+    try:
+        raw = await store.get_bytes(parsed_key(admin.tenant_id, document_id, version.version))
+        return ParsedDocument.model_validate_json(raw)
+    except (ObjectNotFoundError, ValidationError):
+        raise NotFoundError(version_id) from None
+
+
 async def delete_document(
-    repo: IngestionRepository, admin: CurrentUser, document_id: uuid.UUID
+    repo: IngestionRepository,
+    admin: CurrentUser,
+    document_id: uuid.UUID,
+    notifier: IndexNotifier = NULL_NOTIFIER,
 ) -> None:
     """BR-ING-04: only an Admin deletes, and only here. Soft delete; objects are kept."""
     document = await repo.document_for_update(admin.tenant_id, document_id)
@@ -253,6 +291,7 @@ async def delete_document(
     document.deleted_at = datetime.now(UTC)
     await repo.commit()
     event("document_deleted", user_id=admin.id, document_id=document_id)
+    await notify_deleted(notifier, admin.tenant_id, document_id)  # FR-CHK-02
 
 
 async def retry_version(
@@ -285,6 +324,7 @@ async def decide_quarantine(
     document_id: uuid.UUID,
     version_id: uuid.UUID,
     approve: bool,
+    notifier: IndexNotifier = NULL_NOTIFIER,
 ) -> VersionOut:
     """FR-ING-10 (D-0039): approve → `ready` (active if newest, FR-ING-04); reject →
     `rejected`, original kept, parsed.json deleted (D-0050)."""
@@ -295,6 +335,7 @@ async def decide_quarantine(
     if version.status != VersionStatus.QUARANTINED:
         await repo.rollback()
         raise ConflictError("only quarantined versions can be decided")
+    activated = False
     if approve:
         # Same lock order as the pipeline: version, then document.
         document = await repo.document_for_update(admin.tenant_id, document_id)
@@ -309,6 +350,7 @@ async def decide_quarantine(
         version.status = VersionStatus.READY
         if should_activate(current, version):
             document.active_version_id = version.id
+            activated = True
     else:
         version.status = VersionStatus.REJECTED
     out = _version_out(version)
@@ -320,6 +362,8 @@ async def decide_quarantine(
         version_id=version_id,
         decision="approve" if approve else "reject",
     )
+    if activated:
+        await notify_activated(notifier, admin.tenant_id, document_id)  # FR-CHK-01
     if not approve:
         key = parsed_key(version.tenant_id, version.document_id, version.version)
         try:
@@ -359,6 +403,23 @@ async def _ready_versions(
         )
         for d, v in rows
     ]
+
+
+async def _active_version(
+    repo: IngestionRepository, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> ReadyVersionRef | None:
+    document = await repo.document(tenant_id, document_id)
+    if document is None or document.active_version_id is None:
+        return None
+    version = await repo.version(tenant_id, document_id, document.active_version_id)
+    if version is None:
+        return None
+    return ReadyVersionRef(
+        document_id=document_id,
+        version_id=version.id,
+        version=version.version,
+        changed_at=document.updated_at,
+    )
 
 
 async def _active_parsed(
@@ -412,6 +473,14 @@ class IngestionReader:
     def __init__(self, engine: AsyncEngine, settings: Settings) -> None:
         self._engine = engine
         self._store = S3ObjectStore.from_settings(settings)
+
+    async def get_active_version(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> ReadyVersionRef | None:
+        """Active version of a live document, without reading parsed.json (spec 004:
+        tells a deleted or version-less document apart from unreadable parsed output)."""
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            return await _active_version(SqlIngestionRepository(session), tenant_id, document_id)
 
     async def get_active_parsed(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID

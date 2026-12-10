@@ -9,6 +9,7 @@ from pydantic import SecretStr
 from app.core.config import Settings
 from app.core.jobs import ping
 from app.core.queue import PING_JOB, redis_settings
+from app.modules.chunking.service import INDEX_JOB, UNINDEX_JOB
 from app.modules.ingestion.connectors import IMPORT_JOB, SYNC_JOB
 from app.modules.ingestion.service import INGEST_JOB
 
@@ -55,9 +56,9 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
     worker = importlib.reload(importlib.import_module("app.worker"))
     # Plain coroutines or arq `func` wrappers (ingestion job, Ingestion/008).
     names = [getattr(f, "name", None) or f.__name__ for f in worker.WorkerSettings.functions]
-    assert names == [PING_JOB, INGEST_JOB, SYNC_JOB, IMPORT_JOB]
+    assert names == [PING_JOB, INGEST_JOB, SYNC_JOB, IMPORT_JOB, INDEX_JOB, UNINDEX_JOB]
     crons = [c.name for c in worker.WorkerSettings.cron_jobs]
-    assert crons == ["cron:sweep", "cron:gdrive_poll"]
+    assert crons == ["cron:sweep", "cron:gdrive_poll", "cron:sweep_job"]
     assert worker.WorkerSettings.max_jobs == 1  # D-0055
     assert worker.WorkerSettings.redis_settings.host == "cache"
 

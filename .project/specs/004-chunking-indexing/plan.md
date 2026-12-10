@@ -5,7 +5,7 @@ New module `app/modules/chunking` (ADR-0001): `service.py`, `schemas.py` (public
 
 Adapters (C-ARCH-3), Protocol + real + fake each:
 - `Embedder`: OpenAI `text-embedding-3-small` via `openai` SDK, batches of ≤100 (NFR-CHK-03).
-- `SparseEncoder`: FastEmbed `Qdrant/bm25` (D-0066); Qdrant collection uses the IDF modifier on the sparse vector.
+- `SparseEncoder`: FastEmbed `Qdrant/bm25` (D-0068); Qdrant collection uses the IDF modifier on the sparse vector.
 - `VectorStore`: `qdrant-client` async; one collection `chunks` (named vectors `dense` 1536 cosine, sparse `bm25` IDF), payload indexes on `tenant_id`, `document_id`, `version_id` (keyword). Every filter includes `tenant_id` (NFR-CHK-01).
 
 Chunker (pure, `chunker.py`): group `ParsedDocument.elements` by `section`; heading text prefixes its section; recursive split paragraph → sentence → word → hard token split; 512 tokens / 64 overlap via `tiktoken` `cl100k_base` (FR-CHK-03); tables: one chunk if ≤512, else split by rows with header row repeated. Page range from element pages.
@@ -43,7 +43,7 @@ Revision `0005_chunk_index`: table `chunk_index_state` (tenant_id, document_id P
 `OPENAI_API_KEY` (SecretStr, required for live embedding), `EMBED_MODEL=text-embedding-3-small`, `EMBED_DIM=1536`, `EMBED_BATCH=100`, `QDRANT_COLLECTION=chunks`, `CHUNK_TOKENS=512`, `CHUNK_OVERLAP=64`, `INDEX_MAX_RETRIES=3`, `INDEX_SWEEP_MINUTES=5`.
 
 ## Integration points
-Qdrant v1.20.3 (D-0066); OpenAI embeddings API; Arq/Redis; Postgres; ingestion `IngestionReader`.
+Qdrant v1.20.3 (D-0068); OpenAI embeddings API; Arq/Redis; Postgres; ingestion `IngestionReader`.
 
 ## Implementation sequence
 001 → 002 → 003 (B1) → 004 → 005 → 006 (B2) → 007 → 008 (B3).

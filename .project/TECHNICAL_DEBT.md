@@ -8,6 +8,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0038 Index event can be dropped while an index job for the same document runs
+- Type: architecture    Severity: low    Introduced: 2026-12-10, Chunking/ingestion-hooks/006
+- Description: index jobs use job id `index:{document_id}`; Arq ignores an enqueue with that id while the job is running. A version activated after the job's final active-version check is not indexed by that event.
+- Impact: the previous version stays `indexed` (searchable) until the next chunking sweep, at most `INDEX_SWEEP_MINUTES` (default 5) later (FR-CHK-11).
+- Proposed fix: on job end, re-check the active version and re-enqueue if it changed; or per-version job ids with a per-document lock.
+- Target: Phase 2 queue ADR (D-0053) or retrieval milestone if the window matters.    Status: Open
+
 ### TD-0007 `make verify-integration` runs migrations against whatever `.env` names
 - Type: tooling    Severity: medium    Introduced: 2026-12-04, Foundation/alembic-setup/004
 - Description: The target loads `../.env`; a developer `.env` pointing at another project's Postgres gets upgrade/downgrade run against it.
@@ -102,7 +109,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: `qdrant/qdrant:latest`; Qdrant version is TBD - Requires confirmation in tech-stack.
 - Impact: Non-reproducible local stack; client/server version drift.
 - Proposed fix: Owner picks a Qdrant version; pin image tag and record in tech-stack.md.
-- Target: Foundation/compose-stack/009.    Status: Resolved (2026-12-09, Chunking/deps-and-settings/001): image pinned to `qdrant/qdrant:v1.20.3` (D-0066), recorded in tech-stack.md; `qdrant-client` 1.20.0.
+- Target: Foundation/compose-stack/009.    Status: Resolved (2026-12-09, Chunking/deps-and-settings/001): image pinned to `qdrant/qdrant:v1.20.3` (D-0068), recorded in tech-stack.md; `qdrant-client` 1.20.0.
 
 ### TD-0036 Two integration tests fail on the owner stack while the host API runs
 - Type: test    Severity: medium    Introduced: found 2026-12-09, Ingestion/service-interface/012 (D-0058 switched integration to the owner stack)

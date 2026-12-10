@@ -3,6 +3,7 @@
 import enum
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
@@ -30,3 +31,23 @@ class IndexState(BaseModel):
     error: str | None
     attempts: int
     updated_at: datetime
+
+
+class ChunkPayload(BaseModel):
+    """Payload of one Qdrant point (FR-CHK-04); retrieval reads it (FR-CHK-12)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    tenant_id: uuid.UUID
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    chunk_index: int
+    text: str
+    section: list[str]
+    page_start: int | None
+    page_end: int | None
+    kind: Literal["text", "table"]
+    source: Literal["upload", "gdrive"]
+    title: str
+    filename: str

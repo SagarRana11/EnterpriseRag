@@ -8,10 +8,11 @@ job wrapper to re-run later.
 
 import logging
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
+from app.modules.ingestion.notify import NULL_NOTIFIER, IndexNotifier, notify_activated
 from app.modules.ingestion.parsing import DocumentParser, EncryptedDocumentError
 from app.modules.ingestion.redaction import PiiRedactor
 from app.modules.ingestion.repository import PipelineRepository
@@ -50,6 +51,7 @@ class PipelineDeps:
     parser: DocumentParser
     injection: InjectionDetector
     redactor: PiiRedactor
+    notifier: IndexNotifier = field(default=NULL_NOTIFIER)
 
 
 def parse_backoff_s(failures: int) -> float:
@@ -74,11 +76,11 @@ def should_activate(current: DocumentVersion | None, version: DocumentVersion) -
     return current is None or current.version < version.version
 
 
-async def _activate(deps: PipelineDeps, version: DocumentVersion) -> None:
+async def _activate(deps: PipelineDeps, version: DocumentVersion) -> bool:
     """`ready` is committed together with the active switch."""
     document = await deps.repo.document_by_id_for_update(version.document_id)
-    if document is None:
-        return
+    if document is None or document.deleted_at is not None:
+        return False
     current = (
         await deps.repo.version_by_id(document.active_version_id)
         if document.active_version_id
@@ -86,6 +88,8 @@ async def _activate(deps: PipelineDeps, version: DocumentVersion) -> None:
     )
     if should_activate(current, version):
         document.active_version_id = version.id
+        return True
+    return False
 
 
 async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionStatus | None:
@@ -172,7 +176,10 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         )
         return VersionStatus.QUARANTINED
     version.status = VersionStatus.READY
-    await _activate(deps, version)
+    activated = await _activate(deps, version)
+    tenant_id, document_id = version.tenant_id, version.document_id
     await repo.commit()
     log.info("ingestion_ready", extra=_ids(version))
+    if activated:
+        await notify_activated(deps.notifier, tenant_id, document_id)  # FR-CHK-01
     return VersionStatus.READY
