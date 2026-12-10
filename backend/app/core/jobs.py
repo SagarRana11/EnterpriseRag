@@ -1,4 +1,37 @@
+"""Shared job runtime for module jobs (D-0070): the retry signal, backoff policy and the
+translation to Arq. Module logic raises `RetryLater` and stays free of Arq."""
+
+from collections.abc import Callable, Coroutine
+from functools import wraps
 from typing import Any
+
+from arq import Retry
+
+
+class RetryLater(Exception):  # noqa: N818  # a signal, not an error
+    def __init__(self, defer_s: float) -> None:
+        super().__init__(f"retry in {defer_s}s")
+        self.defer_s = defer_s
+
+
+def backoff_s(attempt: int, base_s: float) -> float:
+    """Exponential delay before retry number `attempt` (1-based): base, 2x, 4x, ..."""
+    return float(base_s * 2 ** (attempt - 1))
+
+
+def retryable[**P, R](
+    fn: Callable[P, Coroutine[Any, Any, R]],
+) -> Callable[P, Coroutine[Any, Any, R]]:
+    """Arq job wrapper: `RetryLater` from module logic becomes `arq.Retry`."""
+
+    @wraps(fn)
+    async def job(*args: P.args, **kwargs: P.kwargs) -> R:
+        try:
+            return await fn(*args, **kwargs)
+        except RetryLater as retry:
+            raise Retry(defer=retry.defer_s) from None
+
+    return job
 
 
 async def ping(ctx: dict[str, Any]) -> str:

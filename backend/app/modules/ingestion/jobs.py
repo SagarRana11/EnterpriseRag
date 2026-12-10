@@ -6,15 +6,17 @@ Worker resources (DB engine, object store, scanner, parser) are created once in 
 
 import logging
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from arq import Retry, cron
+from arq import cron
 from arq.worker import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.db import create_engine
+from app.core.jobs import retryable
 from app.modules.ingestion.connectors import (
     IMPORT_JOB,
     SYNC_JOB,
@@ -27,7 +29,7 @@ from app.modules.ingestion.gdrive import TokenCipher, google_drive_factory
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.notify import NULL_NOTIFIER
 from app.modules.ingestion.parsing import DoclingParser
-from app.modules.ingestion.pipeline import PipelineDeps, RetryLater, process_version
+from app.modules.ingestion.pipeline import PipelineDeps, process_version
 from app.modules.ingestion.redaction import PresidioRedactor
 from app.modules.ingestion.repository import (
     GdriveRepository,
@@ -36,7 +38,7 @@ from app.modules.ingestion.repository import (
 )
 from app.modules.ingestion.scanners import ClamdScanner, HeuristicInjectionDetector
 from app.modules.ingestion.service import INGEST_JOB
-from app.modules.ingestion.storage import S3ObjectStore
+from app.modules.ingestion.storage import ObjectStore, S3ObjectStore
 
 # Docling on a large scanned PDF can take minutes; the Arq default (300 s) is too short.
 INGEST_TIMEOUT_S = 900
@@ -92,43 +94,55 @@ def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
     )
 
 
+@retryable
 async def ingest_version(ctx: dict[str, Any], version_id: str) -> str:
     async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
         repo = SqlIngestionRepository(session)
-        try:
-            status = await process_version(_deps(ctx, repo), uuid.UUID(version_id))
-        except RetryLater as retry:
-            raise Retry(defer=retry.defer_s) from None
+        status = await process_version(_deps(ctx, repo), uuid.UUID(version_id))
     return status.value if status else "missing"
 
 
-async def sweep(ctx: dict[str, Any], repo: PipelineRepository | None = None) -> dict[str, int]:
-    """Re-enqueue stale pending/processing versions; re-delete rejected originals."""
-    if repo is None:
-        async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
-            return await sweep(ctx, SqlIngestionRepository(session))
-    now = datetime.now(UTC)
+@dataclass(frozen=True)
+class SweepPlan:
+    requeue: list[uuid.UUID]
+    # (version id, original object key) of recently malware-rejected versions.
+    purge: list[tuple[uuid.UUID, str]]
+
+
+async def plan_sweep(repo: PipelineRepository, now: datetime) -> SweepPlan:
+    """Read-only: stale pending/processing versions to re-enqueue, rejected originals to
+    re-delete. Ends the transaction before the caller does network calls."""
     stale = await repo.stale_versions(VersionStatus.PENDING, now - STALE_PENDING, SWEEP_BATCH)
     stale += await repo.stale_versions(
         VersionStatus.PROCESSING, now - STALE_PROCESSING, SWEEP_BATCH
     )
     rejected = await repo.rejected_since(now - REJECTED_WINDOW, SWEEP_BATCH)
     # Copy before rollback: rollback expires ORM rows (L-0014).
-    stale_ids = [v.id for v in stale]
-    rejected_keys = [(v.id, v.object_key) for v in rejected]
-    await repo.rollback()  # read-only; end the transaction before network calls
-    for vid in stale_ids:
-        await ctx["redis"].enqueue_job(INGEST_JOB, str(vid), _job_id=job_id(vid))
+    plan = SweepPlan(requeue=[v.id for v in stale], purge=[(v.id, v.object_key) for v in rejected])
+    await repo.rollback()
+    return plan
+
+
+async def run_sweep(plan: SweepPlan, redis: Any, store: ObjectStore) -> dict[str, int]:
+    for vid in plan.requeue:
+        await redis.enqueue_job(INGEST_JOB, str(vid), _job_id=job_id(vid))
     deleted = 0
-    for vid, key in rejected_keys:
+    for vid, key in plan.purge:
         try:
             # Existence check first: a cheap HEAD instead of a delete every 5 minutes.
-            if await ctx["object_store"].exists(key):
-                await ctx["object_store"].delete(key)
+            if await store.exists(key):
+                await store.delete(key)
                 deleted += 1
         except Exception:
             log.warning("sweep_delete_failed", extra={"version_id": str(vid)})
-    return {"requeued": len(stale_ids), "rejected_deleted": deleted}
+    return {"requeued": len(plan.requeue), "rejected_deleted": deleted}
+
+
+async def sweep(ctx: dict[str, Any]) -> dict[str, int]:
+    """Cron: re-enqueue stale pending/processing versions; re-delete rejected originals."""
+    async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+        plan = await plan_sweep(SqlIngestionRepository(session), datetime.now(UTC))
+    return await run_sweep(plan, ctx["redis"], ctx["object_store"])
 
 
 class _RedisEnqueuer:

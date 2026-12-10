@@ -10,6 +10,8 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 
+from app.core.jobs import RetryLater as RetryLater
+from app.core.jobs import backoff_s
 from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.notify import NULL_NOTIFIER, IndexNotifier, notify_activated
@@ -37,12 +39,6 @@ ERR_MISSING = "Failed: the original file is missing"
 log = logging.getLogger(__name__)
 
 
-class RetryLater(Exception):  # noqa: N818  # a signal, not an error
-    def __init__(self, defer_s: float) -> None:
-        super().__init__(f"retry in {defer_s}s")
-        self.defer_s = defer_s
-
-
 @dataclass(frozen=True)
 class PipelineDeps:
     repo: PipelineRepository
@@ -56,7 +52,7 @@ class PipelineDeps:
 
 def parse_backoff_s(failures: int) -> float:
     """Delay before parse retry number `failures` (1-based): 10, 20, 40 s."""
-    return float(BACKOFF_BASE_S * 2 ** (failures - 1))
+    return backoff_s(failures, BACKOFF_BASE_S)
 
 
 def _ids(v: DocumentVersion) -> dict[str, str]:

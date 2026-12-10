@@ -276,3 +276,17 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: Confirm Docling thread safety, or set Arq `max_jobs` for parse work / add worker processes within the memory cap.
 - Update 2026-12-08: Presidio redaction is serialized the same way (`PresidioRedactor._run_lock`), and the worker runs one job at a time (`max_jobs=1`, D-0055), so ingestion throughput is one document per worker; scale by adding worker replicas.
 - Target: Ingestion/pipeline-job/008 or later.    Status: Open
+
+### TD-0039 Chunking module predates the module design rules
+- Type: architecture    Severity: medium    Introduced: 2026-12-10, architecture review (D-0070)
+- Description: chunking has its own `RetryLater`/backoff/Arq wrappers (MD-7); index lifecycle written from five indexer helpers and `reindex`, `CLEANUP_PENDING` marker in `error` (MD-10); notifier built three ways in main, worker and routes (MD-5); sweep re-lists every ready version per run, no batch cap (MD-8); `IngestionReader` built per request and read in three transactions per run.
+- Impact: lifecycle and wiring bugs have no locality; sweep cost grows with the corpus.
+- Proposed fix: after spec 004 is committed: adopt `core.jobs`; index-state lifecycle module with a `cleanup_pending` column (additive migration, backfill); one notifier factory; capped sweep plan; reader built once with a consistent snapshot.
+- Target: right after Chunking/008.    Status: Open
+
+### TD-0040 Ingestion and auth wiring gaps against the module design rules
+- Type: architecture    Severity: low    Introduced: 2026-12-10, architecture review (D-0070)
+- Description: ingestion routes (`getattr`) and `jobs._deps` (`ctx.get`) fall back to `NULL_NOTIFIER` in production (MD-5); `ingestion/notify.py` is a shallow file plus six re-export blocks in `service.py` (MD-2); Drive jobs use `repo=None` test hooks (MD-9); worker `ctx` string keys, chunking depends on ingestion startup creating `db_engine` (MD-5); `auth.service.get_settings` used by ingestion though unrelated to auth, `get_repo`/`get_rate_limiter` exported (MD-1); ingestion tests import `auth.models`/`auth.security` (MD-6).
+- Impact: wiring mistakes disable indexing silently until a sweep; cross-module coupling in tests.
+- Proposed fix: with TD-0039 (same files hold uncommitted Chunking/007 work): move `get_settings` to `core`, fold notify into service, fail-fast wiring, worker-owned engine, auth test helper, Drive jobs as logic + wrapper.
+- Target: with TD-0039.    Status: Open

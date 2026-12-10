@@ -12,14 +12,13 @@ from pwdlib.exceptions import UnknownHashError
 from pwdlib.hashers.argon2 import Argon2Hasher
 
 from app.core.config import Settings
+from app.modules.auth.schemas import MAX_PASSWORD_LENGTH as MAX_PASSWORD_LENGTH
+from app.modules.auth.schemas import MIN_PASSWORD_LENGTH as MIN_PASSWORD_LENGTH
 
 # NFR-AUTH-01: Argon2id only.
 _hasher = Argon2Hasher()
 _password_hash = PasswordHash((_hasher,))
 
-# BR-AUTH-04.
-MIN_PASSWORD_LENGTH = 12
-MAX_PASSWORD_LENGTH = 128
 
 # NFR-AUTH-04: verified against on unknown email so timing matches a real check.
 _DUMMY_HASH = _hasher.hash("dummy-password-for-timing")

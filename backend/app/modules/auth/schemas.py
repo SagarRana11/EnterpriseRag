@@ -31,8 +31,10 @@ class CurrentUser(BaseModel):
     must_change_password: bool
 
 
-# BR-AUTH-04 bounds, mirrored from security.py so invalid input fails as 422 early.
-NewPassword = Annotated[str, Field(min_length=12, max_length=128)]
+# BR-AUTH-04: single source; security.py enforces the same bounds, input fails as 422 early.
+MIN_PASSWORD_LENGTH = 12
+MAX_PASSWORD_LENGTH = 128
+NewPassword = Annotated[str, Field(min_length=MIN_PASSWORD_LENGTH, max_length=MAX_PASSWORD_LENGTH)]
 RoleName = Literal["admin", "user"]
 
 

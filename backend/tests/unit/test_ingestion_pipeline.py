@@ -264,8 +264,8 @@ async def test_sweep_requeues_stale_and_redeletes_rejected() -> None:
     env.repo.versions_by_id[rej].status = VersionStatus.REJECTED
     rej_key = env.repo.versions_by_id[rej].object_key
     redis = FakeRedis()
-    ctx = {"redis": redis, "object_store": env.store}
-    result = await jobs.sweep(ctx, env.repo)
+    plan = await jobs.plan_sweep(env.repo, datetime.now(UTC))
+    result = await jobs.run_sweep(plan, redis, env.store)
     assert {j[1] for j in redis.jobs} == {str(stale), str(stuck)}
     assert all(j[2] == jobs.job_id(uuid.UUID(j[1])) for j in redis.jobs)
     assert rej_key not in env.store.objects
@@ -363,7 +363,8 @@ async def test_ac_ing_07_reject_keeps_original_drops_parsed() -> None:
     assert original_key(TENANT, doc, 2) in env.store.objects  # D-0050
     assert parsed_key(TENANT, doc, 2) not in env.store.objects
     # The malware sweep leaves quarantine rejections alone (D-0050).
-    result = await jobs.sweep({"redis": FakeRedis(), "object_store": env.store}, env.repo)
+    plan = await jobs.plan_sweep(env.repo, datetime.now(UTC))
+    result = await jobs.run_sweep(plan, FakeRedis(), env.store)
     assert result["rejected_deleted"] == 0
     assert original_key(TENANT, doc, 2) in env.store.objects
 
