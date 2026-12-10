@@ -72,8 +72,26 @@ async def test_nfr_chk_03_batches_and_keeps_order() -> None:
 @sync
 async def test_fr_chk_05_no_key_is_unavailable() -> None:
     with pytest.raises(EmbeddingUnavailable):
-        await OpenAIEmbedder(_settings()).embed(["a"])
-    assert await OpenAIEmbedder(_settings()).embed([]) == []
+        await OpenAIEmbedder(_settings(embed_provider="openai")).embed(["a"])
+    assert await OpenAIEmbedder(_settings(embed_provider="openai")).embed([]) == []
+
+
+def test_d_0075_local_provider_uses_base_url_without_key() -> None:
+    e = OpenAIEmbedder(_settings(embed_base_url="http://ollama:11434/v1"))
+    assert e._client is not None
+    assert str(e._client.base_url).rstrip("/") == "http://ollama:11434/v1"
+    assert e._client.max_retries == 0  # FR-CHK-08: retries belong to the job
+
+
+def test_d_0075_openai_provider_ignores_base_url() -> None:
+    e = OpenAIEmbedder(
+        _settings(
+            embed_provider="openai",
+            openai_api_key=SecretStr("sk-test"),
+            embed_base_url="http://x/v1",
+        )
+    )
+    assert e._client is not None and "api.openai.com" in str(e._client.base_url)
 
 
 @sync

@@ -1,0 +1,199 @@
+"""AC-CHK-01/02/03/06 end to end through the public API: upload each format over HTTP
+(Postgres, MinIO), jobs travel through real Redis under their real job ids and run as the
+worker runs them (ClamAV, Docling, Presidio, `ArqIndexNotifier`), index into real Qdrant with
+real FastEmbed bm25. Only the OpenAI embedder is replaced (external port, no paid API in CI)."""
+
+import asyncio
+import uuid
+from collections.abc import Awaitable, Callable, Iterator
+from typing import Any
+
+import pytest
+import tiktoken
+from arq import ArqRedis, create_pool
+from arq.connections import RedisSettings
+from arq.jobs import deserialize_job
+from fastapi.testclient import TestClient
+from qdrant_client import models as qm
+
+from alembic import command
+from app import main
+from app.core.config import load_settings
+from app.modules.chunking import jobs as chunking_jobs
+from app.modules.chunking.service import (
+    INDEX_JOB,
+    UNINDEX_JOB,
+    ArqIndexNotifier,
+    index_job_id,
+    unindex_job_id,
+)
+from app.modules.chunking.vectorstore import QdrantStore
+from app.modules.ingestion import jobs
+from app.modules.ingestion.service import INGEST_JOB
+from tests.integration.test_auth_schema_live import CFG, _run
+from tests.integration.test_ingestion_e2e_live import FORMATS
+from tests.integration.test_ingestion_pipeline_live import FIXTURES
+from tests.unit.chunking_fakes import FakeEmbedder
+
+pytestmark = pytest.mark.integration
+
+EMAIL, PASSWORD = "admin@example.com", "initial-admin-pass"  # test-only
+ENC = tiktoken.get_encoding("cl100k_base")
+PAGED = {"sample.pdf", "scanned.pdf"}
+JOBS: dict[str, Callable[..., Awaitable[str]]] = {
+    INGEST_JOB: jobs.ingest_version,
+    INDEX_JOB: chunking_jobs.index_job,
+    UNINDEX_JOB: chunking_jobs.unindex_job,
+}
+
+
+class Worker:
+    """Worker resources wired as `app.worker.startup` wires them, on one event loop, with a
+    test Qdrant collection and the fake embedder."""
+
+    def __init__(self) -> None:
+        self.loop = asyncio.new_event_loop()
+        self.settings = load_settings().model_copy(
+            update={"qdrant_collection": f"test_e2e_{uuid.uuid4().hex[:8]}", "embed_dim": 8}
+        )
+        self.ctx: dict[str, Any] = {}
+        self.run(self._start())
+
+    def run[T](self, coro: Awaitable[T]) -> T:
+        return self.loop.run_until_complete(coro)
+
+    async def _start(self) -> None:
+        ctx = self.ctx
+        ctx["redis"] = await create_pool(RedisSettings.from_dsn(self.settings.redis_url))
+        await jobs.ingest_startup(ctx, self.settings)
+        await chunking_jobs.chunking_startup(ctx, self.settings)
+        ctx["index_notifier"] = ArqIndexNotifier(lambda: chunking_jobs._redis(ctx))
+        ctx["embedder"] = FakeEmbedder(dim=8)
+
+    @property
+    def store(self) -> QdrantStore:
+        store: QdrantStore = self.ctx["chunk_store"]
+        return store
+
+    def job(self, job_id: str) -> str:
+        """Take the queued job `job_id` off Redis and run it; fails if it was not queued."""
+        return self.run(self._job(job_id))
+
+    async def _job(self, job_id: str) -> str:
+        redis: ArqRedis = self.ctx["redis"]
+        raw = await redis.get(f"arq:job:{job_id}")
+        assert isinstance(raw, bytes), f"{job_id} not queued"
+        job = deserialize_job(raw)
+        await redis.delete(f"arq:job:{job_id}")
+        await redis.zrem("arq:queue", job_id)
+        return await JOBS[job.function](self.ctx, *job.args)
+
+    def close(self) -> None:
+        async def stop() -> None:
+            await self.store._c.delete_collection(self.settings.qdrant_collection)
+            await chunking_jobs.chunking_shutdown(self.ctx)
+            await jobs.ingest_shutdown(self.ctx)
+            await self.ctx["redis"].aclose()
+
+        self.run(stop())
+        self.loop.close()
+
+
+@pytest.fixture
+def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Worker]]:
+    command.downgrade(CFG, "base")
+    command.upgrade(CFG, "head")
+    monkeypatch.setenv("ADMIN_EMAIL", EMAIL)
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    worker = Worker()
+    try:
+        with TestClient(main.app) as c:
+            token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
+            c.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
+            yield c, worker
+    finally:
+        worker.close()
+        command.downgrade(CFG, "base")
+
+
+async def _points(store: QdrantStore, tenant: uuid.UUID, doc: uuid.UUID) -> list[dict[str, Any]]:
+    res, _ = await store._c.scroll(
+        store._name,
+        scroll_filter=qm.Filter(
+            must=[
+                qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant))),
+                qm.FieldCondition(key="document_id", match=qm.MatchValue(value=str(doc))),
+            ]
+        ),
+        limit=1000,
+        with_payload=True,
+    )
+    return [p.payload or {} for p in res]
+
+
+def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
+    stack: tuple[TestClient, Worker],
+) -> None:
+    client, worker = stack
+    store = worker.store
+
+    docs: dict[str, uuid.UUID] = {}
+    for name in FORMATS:
+        up = client.post("/documents", files={"file": (name, (FIXTURES / name).read_bytes())})
+        assert up.status_code == 202, (name, up.text)
+        docs[name] = uuid.UUID(up.json()["document_id"])
+        vid = uuid.UUID(up.json()["version_id"])
+        assert worker.job(jobs.job_id(vid)) == "ready", name
+    tenant = uuid.UUID(
+        str(_run("SELECT tenant_id FROM documents WHERE id = :d", {"d": docs["sample.txt"]})[0][0])
+    )
+
+    for name, doc in docs.items():
+        # FR-CHK-01: activation queued the per-document index job on Redis.
+        assert worker.job(index_job_id(doc)) == "indexed", name
+        pts = worker.run(_points(store, tenant, doc))
+        detail = client.get(f"/documents/{doc}").json()
+        assert detail["index_status"] == "indexed", name
+        assert detail["indexed_version"] == 1, name
+        assert detail["chunk_count"] == len(pts) > 0, name
+        assert all(len(ENC.encode(p["text"])) <= 512 for p in pts), name
+        assert all(isinstance(p["section"], list) for p in pts), name
+        assert {p["filename"] for p in pts} == {name}
+        if name in PAGED:
+            assert all(p["page_start"] and p["page_end"] for p in pts), name
+
+    # AC-CHK-06: chunks carry the owner tenant; another tenant's filter sees none.
+    other = uuid.uuid4()
+    for doc in docs.values():
+        assert worker.run(store.count(other, doc)) == 0
+        assert {p["tenant_id"] for p in worker.run(_points(store, tenant, doc))} == {str(tenant)}
+
+    # AC-CHK-02: a new version replaces the old one, never zero chunks in between.
+    doc = docs["sample.txt"]
+    old = {p["version_id"] for p in worker.run(_points(store, tenant, doc))}
+    seen: list[int] = []
+    orig = store.delete_other_versions
+
+    async def spy(*a: Any, **k: Any) -> None:
+        seen.append(await store.count(tenant, doc))
+        await orig(*a, **k)
+        seen.append(await store.count(tenant, doc))
+
+    store.delete_other_versions = spy  # type: ignore[method-assign]
+    v2 = client.post(
+        f"/documents/{doc}/versions",
+        files={"file": ("sample.txt", b"Version two of the sample text about invoices.\n")},
+    )
+    assert v2.status_code == 202, v2.text
+    assert worker.job(jobs.job_id(uuid.UUID(v2.json()["version_id"]))) == "ready"
+    assert worker.job(index_job_id(doc)) == "indexed"
+    assert seen and all(n > 0 for n in seen)
+    new = {p["version_id"] for p in worker.run(_points(store, tenant, doc))}
+    assert len(new) == 1 and new != old
+    assert client.get(f"/documents/{doc}").json()["indexed_version"] == 2
+
+    # AC-CHK-03: deleting through the API queues unindex, which removes every chunk.
+    assert client.delete(f"/documents/{doc}").status_code == 204
+    assert worker.job(unindex_job_id(doc)) == "removed"
+    assert worker.run(store.count(tenant, doc)) == 0
+    assert _run("SELECT 1 FROM chunk_index_state WHERE document_id = :d", {"d": doc}) == []

@@ -10,7 +10,14 @@ from tests.unit.test_ingestion_settings import ENV
 def test_fr_chk_05_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_env(monkeypatch, ENV)
     s = load_settings()
-    assert (s.embed_model, s.embed_dim, s.embed_batch) == ("text-embedding-3-small", 1536, 100)
+    # D-0075: local Qwen3-Embedding-0.6B on Ollama until OpenAI is switched on.
+    assert (s.embed_provider, s.embed_model, s.embed_dim, s.embed_batch) == (
+        "local",
+        "qwen3-embedding:0.6b",
+        1024,
+        100,
+    )
+    assert s.embed_base_url == "http://localhost:11434/v1"
     assert (s.chunk_tokens, s.chunk_overlap) == (512, 64)
     assert (s.qdrant_collection, s.index_max_retries, s.index_sweep_minutes) == ("chunks", 3, 5)
     assert s.openai_api_key is None
@@ -45,4 +52,10 @@ def test_fr_chk_05_overlap_below_chunk(
 ) -> None:
     _set_env(monkeypatch, {**ENV, "CHUNK_TOKENS": tokens, "CHUNK_OVERLAP": overlap})
     with pytest.raises(ConfigError, match="CHUNK_OVERLAP"):
+        load_settings()
+
+
+def test_d_0075_embed_provider_must_be_known(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_env(monkeypatch, {**ENV, "EMBED_PROVIDER": "cohere"})
+    with pytest.raises(ConfigError):
         load_settings()

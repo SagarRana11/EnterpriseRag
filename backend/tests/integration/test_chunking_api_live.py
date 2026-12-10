@@ -1,0 +1,155 @@
+"""Chunking/api/007 seams against real Postgres and Redis through the API: document detail
+index fields (FR-CHK-09, AC-CHK-07) and the Admin re-index route (FR-CHK-10, BR-CHK-04)."""
+
+import asyncio
+import uuid
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from arq.jobs import deserialize_job
+from fastapi.testclient import TestClient
+from redis.asyncio import Redis
+
+from alembic import command
+from app import main
+from app.core.config import load_settings
+from app.modules.chunking.indexer import CLEANUP_PENDING
+from app.modules.chunking.service import INDEX_JOB, index_job_id
+from app.modules.ingestion import api
+from tests.integration.test_auth_schema_live import CFG, _run
+from tests.unit.ingestion_fakes import FakeEnqueuer
+
+pytestmark = pytest.mark.integration
+
+EMAIL, PASSWORD = "admin@example.com", "initial-admin-pass"  # test-only
+
+
+@pytest.fixture
+def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
+    command.downgrade(CFG, "base")
+    command.upgrade(CFG, "head")
+    monkeypatch.setenv("ADMIN_EMAIL", EMAIL)
+    monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
+    # No worker here: keep ingest jobs out of the shared queue. Re-index uses real Redis.
+    main.app.dependency_overrides[api.get_enqueuer] = FakeEnqueuer
+    try:
+        with TestClient(main.app) as c:
+            token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
+            c.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
+            yield c
+    finally:
+        main.app.dependency_overrides.clear()
+        command.downgrade(CFG, "base")
+
+
+def _redis(op: str, *args: Any) -> Any:
+    async def run() -> Any:
+        r = Redis.from_url(load_settings().redis_url)
+        try:
+            return await getattr(r, op)(*args)
+        finally:
+            await r.aclose()
+
+    return asyncio.run(run())
+
+
+def _drop_job(job_id: str) -> None:
+    _redis("delete", f"arq:job:{job_id}")
+    _redis("zrem", "arq:queue", job_id)
+
+
+def _upload(client: TestClient) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
+    up = client.post("/documents", files={"file": ("a.txt", b"x")}, data={"title": "Doc"})
+    assert up.status_code == 202, up.text
+    doc, vid = uuid.UUID(up.json()["document_id"]), uuid.UUID(up.json()["version_id"])
+    tenant = uuid.UUID(str(_run("SELECT tenant_id FROM documents WHERE id = :d", {"d": doc})[0][0]))
+    return tenant, doc, vid
+
+
+def _activate(doc: uuid.UUID, vid: uuid.UUID) -> None:
+    _run("UPDATE document_versions SET status = 'ready' WHERE id = :v", {"v": vid})
+    _run("UPDATE documents SET active_version_id = :v WHERE id = :d", {"v": vid, "d": doc})
+
+
+def _state(
+    tenant: uuid.UUID, doc: uuid.UUID, vid: uuid.UUID, status: str, error: str | None
+) -> None:
+    _run(
+        "INSERT INTO chunk_index_state (document_id, tenant_id, status, indexed_version_id, "
+        "indexed_version, chunk_count, error, attempts) "
+        "VALUES (:d, :t, :s, :v, 1, 7, :e, 3)",
+        {"d": doc, "t": tenant, "s": status, "v": vid, "e": error},
+    )
+
+
+def test_fr_chk_09_detail_index_fields(client: TestClient) -> None:
+    tenant, doc, vid = _upload(client)
+    body = client.get(f"/documents/{doc}").json()
+    # No chunking state yet: fields are null, detail still loads.
+    assert (body["index_status"], body["indexed_version"], body["chunk_count"]) == (None,) * 3
+
+    # Cleanup-pending marker on an indexed document is internal, not an error.
+    _state(tenant, doc, vid, "indexed", CLEANUP_PENDING)
+    body = client.get(f"/documents/{doc}").json()
+    assert (body["index_status"], body["indexed_version"], body["chunk_count"]) == (
+        "indexed",
+        1,
+        7,
+    )
+    assert CLEANUP_PENDING not in str(body)
+
+
+def test_fr_chk_10_reindex_resets_budget_and_enqueues(client: TestClient) -> None:
+    tenant, doc, vid = _upload(client)
+    _activate(doc, vid)
+    _state(tenant, doc, vid, "failed", "embedding failed")
+    job_id = index_job_id(doc)
+    _drop_job(job_id)
+    try:
+        resp = client.post(f"/documents/{doc}/reindex")
+        assert resp.status_code == 202, resp.text
+        row = _run(
+            "SELECT status, attempts, error, target_version_id FROM chunk_index_state "
+            "WHERE document_id = :d",
+            {"d": doc},
+        )
+        assert row == [("pending", 0, None, None)]
+        raw = _redis("get", f"arq:job:{job_id}")
+        assert raw is not None, "index job not enqueued under the per-document id"
+        job = deserialize_job(raw)
+        assert (job.function, job.args) == (INDEX_JOB, (str(tenant), str(doc)))
+        body = client.get(f"/documents/{doc}").json()
+        assert body["index_status"] == "pending"
+    finally:
+        _drop_job(job_id)
+
+
+def test_fr_chk_10_reindex_404_409(client: TestClient) -> None:
+    assert client.post(f"/documents/{uuid.uuid4()}/reindex").status_code == 404
+
+    _, doc, _ = _upload(client)  # pending, no active version
+    assert client.post(f"/documents/{doc}/reindex").status_code == 409
+
+    other = uuid.uuid4()
+    _run("INSERT INTO tenants (id, name) VALUES (:t, 'other')", {"t": other})
+    _run("UPDATE documents SET tenant_id = :t WHERE id = :d", {"t": other, "d": doc})
+    _run(
+        "UPDATE document_versions SET tenant_id = :t WHERE document_id = :d", {"t": other, "d": doc}
+    )
+    assert client.post(f"/documents/{doc}/reindex").status_code == 404
+
+
+def test_br_chk_04_reindex_is_admin_only(client: TestClient) -> None:
+    _, doc, _ = _upload(client)
+    created = client.post(
+        "/admin/users", json={"email": "user@example.com", "password": "user-password-1"}
+    )
+    assert created.status_code == 201, created.text
+    login = client.post(
+        "/auth/login", json={"email": "user@example.com", "password": "user-password-1"}
+    )
+    user_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
+    assert client.post(f"/documents/{doc}/reindex", headers=user_auth).status_code == 403
+    no_auth = {"Authorization": ""}
+    assert client.post(f"/documents/{doc}/reindex", headers=no_auth).status_code == 401

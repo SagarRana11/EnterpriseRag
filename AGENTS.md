@@ -9,6 +9,7 @@ Domain-independent Enterprise Conversational and Agentic RAG platform: ingest he
 | [progress](.project/progress.md) | **Only** home of current status and next action |
 | [overview](.project/overview.md) | Purpose, users, scope |
 | [tech-stack](.project/tech-stack.md) | Stack and versions |
+| [module-design](.project/module-design.md) | Module shape rules (MD-1..MD-11): interface, ports, jobs, sweeps, state |
 | [conventions](.project/conventions.md) | Coding, testing, security, docs conventions |
 | [decisions](.project/decisions.md) | Human decisions and approvals |
 | [LEARNINGS](.project/LEARNINGS.md) | Lessons discovered while building; avoid repeating mistakes |
@@ -29,7 +30,9 @@ Created when there is content: `.project/data-models.md`, `.project/known-issues
 ## What to read by task type
 | Task type | Read |
 |---|---|
-| Feature work | Active spec folder, its linked ADRs, relevant `architecture.md` sections, `conventions.md`, open `TECHNICAL_DEBT.md` items for affected areas |
+| New feature idea | Run the `plan-feature` skill (Planner, ADR-0007) |
+| Diagrams | Dispatch the `diagrammer` agent (archify; `docs/architecture/diagrams/`) |
+| Feature work | Active spec folder, its linked ADRs, relevant `architecture.md` sections, `conventions.md`, `module-design.md`, open `TECHNICAL_DEBT.md` items for affected areas |
 | Bug fix | `known-issues.md`, `TECHNICAL_DEBT.md`, relevant spec (if any), affected code and tests |
 | Architecture or contract change | `architecture.md`, related ADRs, `workflows/change.md` |
 | New spec | `overview.md`, `glossary.md`, `roadmap.md`, related ADRs |

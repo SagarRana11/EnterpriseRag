@@ -1,5 +1,6 @@
-"""Dense embedding adapter (FR-CHK-05, C-ARCH-3). OpenAI `text-embedding-3-small` in batches
-(NFR-CHK-03). Retries belong to the index job (FR-CHK-08), so the SDK retries are off."""
+"""Dense embedding adapter (FR-CHK-05, C-ARCH-3) over the OpenAI embeddings API, in batches
+(NFR-CHK-03). D-0075: `local` points it at Ollama's OpenAI-compatible endpoint (Qwen3-Embedding),
+`openai` at OpenAI. Retries belong to the index job (FR-CHK-08), so the SDK retries are off."""
 
 from collections.abc import Sequence
 from typing import Protocol
@@ -25,11 +26,14 @@ class Embedder(Protocol):
 class OpenAIEmbedder:
     def __init__(self, settings: Settings) -> None:
         key = settings.openai_api_key
-        self._client = (
-            AsyncOpenAI(api_key=key.get_secret_value(), max_retries=0, timeout=60)
-            if key is not None
-            else None
-        )
+        self._client: AsyncOpenAI | None = None
+        if settings.embed_provider == "local":
+            # Ollama ignores the key, but the SDK requires one.
+            self._client = AsyncOpenAI(
+                api_key="ollama", base_url=settings.embed_base_url, max_retries=0, timeout=60
+            )
+        elif key is not None:
+            self._client = AsyncOpenAI(api_key=key.get_secret_value(), max_retries=0, timeout=60)
         self._model = settings.embed_model
         self._dim = settings.embed_dim
         self._batch = settings.embed_batch

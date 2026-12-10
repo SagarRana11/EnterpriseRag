@@ -76,7 +76,7 @@ def test_ac_ing_02_non_admin_forbidden_on_every_ingestion_route(client: TestClie
             resp = client.request(method, url, headers=_auth(USER))
             assert resp.status_code == 403, (method, path)
             checked += 1
-    assert checked == 9  # + parsed output (FR-ING-18)
+    assert checked == 10  # + parsed output (FR-ING-18), reindex (FR-CHK-10)
 
 
 def test_fr_ing_03_upload_returns_202_and_enqueues(client: TestClient, fakes: Fakes) -> None:

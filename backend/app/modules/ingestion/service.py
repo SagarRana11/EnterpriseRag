@@ -23,7 +23,13 @@ from app.modules.ingestion.notify import (
     NULL_NOTIFIER as NULL_NOTIFIER,
 )
 from app.modules.ingestion.notify import (
+    NULL_STATUS_READER as NULL_STATUS_READER,
+)
+from app.modules.ingestion.notify import (
     IndexNotifier as IndexNotifier,
+)
+from app.modules.ingestion.notify import (
+    IndexStatusReader as IndexStatusReader,
 )
 from app.modules.ingestion.notify import (
     NullNotifier as NullNotifier,
@@ -31,6 +37,7 @@ from app.modules.ingestion.notify import (
 from app.modules.ingestion.notify import (
     notify_activated,
     notify_deleted,
+    read_index_summary,
 )
 from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
@@ -228,14 +235,22 @@ async def list_documents(repo: IngestionRepository, admin: CurrentUser) -> list[
 
 
 async def get_document(
-    repo: IngestionRepository, admin: CurrentUser, document_id: uuid.UUID
+    repo: IngestionRepository,
+    admin: CurrentUser,
+    document_id: uuid.UUID,
+    status_reader: IndexStatusReader = NULL_STATUS_READER,
 ) -> DocumentDetail:
     document = await repo.document(admin.tenant_id, document_id)
     if document is None:
         raise NotFoundError(document_id)
     versions = await repo.versions(admin.tenant_id, [document_id])
     out = _document_out(document, versions)
-    return DocumentDetail(**out.model_dump(), versions=[_version_out(v) for v in versions])
+    summary = await read_index_summary(status_reader, admin.tenant_id, document_id)
+    return DocumentDetail(
+        **out.model_dump(),
+        versions=[_version_out(v) for v in versions],
+        **(summary.model_dump() if summary is not None else {}),
+    )
 
 
 async def open_original(
@@ -473,6 +488,13 @@ class IngestionReader:
     def __init__(self, engine: AsyncEngine, settings: Settings) -> None:
         self._engine = engine
         self._store = S3ObjectStore.from_settings(settings)
+
+    async def document_exists(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> bool:
+        """Live (not deleted) document of this tenant."""
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            return (
+                await SqlIngestionRepository(session).document(tenant_id, document_id) is not None
+            )
 
     async def get_active_version(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID

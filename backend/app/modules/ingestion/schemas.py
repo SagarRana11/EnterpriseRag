@@ -53,8 +53,20 @@ class DocumentOut(BaseModel):
     updated_at: datetime
 
 
+class IndexSummary(BaseModel):
+    """Index state shown on document detail (FR-CHK-09), provided by the chunking module."""
+
+    index_status: Literal["pending", "indexing", "indexed", "failed"]
+    indexed_version: int | None
+    chunk_count: int
+
+
 class DocumentDetail(DocumentOut):
     versions: list[VersionOut]
+    # FR-CHK-09: null until the chunking module has a state for the document.
+    index_status: Literal["pending", "indexing", "indexed", "failed"] | None = None
+    indexed_version: int | None = None
+    chunk_count: int | None = None
 
 
 class UploadAccepted(BaseModel):

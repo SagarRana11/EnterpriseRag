@@ -51,9 +51,11 @@ x-app-env: &app-env
   GDRIVE_REDIRECT_URI: ${GDRIVE_REDIRECT_URI:-}
   GDRIVE_TOKEN_KEY: ${GDRIVE_TOKEN_KEY:-}
   GDRIVE_POLL_MINUTES: ${GDRIVE_POLL_MINUTES:-30}
+  EMBED_PROVIDER: ${EMBED_PROVIDER:-local}
+  EMBED_BASE_URL: http://ollama:11434/v1
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-  EMBED_MODEL: ${EMBED_MODEL:-text-embedding-3-small}
-  EMBED_DIM: ${EMBED_DIM:-1536}
+  EMBED_MODEL: ${EMBED_MODEL:-qwen3-embedding:0.6b}
+  EMBED_DIM: ${EMBED_DIM:-1024}
   EMBED_BATCH: ${EMBED_BATCH:-100}
   QDRANT_COLLECTION: ${QDRANT_COLLECTION:-chunks}
   CHUNK_TOKENS: ${CHUNK_TOKENS:-512}
@@ -110,6 +112,7 @@ services:
   #     redis: {condition: service_healthy}
   #     minio: {condition: service_healthy}
   #     clamav: {condition: service_healthy}
+  #     ollama: {condition: service_healthy}  # D-0075 local embeddings
   #     api: {condition: service_healthy}  # api runs the migrations
   #   healthcheck:
   #     # arq refreshes a health key in Redis while the worker loop runs.
@@ -252,6 +255,24 @@ services:
     # Measured 2026-12-07: ~1.01 GiB resident with signatures loaded; headroom for growth.
     mem_limit: 1536m
 
+  ollama:
+    # D-0075: local dense embeddings (Qwen3-Embedding-0.6B, 1024-dim) on an OpenAI-compatible
+    # API at /v1; the worker uses it while EMBED_PROVIDER=local. First start pulls the model.
+    image: ollama/ollama:0.40.21
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama serve & sleep 3 && ollama pull ${EMBED_MODEL_LOCAL:-qwen3-embedding:0.6b} && wait"]
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama show ${EMBED_MODEL_LOCAL:-qwen3-embedding:0.6b} >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 60s # first start downloads the model
+    mem_limit: 1g
+
   # --- profile: observability (Langfuse v3) ---
   langfuse-web:
     profiles: [observability]
@@ -392,6 +413,7 @@ volumes:
   clickhouse-data:
   minio-data:
   clamav-data:
+  ollama-data:
   prometheus-data:
   grafana-data:
   loki-data:

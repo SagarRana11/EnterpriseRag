@@ -6,6 +6,8 @@ import logging
 import uuid
 from typing import Protocol
 
+from app.modules.ingestion.schemas import IndexSummary
+
 log = logging.getLogger(__name__)
 
 
@@ -42,3 +44,32 @@ async def notify_deleted(
         await notifier.document_deleted(tenant_id, document_id)
     except Exception:
         log.warning("unindex_notify_failed", extra={"document_id": str(document_id)})
+
+
+class IndexStatusReader(Protocol):
+    """FR-CHK-09: index state for document detail, implemented by chunking and injected."""
+
+    async def index_summary(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> IndexSummary | None: ...
+
+
+class NullStatusReader:
+    async def index_summary(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> IndexSummary | None:
+        return None
+
+
+NULL_STATUS_READER = NullStatusReader()
+
+
+async def read_index_summary(
+    reader: IndexStatusReader, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> IndexSummary | None:
+    # Detail must still load when the index state cannot be read.
+    try:
+        return await reader.index_summary(tenant_id, document_id)
+    except Exception:
+        log.warning("index_status_unavailable", extra={"document_id": str(document_id)})
+        return None

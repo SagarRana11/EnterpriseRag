@@ -93,6 +93,15 @@ Queue = Annotated[service.Enqueuer, Depends(get_enqueuer)]
 Notifier = Annotated[service.IndexNotifier, Depends(get_index_notifier)]
 
 
+def get_index_status_reader(request: Request) -> service.IndexStatusReader:
+    # Set by main.py (chunking implementation, FR-CHK-09).
+    reader: service.IndexStatusReader = getattr(
+        request.app.state, "index_status_reader", service.NULL_STATUS_READER
+    )
+    return reader
+
+
+StatusReader = Annotated[service.IndexStatusReader, Depends(get_index_status_reader)]
 Admin = Annotated[CurrentUser, Depends(require_admin)]
 Config = Annotated[Settings, Depends(get_settings)]
 
@@ -175,9 +184,11 @@ async def list_documents(repo: Repo, admin: Admin) -> list[DocumentOut]:
 
 
 @router.get("/{document_id}")
-async def get_document(document_id: uuid.UUID, repo: Repo, admin: Admin) -> DocumentDetail:
+async def get_document(
+    document_id: uuid.UUID, repo: Repo, admin: Admin, status_reader: StatusReader
+) -> DocumentDetail:
     try:
-        return await service.get_document(repo, admin, document_id)
+        return await service.get_document(repo, admin, document_id, status_reader)
     except service.NotFoundError as exc:
         raise _not_found() from exc
 

@@ -68,12 +68,15 @@ class Settings(BaseSettings):
     # D-0056: where the OAuth callback sends the Admin's browser (`?gdrive=connected|error`).
     gdrive_connected_redirect_url: str = "/"
 
-    # Chunking and indexing (spec 004, plan "Settings", D-0062). Without OPENAI_API_KEY the
-    # worker cannot embed; index jobs then fail with a safe message (FR-CHK-08).
+    # Chunking and indexing (spec 004, plan "Settings", D-0062). D-0075: `local` embeds with
+    # Qwen3-Embedding-0.6B on Ollama (OpenAI-compatible API at embed_base_url); `openai` needs
+    # OPENAI_API_KEY, without it index jobs fail with a safe message (FR-CHK-08).
+    embed_provider: Literal["local", "openai"] = "local"
+    embed_base_url: str = Field(default="http://localhost:11434/v1", min_length=1)
     openai_api_key: SecretStr | None = None
-    embed_model: str = Field(default="text-embedding-3-small", min_length=1)
-    embed_dim: int = Field(default=1536, gt=0)
-    # NFR-CHK-03: OpenAI inputs per request.
+    embed_model: str = Field(default="qwen3-embedding:0.6b", min_length=1)
+    embed_dim: int = Field(default=1024, gt=0)
+    # NFR-CHK-03: inputs per embedding request.
     embed_batch: int = Field(default=100, gt=0, le=2048)
     qdrant_collection: str = Field(default="chunks", min_length=1)
     # FR-CHK-03: cl100k_base tokens per chunk and overlap.

@@ -19,7 +19,8 @@ from app.modules.agent.api import router as agent_router
 from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
 from app.modules.auth.service import require_admin, require_user, seed_admin
-from app.modules.chunking.service import ArqIndexNotifier
+from app.modules.chunking.api import router as chunking_router
+from app.modules.chunking.service import ArqIndexNotifier, ChunkIndexStatusReader
 from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.queue_lock = asyncio.Lock()
     # FR-CHK-01/02: ingestion sends index events through this (C-ARCH-1 wiring).
     app.state.index_notifier = ArqIndexNotifier(lambda: queue_from_state(app.state))
+    app.state.index_status_reader = ChunkIndexStatusReader(app.state.db_engine)  # FR-CHK-09
     try:
         yield
     finally:
@@ -72,6 +74,7 @@ app.include_router(auth_router)  # guards its own routes
 app.include_router(admin_router)  # require_admin on the router
 # FR-AUTH-14: prod 404 runs first so the route stays hidden (D-0025).
 app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
+app.include_router(chunking_router)  # require_admin on the router (BR-CHK-04)
 app.include_router(gdrive_callback_router)  # D-0057: public, state-authenticated
 for router in (
     ingestion_router,
