@@ -51,6 +51,15 @@ x-app-env: &app-env
   GDRIVE_REDIRECT_URI: ${GDRIVE_REDIRECT_URI:-}
   GDRIVE_TOKEN_KEY: ${GDRIVE_TOKEN_KEY:-}
   GDRIVE_POLL_MINUTES: ${GDRIVE_POLL_MINUTES:-30}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  EMBED_MODEL: ${EMBED_MODEL:-text-embedding-3-small}
+  EMBED_DIM: ${EMBED_DIM:-1536}
+  EMBED_BATCH: ${EMBED_BATCH:-100}
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-chunks}
+  CHUNK_TOKENS: ${CHUNK_TOKENS:-512}
+  CHUNK_OVERLAP: ${CHUNK_OVERLAP:-64}
+  INDEX_MAX_RETRIES: ${INDEX_MAX_RETRIES:-3}
+  INDEX_SWEEP_MINUTES: ${INDEX_SWEEP_MINUTES:-5}
 
 x-langfuse-env:
   &langfuse-env # Own schema in the core Postgres; own Redis DB index.
@@ -160,8 +169,8 @@ services:
     mem_limit: 256m
 
   qdrant:
-    # TBD - Requires confirmation: pin a Qdrant version (TD-0008).
-    image: qdrant/qdrant:latest
+    # Pinned (D-0066): sparse vectors + IDF modifier; keep in step with qdrant-client.
+    image: qdrant/qdrant:v1.20.3
     ports:
       - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
     volumes:

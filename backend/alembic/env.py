@@ -7,6 +7,7 @@ from alembic import context
 from app.core.config import load_settings
 from app.core.db import Base, create_engine
 from app.modules.auth import models as _auth_models  # noqa: F401  # registers tables
+from app.modules.chunking import models as _chunking_models  # noqa: F401
 from app.modules.ingestion import models as _ingestion_models  # noqa: F401
 
 config = context.config

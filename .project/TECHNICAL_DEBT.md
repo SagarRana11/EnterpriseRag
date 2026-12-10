@@ -8,13 +8,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
-### TD-0008 Qdrant image not pinned
-- Type: tooling    Severity: low    Introduced: 2026-12-04, D-0024 (`docker-compose.yml`)
-- Description: `qdrant/qdrant:latest`; Qdrant version is TBD - Requires confirmation in tech-stack.
-- Impact: Non-reproducible local stack; client/server version drift.
-- Proposed fix: Owner picks a Qdrant version; pin image tag and record in tech-stack.md.
-- Target: Foundation/compose-stack/009.    Status: Open
-
 ### TD-0007 `make verify-integration` runs migrations against whatever `.env` names
 - Type: tooling    Severity: medium    Introduced: 2026-12-04, Foundation/alembic-setup/004
 - Description: The target loads `../.env`; a developer `.env` pointing at another project's Postgres gets upgrade/downgrade run against it.
@@ -103,6 +96,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Target: milestone 4 (chunking) spec.    Status: Open
 
 ## Resolved
+
+### TD-0008 Qdrant image not pinned
+- Type: tooling    Severity: low    Introduced: 2026-12-04, D-0024 (`docker-compose.yml`)
+- Description: `qdrant/qdrant:latest`; Qdrant version is TBD - Requires confirmation in tech-stack.
+- Impact: Non-reproducible local stack; client/server version drift.
+- Proposed fix: Owner picks a Qdrant version; pin image tag and record in tech-stack.md.
+- Target: Foundation/compose-stack/009.    Status: Resolved (2026-12-09, Chunking/deps-and-settings/001): image pinned to `qdrant/qdrant:v1.20.3` (D-0066), recorded in tech-stack.md; `qdrant-client` 1.20.0.
 
 ### TD-0036 Two integration tests fail on the owner stack while the host API runs
 - Type: test    Severity: medium    Introduced: found 2026-12-09, Ingestion/service-interface/012 (D-0058 switched integration to the owner stack)

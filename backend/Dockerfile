@@ -13,6 +13,11 @@ RUN --mount=type=cache,target=/root/.cache/uv uv sync --frozen --no-dev --no-ins
 # Docling models baked in: the non-root user cannot write a model cache, and the worker
 # must not download at runtime (FR-ING-09). Offline mode makes a missing model fail loudly.
 RUN docling-tools models download layout tableformer rapidocr -o /opt/docling-models
+# Same for chunking (spec 004): tiktoken cl100k_base and FastEmbed Qdrant/bm25 (D-0066).
+ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken FASTEMBED_CACHE_PATH=/opt/fastembed-models
+RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')" \
+ && python -c "from fastembed import SparseTextEmbedding as S; S('Qdrant/bm25')" \
+ && chmod -R a+rX /opt/tiktoken /opt/fastembed-models
 ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf
 
 COPY alembic.ini ./

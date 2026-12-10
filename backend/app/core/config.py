@@ -68,6 +68,20 @@ class Settings(BaseSettings):
     # D-0056: where the OAuth callback sends the Admin's browser (`?gdrive=connected|error`).
     gdrive_connected_redirect_url: str = "/"
 
+    # Chunking and indexing (spec 004, plan "Settings", D-0062). Without OPENAI_API_KEY the
+    # worker cannot embed; index jobs then fail with a safe message (FR-CHK-08).
+    openai_api_key: SecretStr | None = None
+    embed_model: str = Field(default="text-embedding-3-small", min_length=1)
+    embed_dim: int = Field(default=1536, gt=0)
+    # NFR-CHK-03: OpenAI inputs per request.
+    embed_batch: int = Field(default=100, gt=0, le=2048)
+    qdrant_collection: str = Field(default="chunks", min_length=1)
+    # FR-CHK-03: cl100k_base tokens per chunk and overlap.
+    chunk_tokens: int = Field(default=512, gt=0)
+    chunk_overlap: int = Field(default=64, ge=0)
+    index_max_retries: int = Field(default=3, ge=0)
+    index_sweep_minutes: int = Field(default=5, gt=0)
+
     @property
     def gdrive_enabled(self) -> bool:
         return None not in (
@@ -86,6 +100,7 @@ class Settings(BaseSettings):
         "gdrive_client_secret",
         "gdrive_redirect_uri",
         "gdrive_token_key",
+        "openai_api_key",
         mode="before",
     )
     @classmethod
@@ -104,6 +119,12 @@ class Settings(BaseSettings):
     def _admin_pair_complete(self) -> Self:
         if (self.admin_email is None) != (self.admin_password is None):
             raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be set together")
+        return self
+
+    @model_validator(mode="after")
+    def _overlap_below_chunk(self) -> Self:
+        if self.chunk_overlap >= self.chunk_tokens:
+            raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_TOKENS")
         return self
 
     @model_validator(mode="after")

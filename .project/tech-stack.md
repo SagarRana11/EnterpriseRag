@@ -9,14 +9,15 @@ Scaffolded (2026-12-04): Next.js 16.5, React 19.3, TypeScript 6.0, ESLint 9, Pre
 | Frontend | React via Next.js (TypeScript) | D-0013 |
 | LLM | OpenAI (default) | Claude is alternate; role TBD |
 | Agent orchestration | LangGraph | |
-| Embeddings | OpenAI (default) | BGE alternate; role TBD |
+| Embeddings | OpenAI `text-embedding-3-small` (1536-dim) via `openai` SDK | D-0062, D-0066; BGE alternate; role TBD |
 | Reranking | Cohere (default) | BGE alternate; role TBD |
-| Vector DB | Qdrant | |
+| Vector DB | Qdrant `v1.20.3`, `qdrant-client` | D-0066 |
 | Graph DB | Neo4j | GraphRAG (D-0016, ADR-0003) |
 | Relational DB | PostgreSQL | SQLAlchemy 2 + Alembic (D-0012) |
 | Job queue | Arq + Redis | Background ingestion jobs (D-0012) |
 | Caching (Phase 2) | Redis, semantic matching | D-0018; vector-search mechanism TBD |
-| Keyword search | BM25 via `rank_bm25` | |
+| Keyword search | Qdrant sparse vectors, FastEmbed `Qdrant/bm25` + IDF modifier | ADR-0005, D-0063, D-0066; replaces `rank_bm25` |
+| Chunk tokenizer | `tiktoken` `cl100k_base` | D-0062, D-0066 |
 | Document parsing | Docling | |
 | Audio transcription | Whisper | Hosted API vs local model TBD |
 | Connectors | Google Drive | D-0016 |

@@ -1,0 +1,241 @@
+"""Structure-aware recursive chunker (FR-CHK-03). Pure: no I/O, no settings.
+
+Elements are grouped by section path; a chunk never crosses a section boundary. Text is
+split paragraph -> line -> sentence -> word -> tokens until each piece fits, then packed
+greedily up to `max_tokens` with trailing pieces of up to `overlap` tokens repeated at the
+start of the next chunk. Tables are kept whole when they fit, otherwise split by rows with
+the header repeated in each part; tables never overlap. Overlap is chosen in whole pieces,
+so a last piece longer than `overlap` means the next chunk starts without overlap.
+"""
+
+import re
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
+
+# Separators tried in order; the regex keeps the separator attached to the preceding part.
+_SPLITTERS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?<=\n\n)"),
+    re.compile(r"(?<=\n)"),
+    re.compile(r"(?<=[.!?])\s+"),
+    re.compile(r"(?<= )"),
+)
+_TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{3,}")
+
+
+class Tokenizer(Protocol):
+    def encode(self, text: str) -> list[int]: ...
+    def decode(self, tokens: list[int]) -> str: ...
+
+
+@dataclass(frozen=True)
+class Chunk:
+    text: str
+    section: tuple[str, ...]
+    page_start: int | None
+    page_end: int | None
+    kind: Literal["text", "table"]
+
+
+@dataclass(frozen=True)
+class _Piece:
+    text: str
+    page: int | None
+
+
+def chunk_document(
+    doc: ParsedDocument, tokenizer: Tokenizer, max_tokens: int, overlap: int
+) -> list[Chunk]:
+    if overlap >= max_tokens:
+        raise ValueError("overlap must be smaller than max_tokens")
+    count = _counter(tokenizer)
+    chunks: list[Chunk] = []
+    for section, elements in _sections(doc.elements):
+        text_buf: list[ParsedElement] = []
+        for el in elements:
+            if el.kind == "table":
+                chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
+                text_buf = []
+                chunks += _table_chunks(el, section, tokenizer, count, max_tokens)
+            else:
+                text_buf.append(el)
+        chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
+    return chunks
+
+
+def _counter(tokenizer: Tokenizer) -> Callable[[str], int]:
+    return lambda s: len(tokenizer.encode(s))
+
+
+def _sections(
+    elements: Iterable[ParsedElement],
+) -> list[tuple[tuple[str, ...], list[ParsedElement]]]:
+    groups: list[tuple[tuple[str, ...], list[ParsedElement]]] = []
+    for el in elements:
+        if not el.text.strip():
+            continue
+        key = tuple(el.section)
+        if groups and groups[-1][0] == key:
+            groups[-1][1].append(el)
+        else:
+            groups.append((key, [el]))
+    return groups
+
+
+def _text_chunks(
+    elements: Sequence[ParsedElement],
+    section: tuple[str, ...],
+    tokenizer: Tokenizer,
+    count: Callable[[str], int],
+    max_tokens: int,
+    overlap: int,
+) -> list[Chunk]:
+    pieces: list[_Piece] = []
+    for el in elements:
+        parts = _split(el.text.strip(), tokenizer, count, max_tokens, 0)
+        parts[-1] += "\n\n"  # element boundary
+        pieces += [_Piece(p, el.page) for p in parts]
+    return [_chunk(group, section, "text") for group in _pack(pieces, count, max_tokens, overlap)]
+
+
+def _split(
+    text: str, tokenizer: Tokenizer, count: Callable[[str], int], max_tokens: int, level: int
+) -> list[str]:
+    if count(text) <= max_tokens:
+        return [text]
+    if level == len(_SPLITTERS):
+        return _token_windows(text, tokenizer, count, max_tokens)
+    parts = [p for p in _SPLITTERS[level].split(text) if p]
+    if len(parts) == 1:
+        return _split(text, tokenizer, count, max_tokens, level + 1)
+    if level == 2:
+        # Sentence split drops the whitespace; restore one space so packing keeps words apart.
+        parts = [p + " " for p in parts[:-1]] + parts[-1:]
+    out: list[str] = []
+    for p in parts:
+        out += _split(p, tokenizer, count, max_tokens, level + 1)
+    return out
+
+
+def _token_windows(
+    text: str, tokenizer: Tokenizer, count: Callable[[str], int], max_tokens: int
+) -> list[str]:
+    """Hard split by tokens. A window end that cuts a multi-byte character decodes to U+FFFD,
+    so the end moves back until the window decodes cleanly and still fits."""
+    tokens = tokenizer.encode(text)
+    out: list[str] = []
+    i = 0
+    while i < len(tokens):
+        j = min(i + max_tokens, len(tokens))
+        while j > i + 1:
+            piece = tokenizer.decode(tokens[i:j])
+            if not piece.endswith("\ufffd") and count(piece) <= max_tokens:
+                break
+            j -= 1
+        out.append(tokenizer.decode(tokens[i:j]))
+        i = j
+    return out
+
+
+def _pack(
+    pieces: list[_Piece], count: Callable[[str], int], max_tokens: int, overlap: int
+) -> list[list[_Piece]]:
+    groups: list[list[_Piece]] = []
+    current: list[_Piece] = []
+    fresh = 0  # pieces in `current` not carried over as overlap
+    for piece in pieces:
+        if current and count(_join(current + [piece])) > max_tokens:
+            if fresh:
+                groups.append(current)
+            current = _tail(current, count, overlap)
+            # Overlap plus the new piece may still be too long: drop overlap pieces first.
+            while current and count(_join(current + [piece])) > max_tokens:
+                current = current[1:]
+            fresh = 0
+        current.append(piece)
+        fresh += 1
+    if fresh:
+        groups.append(current)
+    return groups
+
+
+def _tail(pieces: list[_Piece], count: Callable[[str], int], overlap: int) -> list[_Piece]:
+    tail: list[_Piece] = []
+    for piece in reversed(pieces):
+        if count(_join([piece, *tail])) > overlap:
+            break
+        tail.insert(0, piece)
+    return tail
+
+
+def _join(pieces: Sequence[_Piece]) -> str:
+    return "".join(p.text for p in pieces).strip()
+
+
+def _chunk(
+    pieces: Sequence[_Piece], section: tuple[str, ...], kind: Literal["text", "table"]
+) -> Chunk:
+    pages = [p.page for p in pieces if p.page is not None]
+    return Chunk(
+        text=_join(pieces),
+        section=section,
+        page_start=min(pages) if pages else None,
+        page_end=max(pages) if pages else None,
+        kind=kind,
+    )
+
+
+def _table_chunks(
+    el: ParsedElement,
+    section: tuple[str, ...],
+    tokenizer: Tokenizer,
+    count: Callable[[str], int],
+    max_tokens: int,
+) -> list[Chunk]:
+    text = el.text.strip()
+    if count(text) <= max_tokens:
+        return [_chunk([_Piece(text, el.page)], section, "table")]
+    lines = text.split("\n")
+    n_header = 2 if len(lines) > 1 and _TABLE_RULE.match(lines[1]) else 1
+    header, rows = "\n".join(lines[:n_header]), lines[n_header:]
+    room = max_tokens - count(header + "\n")
+    if room <= 0:
+        # Header alone does not fit: fall back to plain token windows.
+        return [
+            _chunk([_Piece(p, el.page)], section, "table")
+            for p in _split(text, tokenizer, count, max_tokens, len(_SPLITTERS))
+        ]
+    chunks: list[Chunk] = []
+    body: list[str] = []
+    for row in rows:
+        for part in _row_parts(row, header, tokenizer, count, room, max_tokens):
+            if body and count(header + "\n" + "\n".join([*body, part])) > max_tokens:
+                chunks.append(
+                    _chunk([_Piece(header + "\n" + "\n".join(body), el.page)], section, "table")
+                )
+                body = []
+            body.append(part)
+    if body:
+        chunks.append(_chunk([_Piece(header + "\n" + "\n".join(body), el.page)], section, "table"))
+    return chunks
+
+
+def _row_parts(
+    row: str,
+    header: str,
+    tokenizer: Tokenizer,
+    count: Callable[[str], int],
+    room: int,
+    max_tokens: int,
+) -> list[str]:
+    """Split a row so header + part fits; merges across the newline can change counts."""
+    out: list[str] = []
+    for part in _split(row, tokenizer, count, room, len(_SPLITTERS)):
+        excess = count(header + "\n" + part) - max_tokens
+        if excess > 0 and room - excess > 0:
+            out += _split(part, tokenizer, count, room - excess, len(_SPLITTERS))
+        else:
+            out.append(part)
+    return out
