@@ -12,12 +12,23 @@ Idiomatic defaults for the approved stack. Rules are in the [constitution](const
 - Names: `snake_case` Python, `camelCase` TS, `PascalCase` classes/components; files lowercase.
 
 ## Testing
-- **TDD** for business logic: define behaviour → failing test → minimum implementation → pass → refactor → full regression.
-- **BDD** (Given/When/Then) for complex or multi-actor workflows: write scenarios in the spec; mirror them in test names, e.g. `test_ac_ing_03_given_pdf_when_ingested_then_chunks_indexed`.
-- **Contract tests** at every boundary: REST API (OpenAPI schema), module interfaces, provider adapters (mocked responses), Qdrant/Postgres schemas.
-- **Traceability**: every test names or tags the AC ID it verifies (`ac_ing_03` in name, or `@pytest.mark.ac("AC-ING-03")`).
-- Layout: `backend/tests/unit/`, `backend/tests/integration/`, `backend/tests/contract/`, `backend/tests/eval/` (RAGAS/DeepEval suites).
-- Unit tests never call paid external APIs; adapters are faked.
+- **Seam-first TDD** (D-0071): before writing tests, list the task's seams (`Seams:` in
+  `tasks.md`) with what each catches and misses. Then red → green, one test and the least code
+  per cycle. Refactor in review, not in the loop.
+- **Where tests go:** pure logic → unit tests, table-driven (`parametrize`), in `tests/unit/`.
+  Module behaviour → service or HTTP seam against real Postgres/Qdrant/Redis, in
+  `tests/integration/`. External ports → one contract suite per port in `tests/contract/`, run
+  against the fake (unit) and the real adapter (integration).
+- **Mocks:** only external APIs, time and randomness. Never fake our own services, repositories
+  or modules. No asserts on call counts or call order of internal code; no private-function
+  tests; check results through the seam, not by querying tables.
+- **Cases per behaviour:** happy path, permission denied, tenant isolation, failure.
+- **Traceability:** tests name the ACs they verify with `@pytest.mark.ac(...)` (several allowed)
+  or `ac_xxx_nn` in the name. BDD names (`given_when_then`) for multi-actor workflows.
+- **No duplicates:** a behaviour has one test at one seam. A unit test that repeats an
+  integration test of the same behaviour is deleted.
+- Layout: `backend/tests/unit/`, `integration/`, `contract/`, `eval/` (RAGAS/DeepEval).
+- Unit tests never call paid APIs or need containers (FR-FND-09).
 - Do not force TDD or BDD onto trivial changes.
 
 ## Security

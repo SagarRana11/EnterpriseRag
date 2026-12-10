@@ -20,9 +20,10 @@ Permanent principles. **MUST** = mandatory. **SHOULD** = recommended. Change onl
 - **C-SEC-4 MUST**: User input and retrieved content pass through guardrails before LLM output is returned.
 
 ## Testing
-- **C-TST-1 MUST**: New or changed behaviour has automated tests that reference the AC IDs they verify.
+- **C-TST-1 MUST**: New or changed behaviour has automated tests at the task's agreed seams; every AC it covers is named by at least one test (one test may name several ACs) (D-0071).
 - **C-TST-2 MUST**: Full regression (`make verify`) passes before a task is complete.
 - **C-TST-3 SHOULD**: Retrieval/answer quality changes are measured with the evaluation suite (RAGAS/DeepEval), not judged by eye.
+- **C-TST-4 MUST**: Tests do not mock or fake the project's own modules; only external ports, time and randomness are replaced, and every port fake passes that port's contract suite (D-0071).
 
 ## AI agent behaviour
 - **C-AI-1 MUST**: Never invent stack details, business rules, schemas, contracts, behaviour or progress. Unknown = `TBD - Requires confirmation`.

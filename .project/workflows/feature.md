@@ -3,9 +3,9 @@
 Rules: [constitution](../constitution.md). Gates G1–G5 are defined there.
 
 ## Roles
-- **Planner**: reads spec; writes `plan.md`, `tasks.md`; lists risks and open questions. No code. Groups up to 3 consecutive, dependent tasks into a batch with `Batch: B<n>` (D-0054).
-- **Developer**: one approved task, or one batch, at a time; writes tests (AC IDs); runs `make verify`; fills `Evidence:`.
-- **Evaluator**: fresh-context subagent given only spec, task (all tasks of the batch), diff and verify output, never the developer's conclusions. Re-runs `make verify` itself. Checks requirements, business rules, architecture (C-ARCH-1..3), security, code quality, test validity, regression risk. Findings tagged blocker / major / minor.
+- **Planner**: reads spec; writes `plan.md`, `tasks.md`; lists risks and open questions. No code. Groups up to 3 consecutive, dependent tasks into a batch with `Batch: B<n>` (D-0054). Lists each task's `Seams:` (seam: catches / misses); the owner confirms them with the plan (D-0071).
+- **Developer**: one approved task, or one batch, at a time; writes tests red → green at the task's seams only (conventions, D-0071) and removes fake-based tests its seam tests now cover; runs `make verify`; fills `Evidence:`.
+- **Evaluator**: fresh-context subagent given only spec, task (all tasks of the batch), diff and verify output, never the developer's conclusions. Re-runs `make verify` itself. Checks requirements, business rules, architecture (C-ARCH-1..3), security, code quality, test validity (tests at agreed seams, mocks only for external ports, no duplicate coverage of one behaviour), regression risk. Findings tagged blocker / major / minor.
 
 ## Steps
 1. [ ] Spec drafted from [template](../specs/_template/spec.md) in `specs/NNN-slug/`; owner approves; log in `decisions.md`; set `Status: Approved`.

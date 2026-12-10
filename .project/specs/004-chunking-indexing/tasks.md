@@ -52,6 +52,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Covers: FR-CHK-09, FR-CHK-10, BR-CHK-04, AC-CHK-07
   - Depends on: Chunking/ingestion-hooks/006
   - Batch: B3
+  - Seams (D-0071):
+    - HTTP `GET /documents/{id}` (index_status, indexed_version, chunk_count) against real Postgres: catches the ingestion ↔ chunking wiring, field mapping and the cleanup-pending marker not showing as an error; misses Qdrant contents.
+    - HTTP `POST /documents/{id}/reindex` against real Postgres and Redis: catches Admin-only (BR-CHK-04), 404 for an unknown or other-tenant document, no active version, job enqueued with the per-document job id; misses the indexing run itself (005, 008).
+    - No new fakes of chunking or ingestion code; existing fake-based API unit tests that these cover are removed.
   - Output: chunking/api.py, ingestion `IndexStatusReader` + DocumentOut fields, main.py, unit API tests
   - Note: state.error may hold the CLEANUP_PENDING marker while `indexed`; show it as "cleanup pending", not as an error (B2 Evaluator).
   - Verify: make verify
@@ -60,6 +64,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Covers: AC-CHK-01, AC-CHK-02, AC-CHK-03, AC-CHK-06
   - Depends on: Chunking/api/007
   - Batch: B3
+  - Seams (D-0071):
+    - Full stack through the public API (upload → worker → Qdrant), per supported format: catches the real end-to-end path, version swap without a gap, delete removing all chunks, tenant isolation of search payloads; misses retrieval quality (eval suite, C-TST-3).
+    - Only external port replaced: OpenAI embeddings, by `FakeEmbedder` (no paid API in CI); BM25 and Qdrant are real. `FakeEmbedder` needs an Embedder contract suite shared with `OpenAIEmbedder` (C-TST-4).
+    - The current draft test uses `FakeNotifier` (our own module, C-TST-4): replace it with the real `ArqIndexNotifier` wiring on Redis.
   - Output: tests/integration/test_chunking_e2e_live.py, docs/getting-started.md
   - Verify: make verify && make verify-integration
   - Evidence:
