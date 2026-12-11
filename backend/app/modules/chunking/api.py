@@ -5,9 +5,9 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.queue import queue_from_state
 from app.modules.auth.schemas import CurrentUser
 from app.modules.auth.service import require_admin
 from app.modules.chunking import service
@@ -26,8 +26,9 @@ def get_lookup(request: Request) -> service.DocumentLookup:
     return IngestionReader(request.app.state.db_engine, request.app.state.settings)
 
 
-def get_notifier(request: Request) -> service.ArqIndexNotifier:
-    return service.ArqIndexNotifier(lambda: queue_from_state(request.app.state))
+def get_notifier(request: Request) -> service.ReindexNotifier:
+    notifier: service.ReindexNotifier = request.app.state.index_notifier  # set by main.py
+    return notifier
 
 
 @router.post("/{document_id}/reindex", status_code=status.HTTP_202_ACCEPTED)
@@ -35,7 +36,7 @@ async def reindex(
     document_id: uuid.UUID,
     repo: Annotated[ChunkingRepository, Depends(get_repo)],
     lookup: Annotated[service.DocumentLookup, Depends(get_lookup)],
-    notifier: Annotated[service.ArqIndexNotifier, Depends(get_notifier)],
+    notifier: Annotated[service.ReindexNotifier, Depends(get_notifier)],
     admin: Annotated[CurrentUser, Depends(require_admin)],
 ) -> dict[str, str]:
     try:
@@ -44,4 +45,6 @@ async def reindex(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found") from exc
     except service.NoActiveVersionError as exc:
         raise HTTPException(status.HTTP_409_CONFLICT, "Document has no active version") from exc
+    except (RedisError, OSError) as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Job queue unavailable") from exc
     return {"status": "pending"}

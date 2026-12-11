@@ -48,7 +48,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: ingestion/{service,pipeline,jobs}.py hook calls, chunking enqueuer + sweep, main.py/worker.py wiring, unit tests
   - Verify: make verify
   - Evidence: 2026-12-10. ingestion/notify.py IndexNotifier Protocol + NullNotifier (public via ingestion.service); events after commit from pipeline activation, quarantine approve, delete; failures logged only; `_activate` skips soft-deleted documents. chunking.service ArqIndexNotifier injected by main.py (lazy queue, core.queue.queue_from_state) and worker.py (ingestion imports no chunking). sweep.py plan: missed, outdated, stuck >30 min, cleanup pending → index; states without live doc → unindex; failed on same target skipped; tenants = default + state tenants; cron every INDEX_SWEEP_MINUTES. Unit test_chunking_hooks 8 passed (AC-CHK-08). B2: make verify backend steps pass (unit 497); verify-integration 65 passed; Evaluator 2 rounds: r1 1 major (cleanup failure left two versions) + 3 minors fixed, TD-0038; r2 PASS. check-frontend fails on unrelated RAG_FRONTEND prettier.
-- [ ] Chunking/api/007 Document detail index fields + Admin re-index route
+- [x] Chunking/api/007 Document detail index fields + Admin re-index route
   - Covers: FR-CHK-09, FR-CHK-10, BR-CHK-04, AC-CHK-07
   - Depends on: Chunking/ingestion-hooks/006
   - Batch: B3
@@ -59,8 +59,8 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: chunking/api.py, ingestion `IndexStatusReader` + DocumentOut fields, main.py, unit API tests
   - Note: state.error may hold the CLEANUP_PENDING marker while `indexed`; show it as "cleanup pending", not as an error (B2 Evaluator).
   - Verify: make verify
-  - Evidence:
-- [ ] Chunking/e2e/008 End-to-end live test: all formats ingest → index, version swap, delete, tenant isolation
+  - Evidence: tests/integration/test_chunking_api_live.py (4 tests); make verify backend pass (unit 503); make verify-integration 72 passed ×3 before Evaluator minors, not re-run after them (owner, D-0076); Evaluator PASS (D-0076)
+- [x] Chunking/e2e/008 End-to-end live test: all formats ingest → index, version swap, delete, tenant isolation
   - Covers: AC-CHK-01, AC-CHK-02, AC-CHK-03, AC-CHK-06
   - Depends on: Chunking/api/007
   - Batch: B3
@@ -69,5 +69,17 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
     - Only external port replaced: OpenAI embeddings, by `FakeEmbedder` (no paid API in CI); BM25 and Qdrant are real. `FakeEmbedder` needs an Embedder contract suite shared with `OpenAIEmbedder` (C-TST-4).
     - The current draft test uses `FakeNotifier` (our own module, C-TST-4): replace it with the real `ArqIndexNotifier` wiring on Redis.
   - Output: tests/integration/test_chunking_e2e_live.py, docs/getting-started.md
+  - Verify: make verify && make verify-integration
+  - Evidence: tests/integration/test_chunking_e2e_live.py (real API, Redis, ArqIndexNotifier, Qdrant, BM25; FakeEmbedder only); isolated Arq queue (L-0020); make verify-integration 72 passed ×3; Evaluator PASS (D-0076)
+
+- [ ] Chunking/embed-local/009 Local embedding provider (Qwen3-Embedding-0.6B on Ollama), switchable to OpenAI
+  - Covers: FR-CHK-12, FR-CHK-05
+  - Depends on: Chunking/e2e/008
+  - Batch: B4
+  - Seams (D-0071):
+    - Settings: provider, base URL, model, dim defaults and validation (unit).
+    - Embedder adapter: client built per provider, SDK retries off (unit).
+    - Embedder contract suite against `FakeEmbedder` and the real configured adapter (real one under `verify-integration`, Ollama running).
+  - Output: core/config.py, chunking/embedding.py, docker-compose.yml (optional `ollama` profile), .env.example, docs/getting-started.md, tech-stack.md
   - Verify: make verify && make verify-integration
   - Evidence:

@@ -52,7 +52,7 @@ x-app-env: &app-env
   GDRIVE_TOKEN_KEY: ${GDRIVE_TOKEN_KEY:-}
   GDRIVE_POLL_MINUTES: ${GDRIVE_POLL_MINUTES:-30}
   EMBED_PROVIDER: ${EMBED_PROVIDER:-local}
-  EMBED_BASE_URL: http://ollama:11434/v1
+  EMBED_BASE_URL: ${EMBED_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
   OPENAI_API_KEY: ${OPENAI_API_KEY:-}
   EMBED_MODEL: ${EMBED_MODEL:-qwen3-embedding:0.6b}
   EMBED_DIM: ${EMBED_DIM:-1024}
@@ -112,7 +112,6 @@ services:
   #     redis: {condition: service_healthy}
   #     minio: {condition: service_healthy}
   #     clamav: {condition: service_healthy}
-  #     ollama: {condition: service_healthy}  # D-0075 local embeddings
   #     api: {condition: service_healthy}  # api runs the migrations
   #   healthcheck:
   #     # arq refreshes a health key in Redis while the worker loop runs.
@@ -256,13 +255,15 @@ services:
     mem_limit: 1536m
 
   ollama:
-    # D-0075: local dense embeddings (Qwen3-Embedding-0.6B, 1024-dim) on an OpenAI-compatible
-    # API at /v1; the worker uses it while EMBED_PROVIDER=local. First start pulls the model.
+    # D-0075: local dense embeddings (Qwen3-Embedding-0.6B, 1024-dim), OpenAI-compatible API at
+    # /v1. Optional (profile `ollama`, for CI/Linux): on a Mac the native Ollama app serves it
+    # with GPU on 11434. With this profile set EMBED_BASE_URL_DOCKER=http://ollama:11434/v1.
+    profiles: ["ollama"]
     image: ollama/ollama:0.40.21
     entrypoint: ["/bin/sh", "-c"]
     command: ["ollama serve & sleep 3 && ollama pull ${EMBED_MODEL_LOCAL:-qwen3-embedding:0.6b} && wait"]
     ports:
-      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
+      - "127.0.0.1:${OLLAMA_PORT:-11435}:11434" # 11434 is native Ollama's port
     volumes:
       - ollama-data:/root/.ollama
     healthcheck:

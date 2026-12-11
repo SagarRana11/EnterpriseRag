@@ -79,6 +79,10 @@ class DocumentNotFoundError(LookupError):
     pass
 
 
+class ReindexNotifier(Protocol):
+    async def document_activated(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None: ...
+
+
 class DocumentLookup(Protocol):
     async def document_exists(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> bool: ...
     async def get_active_version(
@@ -89,7 +93,7 @@ class DocumentLookup(Protocol):
 async def reindex(
     repo: ChunkingRepository,
     lookup: DocumentLookup,
-    notifier: ArqIndexNotifier,
+    notifier: ReindexNotifier,
     tenant_id: uuid.UUID,
     document_id: uuid.UUID,
 ) -> None:
@@ -111,4 +115,5 @@ async def reindex(
     if state.error != CLEANUP_PENDING:
         state.error = None
     await repo.commit()
+    # If this enqueue fails the row stays `pending`; the sweep re-plans it (FR-CHK-11).
     await notifier.document_activated(tenant_id, document_id)

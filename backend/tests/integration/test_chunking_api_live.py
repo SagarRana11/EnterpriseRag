@@ -13,33 +13,40 @@ from redis.asyncio import Redis
 
 from alembic import command
 from app import main
+from app.core import queue as queue_mod
 from app.core.config import load_settings
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.service import INDEX_JOB, index_job_id
-from app.modules.ingestion import api
 from tests.integration.test_auth_schema_live import CFG, _run
-from tests.unit.ingestion_fakes import FakeEnqueuer
 
 pytestmark = pytest.mark.integration
 
 EMAIL, PASSWORD = "admin@example.com", "initial-admin-pass"  # test-only
+# Isolated queue so a running dev worker cannot take the re-index job.
+QUEUE = f"test:{uuid.uuid4()}"
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
     command.downgrade(CFG, "base")
     command.upgrade(CFG, "head")
+    real_create = queue_mod.create_queue
+
+    async def create_isolated(settings: Any) -> Any:
+        q = await real_create(settings)
+        q.default_queue_name = QUEUE
+        return q
+
+    monkeypatch.setattr(queue_mod, "create_queue", create_isolated)
     monkeypatch.setenv("ADMIN_EMAIL", EMAIL)
     monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
-    # No worker here: keep ingest jobs out of the shared queue. Re-index uses real Redis.
-    main.app.dependency_overrides[api.get_enqueuer] = FakeEnqueuer
     try:
         with TestClient(main.app) as c:
             token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
             c.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
             yield c
     finally:
-        main.app.dependency_overrides.clear()
+        _drop_queue()
         command.downgrade(CFG, "base")
 
 
@@ -54,9 +61,16 @@ def _redis(op: str, *args: Any) -> Any:
     return asyncio.run(run())
 
 
+def _drop_queue() -> None:
+    """No worker runs here: remove every job this test queued (ingest and index)."""
+    for job_id in _redis("zrange", QUEUE, 0, -1):
+        _redis("delete", f"arq:job:{job_id.decode()}")
+    _redis("delete", QUEUE)
+
+
 def _drop_job(job_id: str) -> None:
     _redis("delete", f"arq:job:{job_id}")
-    _redis("zrem", "arq:queue", job_id)
+    _redis("zrem", QUEUE, job_id)
 
 
 def _upload(client: TestClient) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:
@@ -128,8 +142,11 @@ def test_fr_chk_10_reindex_resets_budget_and_enqueues(client: TestClient) -> Non
 def test_fr_chk_10_reindex_404_409(client: TestClient) -> None:
     assert client.post(f"/documents/{uuid.uuid4()}/reindex").status_code == 404
 
-    _, doc, _ = _upload(client)  # pending, no active version
+    _, doc, vid = _upload(client)  # pending, no active version
     assert client.post(f"/documents/{doc}/reindex").status_code == 409
+
+    # An active document of another tenant is not found, not re-indexed.
+    _activate(doc, vid)
 
     other = uuid.uuid4()
     _run("INSERT INTO tenants (id, name) VALUES (:t, 'other')", {"t": other})

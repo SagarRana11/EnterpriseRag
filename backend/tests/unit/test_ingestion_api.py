@@ -72,11 +72,13 @@ def test_ac_ing_02_non_admin_forbidden_on_every_ingestion_route(client: TestClie
         if not path.startswith("/documents"):
             continue
         url = path.replace("{document_id}", str(ID)).replace("{version_id}", str(ID))
-        for method in ops:
+        for method, op in ops.items():
+            if "ingestion" not in op.get("tags", []):
+                continue  # other modules' routes have their own seam tests
             resp = client.request(method, url, headers=_auth(USER))
             assert resp.status_code == 403, (method, path)
             checked += 1
-    assert checked == 10  # + parsed output (FR-ING-18), reindex (FR-CHK-10)
+    assert checked == 9  # includes parsed output (FR-ING-18)
 
 
 def test_fr_ing_03_upload_returns_202_and_enqueues(client: TestClient, fakes: Fakes) -> None:

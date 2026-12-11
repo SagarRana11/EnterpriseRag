@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0020 Live tests that read queued Arq jobs need their own queue
+Date: 2026-12-11    Area: testing
+What happened: the chunking API and e2e live tests read jobs from the shared `arq:queue`. The owner's dev worker (`arq app.worker.WorkerSettings`), running on the same Redis, sometimes took the index job first, so the tests failed intermittently with "index:<id> not queued". Separately, an old 1536-dim `chunks` Qdrant collection, left over from before D-0075, made worker startup fail the EMBED_DIM check; it was empty and recreated with owner approval.
+Lesson: any live test that enqueues through the API or worker and then reads the job must patch `app.core.queue.create_queue` (and its own pool) to a unique `default_queue_name`, as `test_worker_live` does. After changing the embedding provider or dim, recreate the Qdrant collection.
+Refs: Chunking/api/007, Chunking/e2e/008, tests/integration/test_chunking_{api,e2e}_live.py, D-0075
+
 ### L-0019 Task ids must be three digits; tests must open sessions like the app
 Date: 2026-12-09    Area: tooling
 What happened: a task id `011a` was not parsed as a task by check-trace, so its fields attached to task 011 and broke trace. Separately, a live test using `AsyncSession(engine)` failed with `MissingGreenlet` after commit, because the app opens sessions with `expire_on_commit=False`.

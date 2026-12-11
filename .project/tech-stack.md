@@ -9,7 +9,7 @@ Scaffolded (2026-12-04): Next.js 16.5, React 19.3, TypeScript 6.0, ESLint 9, Pre
 | Frontend | React via Next.js (TypeScript) | D-0013 |
 | LLM | OpenAI (default) | Claude is alternate; role TBD |
 | Agent orchestration | LangGraph | |
-| Embeddings | OpenAI `text-embedding-3-small` (1536-dim) via `openai` SDK | D-0062, D-0068; BGE alternate; role TBD |
+| Embeddings | Local Qwen3-Embedding-0.6B (1024-dim) on Ollama (native Mac app, or Compose profile `ollama` = `ollama/ollama:0.40.21`) via the `openai` SDK's compatible API; OpenAI `text-embedding-3-small` (1536-dim) by `EMBED_PROVIDER=openai` | D-0062, D-0068, D-0075 |
 | Reranking | Cohere (default) | BGE alternate; role TBD |
 | Vector DB | Qdrant `v1.20.3`, `qdrant-client` | D-0068 |
 | Graph DB | Neo4j | GraphRAG (D-0016, ADR-0003) |

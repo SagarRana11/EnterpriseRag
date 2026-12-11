@@ -84,10 +84,15 @@ Safe messages only: "embedding service unavailable", "vector store unavailable",
 - AC-CHK-07: Non-Admin gets 403 on re-index; document detail shows the index status.
 - AC-CHK-08: The sweep re-enqueues stale, missed and deleted-but-indexed documents.
 
+## Amendments
+### 2026-12-11: local embedding model (D-0075)
+- FR-CHK-12: The dense embedding provider is chosen by setting: `local` (default, Phase 1 for now) embeds with Qwen3-Embedding-0.6B (1024-dim) served by Ollama's OpenAI-compatible API; `openai` embeds with `text-embedding-3-small` (1536-dim). Both go through the same adapter and Embedder contract (C-ARCH-3, C-TST-4). Where FR-CHK-05 and the privacy note name OpenAI and 1536 dims, that now applies only to `openai`. Dimensions never mix in a collection: switching provider needs a new collection and a full re-index.
+- With `local`, chunk text does not leave the host for embedding.
+
 ## Dependencies
 - Spec 003 (Implemented, D-0061): `IngestionReader`, the version activation and deletion hooks.
 - ADR-0005 Accepted (D-0063).
-- OpenAI API key for live runs (`OPENAI_API_KEY`).
+- Live embedding: Ollama with `qwen3-embedding:0.6b` (`local`, D-0075), or an OpenAI API key (`openai`).
 - Qdrant version with sparse vectors and the IDF modifier (check in plan).
 
 ## Open questions

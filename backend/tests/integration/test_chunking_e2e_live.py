@@ -6,7 +6,7 @@ real FastEmbed bm25. Only the OpenAI embedder is replaced (external port, no pai
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterator
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import tiktoken
@@ -18,6 +18,7 @@ from qdrant_client import models as qm
 
 from alembic import command
 from app import main
+from app.core import queue as queue_mod
 from app.core.config import load_settings
 from app.modules.chunking import jobs as chunking_jobs
 from app.modules.chunking.service import (
@@ -57,6 +58,8 @@ class Worker:
             update={"qdrant_collection": f"test_e2e_{uuid.uuid4().hex[:8]}", "embed_dim": 8}
         )
         self.ctx: dict[str, Any] = {}
+        # Isolated queue so a running dev worker cannot take the test's jobs.
+        self.queue = f"test:{uuid.uuid4()}"
         self.run(self._start())
 
     def run[T](self, coro: Awaitable[T]) -> T:
@@ -65,6 +68,7 @@ class Worker:
     async def _start(self) -> None:
         ctx = self.ctx
         ctx["redis"] = await create_pool(RedisSettings.from_dsn(self.settings.redis_url))
+        ctx["redis"].default_queue_name = self.queue
         await jobs.ingest_startup(ctx, self.settings)
         await chunking_jobs.chunking_startup(ctx, self.settings)
         ctx["index_notifier"] = ArqIndexNotifier(lambda: chunking_jobs._redis(ctx))
@@ -85,7 +89,7 @@ class Worker:
         assert isinstance(raw, bytes), f"{job_id} not queued"
         job = deserialize_job(raw)
         await redis.delete(f"arq:job:{job_id}")
-        await redis.zrem("arq:queue", job_id)
+        await redis.zrem(self.queue, job_id)
         return await JOBS[job.function](self.ctx, *job.args)
 
     def close(self) -> None:
@@ -93,7 +97,12 @@ class Worker:
             await self.store._c.delete_collection(self.settings.qdrant_collection)
             await chunking_jobs.chunking_shutdown(self.ctx)
             await jobs.ingest_shutdown(self.ctx)
-            await self.ctx["redis"].aclose()
+            redis: ArqRedis = self.ctx["redis"]
+            job_ids = cast(list[bytes], await redis.zrange(self.queue, 0, -1))
+            for job_id in job_ids:
+                await redis.delete(b"arq:job:" + job_id)
+            await redis.delete(self.queue)
+            await redis.aclose()
 
         self.run(stop())
         self.loop.close()
@@ -106,6 +115,14 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Worker]
     monkeypatch.setenv("ADMIN_EMAIL", EMAIL)
     monkeypatch.setenv("ADMIN_PASSWORD", PASSWORD)
     worker = Worker()
+    real_create = queue_mod.create_queue
+
+    async def create_isolated(settings: Any) -> Any:
+        q = await real_create(settings)
+        q.default_queue_name = worker.queue
+        return q
+
+    monkeypatch.setattr(queue_mod, "create_queue", create_isolated)
     try:
         with TestClient(main.app) as c:
             token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
