@@ -92,6 +92,7 @@ def test_d_0075_openai_provider_ignores_base_url() -> None:
         )
     )
     assert e._client is not None and "api.openai.com" in str(e._client.base_url)
+    assert e._client.max_retries == 0  # FR-CHK-08: retries belong to the job
 
 
 @sync

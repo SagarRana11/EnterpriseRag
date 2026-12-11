@@ -72,7 +72,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Verify: make verify && make verify-integration
   - Evidence: tests/integration/test_chunking_e2e_live.py (real API, Redis, ArqIndexNotifier, Qdrant, BM25; FakeEmbedder only); isolated Arq queue (L-0020); make verify-integration 72 passed ×3; Evaluator PASS (D-0076)
 
-- [ ] Chunking/embed-local/009 Local embedding provider (Qwen3-Embedding-0.6B on Ollama), switchable to OpenAI
+- [x] Chunking/embed-local/009 Local embedding provider (Qwen3-Embedding-0.6B on Ollama), switchable to OpenAI
   - Covers: FR-CHK-12, FR-CHK-05
   - Depends on: Chunking/e2e/008
   - Batch: B4
@@ -82,4 +82,4 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
     - Embedder contract suite against `FakeEmbedder` and the real configured adapter (real one under `verify-integration`, Ollama running).
   - Output: core/config.py, chunking/embedding.py, docker-compose.yml (optional `ollama` profile), .env.example, docs/getting-started.md, tech-stack.md
   - Verify: make verify && make verify-integration
-  - Evidence:
+  - Evidence: tests/unit/test_chunking_{settings,adapters,embedder_contract}.py; make verify backend pass (unit 503+); make verify-integration 72 passed incl. real local contract on Ollama qwen3-embedding:0.6b (before 60960c3; owner: no re-run); Evaluator PASS, minors fixed (D-0077)

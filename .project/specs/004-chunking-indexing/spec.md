@@ -1,7 +1,7 @@
 # Spec: Chunking and indexing, phase 1
 
 Feature code: CHK
-Status: Approved
+Status: Implemented
 Approved by: sagar rana      Approved on: 2026-12-09 (D-0065)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0002](../../../docs/adr/0002-hybrid-retrieval.md), [ADR-0005](../../../docs/adr/0005-keyword-index-qdrant-sparse.md) (Accepted, D-0063)
 
