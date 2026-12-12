@@ -290,3 +290,17 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: wiring mistakes disable indexing silently until a sweep; cross-module coupling in tests.
 - Proposed fix: with TD-0039 (same files hold uncommitted Chunking/007 work): move `get_settings` to `core`, fold notify into service, fail-fast wiring, worker-owned engine, auth test helper, Drive jobs as logic + wrapper.
 - Target: with TD-0039.    Status: Open
+
+### TD-0041 Qwen3 query embedding without the query instruction
+- Type: quality    Severity: low    Introduced: 2026-12-12, Retrieval/core-ai/001
+- Description: `embed_query` embeds the raw query, like a document. Qwen3-Embedding is trained to take queries with an instruction prefix (`Instruct: <task>\nQuery: <q>`), documents without; skipping it can cost some retrieval quality (model card, not measured here).
+- Impact: possibly lower dense recall with `EMBED_PROVIDER=local`; no effect with `openai`.
+- Proposed fix: provider-specific query prefix in `app/core/ai/embedding.py`, measured against the golden set in the evaluation milestone.
+- Target: evaluation milestone.    Status: Open
+
+### TD-0042 Retrieval search p95 above the 1 s target with Cohere
+- Type: performance    Severity: medium    Introduced: 2026-12-12, Retrieval/telemetry/006 (AC-RET-09)
+- Description: 50 local searches with a Cohere trial key: p95 1090 ms with the 0.6 s rerank timeout (D-0084), 12/50 reranks timed out (degraded). Cohere averages ~600-740 ms per call from here; query embedding on Ollama ~200 ms.
+- Impact: NFR-RET-01 not met; timed-out searches lose reranking quality.
+- Proposed fix: re-measure with a production Cohere key; options: local cross-encoder adapter (ADR if default), embedding the query once per conversation turn, smaller candidate count.
+- Target: before Agent L1 (roadmap step 6) latency budget is set.    Status: Open

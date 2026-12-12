@@ -1,12 +1,17 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import Depends, FastAPI
 from redis.asyncio import Redis
 
+from app.core.ai.embedding import OpenAIEmbedder
+from app.core.ai.rerank import CohereReranker
+from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
 from app.core.db import create_engine
+from app.core.guardrails.pii import PresidioTextRedactor
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.metrics import metrics_middleware
@@ -20,7 +25,12 @@ from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
 from app.modules.auth.service import require_admin, require_user, seed_admin
 from app.modules.chunking.api import router as chunking_router
-from app.modules.chunking.service import ArqIndexNotifier, ChunkIndexStatusReader
+from app.modules.chunking.service import (
+    ArqIndexNotifier,
+    ChunkIndexStatusReader,
+    QdrantIndexSearch,
+    open_store,
+)
 from app.modules.conversation.api import router as conversation_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
@@ -29,6 +39,15 @@ from app.modules.ingestion.api import connectors_router as gdrive_router
 from app.modules.ingestion.api import router as ingestion_router
 from app.modules.ingestion.storage import S3ObjectStore
 from app.modules.retrieval.api import router as retrieval_router
+from app.modules.retrieval.service import SearchParams, SearchService
+
+logger = logging.getLogger(__name__)
+
+
+def _log_warm_up_failure(task: "asyncio.Task[None]") -> None:
+    if not task.cancelled() and task.exception() is not None:
+        # Searches then load the model on first use; type only, no text.
+        logger.warning("pii redactor warm-up failed: %s", type(task.exception()).__name__)
 
 
 @asynccontextmanager
@@ -50,11 +69,37 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # FR-CHK-01/02: ingestion sends index events through this (C-ARCH-1 wiring).
     app.state.index_notifier = ArqIndexNotifier(lambda: queue_from_state(app.state))
     app.state.index_status_reader = ChunkIndexStatusReader(app.state.db_engine)  # FR-CHK-09
+    # Spec 005: retrieval ports wired here (MD-5); no I/O until the first search.
+    store = open_store(settings)
+    reranker = CohereReranker(settings)
+    redactor = PresidioTextRedactor()
+    app.state.search_service = SearchService(
+        embedder=OpenAIEmbedder(settings),
+        sparse=FastEmbedBm25(),
+        index=QdrantIndexSearch(store),
+        reranker=reranker,
+        redactor=redactor,
+        params=SearchParams(
+            prefetch=settings.retrieval_prefetch,
+            candidates=settings.retrieval_candidates,
+            final_k=settings.retrieval_final_k,
+            mmr_lambda=settings.retrieval_mmr_lambda,
+        ),
+    )
+    # Load the spaCy model in the background so startup stays fast and the first search does
+    # not pay for it (FR-RET-11, NFR-RET-01).
+    warm = asyncio.create_task(redactor.warm_up())
+    warm.add_done_callback(_log_warm_up_failure)
     try:
         yield
     finally:
         try:
-            await close_queue(app.state)
+            async with AsyncExitStack() as closing:  # each close runs even if one fails
+                closing.push_async_callback(close_queue, app.state)
+                closing.push_async_callback(store.close)
+                closing.push_async_callback(reranker.aclose)
+                with suppress(asyncio.CancelledError, Exception):
+                    await warm
         finally:
             await app.state.redis.aclose()
             await app.state.db_engine.dispose()

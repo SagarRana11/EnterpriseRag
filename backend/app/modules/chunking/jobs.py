@@ -11,8 +11,9 @@ from arq import Retry, cron
 from arq.worker import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai.embedding import OpenAIEmbedder
+from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import Settings
-from app.modules.chunking.embedding import OpenAIEmbedder
 from app.modules.chunking.indexer import (
     IndexDeps,
     RetryLater,
@@ -21,7 +22,6 @@ from app.modules.chunking.indexer import (
 )
 from app.modules.chunking.repository import SqlChunkingRepository
 from app.modules.chunking.service import INDEX_JOB, UNINDEX_JOB, ArqIndexNotifier
-from app.modules.chunking.sparse import FastEmbedBm25
 from app.modules.chunking.sweep import plan_sweep
 from app.modules.chunking.vectorstore import QdrantStore, VectorStoreUnavailable
 from app.modules.ingestion.service import IngestionReader

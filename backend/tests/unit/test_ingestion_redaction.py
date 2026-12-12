@@ -64,7 +64,7 @@ def test_fr_ing_11_kinds_and_pages_kept(kind: Literal["heading", "table"]) -> No
 
 
 def test_d_0052_uses_small_model_and_keeps_uuid_mac() -> None:
-    from app.modules.ingestion.redaction import KEPT_TYPES, SPACY_MODEL
+    from app.core.guardrails.pii import KEPT_TYPES, SPACY_MODEL
 
     assert SPACY_MODEL == "en_core_web_sm"
     assert {

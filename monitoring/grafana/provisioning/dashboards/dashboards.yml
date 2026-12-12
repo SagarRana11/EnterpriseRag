@@ -1,0 +1,10 @@
+# Dashboards provisioned as code (ADR-0004, NFR-RET-03).
+apiVersion: 1
+providers:
+  - name: enterprise-rag
+    folder: EnterpriseRag
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

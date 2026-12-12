@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ee4126af-d2bd-4fd5-8ead-8e969b4e0658",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/arch-005-20261212-120000/ingestion.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/ingestion.html",
+  "specification": {
+    "sha256": "98fae302efaa50b648b3a5bc36f6c7cf9938b5ff0ced8986ad970625f3620c47",
+    "bytes": 4409
+  },
+  "artifact": {
+    "sha256": "813f0b8faa9431418ed052468a893bd4a58a7563d802b4863d967af72d6ad030",
+    "bytes": 958494
+  }
+}

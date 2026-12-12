@@ -6,8 +6,8 @@ import math
 
 import pytest
 
+from app.core.ai.embedding import Embedder, OpenAIEmbedder
 from app.core.config import load_settings
-from app.modules.chunking.embedding import Embedder, OpenAIEmbedder
 from tests.unit.auth_fakes import sync
 from tests.unit.chunking_fakes import FakeEmbedder
 
@@ -50,3 +50,15 @@ async def test_one_vector_per_text_in_order(embedder: tuple[Embedder, int]) -> N
 async def test_empty_input_returns_empty(embedder: tuple[Embedder, int]) -> None:
     emb, _ = embedder
     assert await emb.embed([]) == []
+
+
+@sync
+async def test_fr_ret_02_embed_query_matches_document_space(embedder: tuple[Embedder, int]) -> None:
+    emb, dim = embedder
+    q = await emb.embed_query("invoice total")
+    assert len(q) == dim and all(math.isfinite(x) for x in q)
+    (doc,) = await emb.embed(["invoice total"])
+    # Same model for index and query (NFR-RET-06): identical text, near-identical vector.
+    dot = sum(a * b for a, b in zip(q, doc, strict=True))
+    norm = math.sqrt(sum(a * a for a in q)) * math.sqrt(sum(b * b for b in doc))
+    assert dot / norm > 0.99

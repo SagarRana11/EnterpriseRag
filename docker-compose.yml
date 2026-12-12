@@ -62,6 +62,15 @@ x-app-env: &app-env
   CHUNK_OVERLAP: ${CHUNK_OVERLAP:-64}
   INDEX_MAX_RETRIES: ${INDEX_MAX_RETRIES:-3}
   INDEX_SWEEP_MINUTES: ${INDEX_SWEEP_MINUTES:-5}
+  COHERE_API_KEY: ${COHERE_API_KEY:-}
+  RERANK_PROVIDER: ${RERANK_PROVIDER:-cohere}
+  RERANK_MODEL: ${RERANK_MODEL:-rerank-v3.5}
+  RERANK_TIMEOUT_S: ${RERANK_TIMEOUT_S:-0.6}
+  RETRIEVAL_PREFETCH: ${RETRIEVAL_PREFETCH:-50}
+  RETRIEVAL_CANDIDATES: ${RETRIEVAL_CANDIDATES:-20}
+  RETRIEVAL_FINAL_K: ${RETRIEVAL_FINAL_K:-8}
+  RETRIEVAL_MMR_LAMBDA: ${RETRIEVAL_MMR_LAMBDA:-0.7}
+  RETRIEVAL_MAX_QUERY_CHARS: ${RETRIEVAL_MAX_QUERY_CHARS:-2000}
 
 x-langfuse-env:
   &langfuse-env # Own schema in the core Postgres; own Redis DB index.
@@ -101,7 +110,8 @@ services:
   #     interval: 10s
   #     timeout: 5s
   #     retries: 12
-  #   mem_limit: 512m
+  #   # Spec 005 task 007: Presidio + spaCy sm + FastEmbed bm25 in the API, ~467 MiB peak alone.
+  #   mem_limit: 1g
 
   # worker:
   #   build: ./backend
@@ -339,6 +349,7 @@ services:
   prometheus:
     profiles: [monitoring]
     image: prom/prometheus:v3.16.0
+    extra_hosts: ["host.docker.internal:host-gateway"] # api-host target on Linux/CI too
     volumes:
       - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
@@ -357,6 +368,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
       - grafana-data:/var/lib/grafana
     ports:
       - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"

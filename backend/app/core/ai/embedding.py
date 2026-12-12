@@ -1,6 +1,7 @@
 """Dense embedding adapter (FR-CHK-05, C-ARCH-3) over the OpenAI embeddings API, in batches
-(NFR-CHK-03). D-0075: `local` points it at Ollama's OpenAI-compatible endpoint (Qwen3-Embedding),
-`openai` at OpenAI. Retries belong to the index job (FR-CHK-08), so the SDK retries are off."""
+(NFR-CHK-03). Shared by indexing and retrieval so both use one model (NFR-RET-06). D-0075: `local`
+points it at Ollama's OpenAI-compatible endpoint (Qwen3-Embedding), `openai` at OpenAI. Retries
+belong to the index job (FR-CHK-08), so the SDK retries are off."""
 
 from collections.abc import Sequence
 from typing import Protocol
@@ -21,6 +22,7 @@ class EmbeddingUnavailable(RuntimeError):
 
 class Embedder(Protocol):
     async def embed(self, texts: Sequence[str]) -> list[list[float]]: ...
+    async def embed_query(self, text: str) -> list[float]: ...
 
 
 class OpenAIEmbedder:
@@ -55,3 +57,7 @@ class OpenAIEmbedder:
                 raise EmbeddingUnavailable
             out += vectors
         return out
+
+    async def embed_query(self, text: str) -> list[float]:
+        (vector,) = await self.embed([text])
+        return vector

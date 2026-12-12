@@ -93,6 +93,10 @@ Each degradation is logged (stage, ids) and counted in `retrieval_degraded_total
 - AC-RET-10: A query containing an email and a phone number reaches the Reranker with both redacted; dense/sparse encoders get the original; a failing redactor yields `degraded: ["rerank"]` and no Reranker call.
 - AC-RET-09: Search p95 < 1 s over 50 local searches against the e2e fixtures (manual check, recorded as evidence).
 
+## Amendments
+### 2026-12-12: rerank timeout (D-0084)
+- Error handling: the Cohere timeout `RERANK_TIMEOUT_S` defaults to 0.6 s, not 2 s. Measured with a trial key, Cohere averages ~740 ms and slow calls pushed search p95 to 1.2-2.4 s; a timed-out call degrades rerank (`degraded: ["rerank"]`), so search p95 stays under 1 s (NFR-RET-01). Re-measure with a production key.
+
 ## Dependencies
 - Spec 004 Implemented (D-0078): Qdrant collection with `dense` + `bm25`, payload FR-CHK-04.
 - Cohere called over `httpx` (existing runtime dependency), no new dependency (D-0081).

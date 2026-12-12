@@ -85,6 +85,19 @@ class Settings(BaseSettings):
     index_max_retries: int = Field(default=3, ge=0)
     index_sweep_minutes: int = Field(default=5, gt=0)
 
+    # Retrieval core (spec 005, plan "Settings", D-0079, D-0080). Cohere is called over httpx
+    # (D-0081); without COHERE_API_KEY searches skip rerank and report it (FR-RET-08).
+    cohere_api_key: SecretStr | None = None
+    rerank_provider: Literal["cohere"] = "cohere"
+    rerank_model: str = Field(default="rerank-v3.5", min_length=1)
+    # D-0084: 0.6 s keeps search p95 under 1 s (NFR-RET-01); slower calls degrade rerank.
+    rerank_timeout_s: float = Field(default=0.6, gt=0)
+    retrieval_prefetch: int = Field(default=50, gt=0)
+    retrieval_candidates: int = Field(default=20, gt=0)
+    retrieval_final_k: int = Field(default=8, gt=0)
+    retrieval_mmr_lambda: float = Field(default=0.7, ge=0, le=1)
+    retrieval_max_query_chars: int = Field(default=2000, gt=0)
+
     @property
     def gdrive_enabled(self) -> bool:
         return None not in (
@@ -104,6 +117,7 @@ class Settings(BaseSettings):
         "gdrive_redirect_uri",
         "gdrive_token_key",
         "openai_api_key",
+        "cohere_api_key",
         mode="before",
     )
     @classmethod
@@ -128,6 +142,13 @@ class Settings(BaseSettings):
     def _overlap_below_chunk(self) -> Self:
         if self.chunk_overlap >= self.chunk_tokens:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_TOKENS")
+        return self
+
+    @model_validator(mode="after")
+    def _retrieval_funnel_narrows(self) -> Self:
+        # FR-RET-03/05: prefetch -> candidates -> final hits only ever narrows.
+        if not self.retrieval_final_k <= self.retrieval_candidates <= self.retrieval_prefetch:
+            raise ValueError("need RETRIEVAL_FINAL_K <= RETRIEVAL_CANDIDATES <= RETRIEVAL_PREFETCH")
         return self
 
     @model_validator(mode="after")

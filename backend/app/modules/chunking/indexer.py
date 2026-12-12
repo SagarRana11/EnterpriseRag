@@ -6,12 +6,12 @@ import uuid
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core.ai.embedding import Embedder, EmbeddingUnavailable
+from app.core.ai.sparse import SparseEncoder
 from app.modules.chunking.chunker import Tokenizer, chunk_document
-from app.modules.chunking.embedding import Embedder, EmbeddingUnavailable
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository
 from app.modules.chunking.schemas import ChunkPayload, IndexStatus
-from app.modules.chunking.sparse import SparseEncoder
 from app.modules.chunking.vectorstore import Point, VectorStore, VectorStoreUnavailable
 from app.modules.ingestion.schemas import ActiveParsed, ReadyVersionRef
 

@@ -5,9 +5,9 @@ import uuid
 from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 
-from app.modules.chunking.embedding import EmbeddingUnavailable
+from app.core.ai.embedding import EmbeddingUnavailable
+from app.core.ai.sparse import SparseVector
 from app.modules.chunking.models import ChunkIndexState
-from app.modules.chunking.sparse import SparseVector
 from app.modules.chunking.vectorstore import Point, VectorStoreUnavailable
 from app.modules.ingestion.schemas import (
     ActiveParsed,
@@ -28,6 +28,10 @@ class FakeEmbedder:
         if self.fail:
             raise EmbeddingUnavailable
         return [[float(b) for b in hashlib.sha256(t.encode()).digest()[: self.dim]] for t in texts]
+
+    async def embed_query(self, text: str) -> list[float]:
+        (vector,) = await self.embed([text])
+        return vector
 
 
 class FakeSparse:

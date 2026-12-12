@@ -2,42 +2,22 @@
 
 import uuid
 from types import SimpleNamespace
-from typing import Any
 
 import httpx
 import pytest
 from openai import APIConnectionError
 from pydantic import SecretStr
 
-from app.core.config import Settings
-from app.modules.chunking.embedding import (
+from app.core.ai.embedding import (
     SAFE_EMBEDDING_ERROR,
     EmbeddingUnavailable,
     OpenAIEmbedder,
 )
 from app.modules.chunking.vectorstore import _doc_filter, point_id
 from tests.unit.auth_fakes import sync
+from tests.unit.settings_fakes import make_settings as _settings
 
 T, D, V = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
-
-
-def _settings(**kw: Any) -> Settings:
-    base: dict[str, Any] = {
-        "database_url": "x",
-        "redis_url": "x",
-        "qdrant_url": "http://q",
-        "neo4j_url": "x",
-        "neo4j_user": "x",
-        "neo4j_password": "x",
-        "jwt_secret": "x" * 32,
-        "s3_endpoint_url": "x",
-        "s3_access_key": "x",
-        "s3_secret_key": "x",
-        "clamav_host": "x",
-        "embed_dim": 3,
-        "embed_batch": 2,
-    }
-    return Settings(**{**base, **kw})
 
 
 class _Embeddings:

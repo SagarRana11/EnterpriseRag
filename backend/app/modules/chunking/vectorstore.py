@@ -11,14 +11,14 @@ from qdrant_client import AsyncQdrantClient
 from qdrant_client import models as qm
 from qdrant_client.http.exceptions import ApiException, ResponseHandlingException
 
+from app.core.ai.sparse import SparseVector
 from app.core.config import Settings
 from app.modules.chunking.schemas import ChunkPayload
-from app.modules.chunking.sparse import SparseVector
 
 DENSE = "dense"
 SPARSE = "bm25"
 SAFE_STORE_ERROR = "vector store unavailable"
-_INDEXED = ("tenant_id", "document_id", "version_id")
+_INDEXED = ("tenant_id", "document_id", "version_id", "source")  # source: FR-RET-06
 
 
 class VectorStoreUnavailable(RuntimeError):
@@ -71,6 +71,21 @@ def _doc_filter(
         must.append(_match("version_id", version_id))
     must_not = [_match("version_id", not_version_id)] if not_version_id is not None else None
     return qm.Filter(must=must, must_not=must_not)  # type: ignore[arg-type]
+
+
+def _search_filter(
+    tenant_id: uuid.UUID, document_ids: Sequence[uuid.UUID] | None, source: str | None
+) -> qm.Filter:
+    must: list[qm.Condition] = [_match("tenant_id", tenant_id)]
+    if document_ids is not None:
+        must.append(
+            qm.FieldCondition(
+                key="document_id", match=qm.MatchAny(any=[str(d) for d in document_ids])
+            )
+        )
+    if source is not None:
+        must.append(qm.FieldCondition(key="source", match=qm.MatchValue(value=source)))
+    return qm.Filter(must=must)
 
 
 class QdrantStore:
@@ -147,6 +162,46 @@ class QdrantStore:
             )
         )
         return res.count
+
+    async def hybrid(
+        self,
+        tenant_id: uuid.UUID,
+        dense: list[float] | None,
+        sparse: SparseVector | None,
+        document_ids: Sequence[uuid.UUID] | None,
+        source: str | None,
+        prefetch: int,
+        limit: int,
+    ) -> list[qm.ScoredPoint]:
+        """FR-RET-03, ADR-0008: one Query API call, dense and bm25 prefetch fused by RRF."""
+        flt = _search_filter(tenant_id, document_ids, source)
+        legs: list[tuple[str, list[float] | qm.SparseVector]] = []
+        if dense is not None:
+            legs.append((DENSE, dense))
+        if sparse is not None and sparse.indices:
+            legs.append((SPARSE, qm.SparseVector(indices=sparse.indices, values=sparse.values)))
+        if not legs:
+            return []
+        common = {
+            "query_filter": flt,
+            "limit": limit,
+            "with_payload": True,
+            "with_vectors": [DENSE],
+        }
+        if len(legs) == 1:
+            using, query = legs[0]
+            call = self._c.query_points(self._name, query=query, using=using, **common)  # type: ignore[arg-type]
+        else:
+            call = self._c.query_points(
+                self._name,
+                prefetch=[
+                    qm.Prefetch(query=q, using=u, limit=prefetch, filter=flt) for u, q in legs
+                ],
+                query=qm.FusionQuery(fusion=qm.Fusion.RRF),
+                **common,  # type: ignore[arg-type]
+            )
+        res = await self._call(call)
+        return res.points
 
     async def _delete(self, flt: qm.Filter) -> None:
         await self._call(

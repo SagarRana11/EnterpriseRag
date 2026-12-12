@@ -1,1 +1,194 @@
-"""Public service interface of the retrieval module."""
+"""Public service interface of the retrieval module (spec 005). Other modules import only this
+file and `schemas`. Pipeline: encode -> hybrid (RRF) -> rerank -> MMR, each stage degrading on
+its own (FR-RET-08). Logs carry ids and stage names only, never query or chunk text (NFR-RET-04)."""
+
+import asyncio
+import logging
+import uuid
+from dataclasses import dataclass
+from typing import Protocol
+
+from app.core.ai.embedding import Embedder
+from app.core.ai.rerank import Reranker, RerankUnavailable
+from app.core.ai.sparse import SparseEncoder, SparseVector
+from app.core.guardrails.pii import TextRedactor
+from app.modules.retrieval import telemetry
+from app.modules.retrieval.mmr import mmr
+from app.modules.retrieval.schemas import (
+    Citation,
+    Hit,
+    IndexHit,
+    SearchFilters,
+    SearchResult,
+    Stage,
+    StageScores,
+)
+
+logger = logging.getLogger(__name__)
+
+SAFE_SEARCH_ERROR = "search unavailable"
+
+
+class SearchUnavailable(RuntimeError):
+    def __init__(self) -> None:
+        super().__init__(SAFE_SEARCH_ERROR)
+
+
+class IndexSearch(Protocol):
+    """Port owned by retrieval (MD-4), implemented by chunking, which owns the collection
+    (D-0079). Must always filter by `tenant_id` (BR-RET-01). With both vectors it fuses by RRF
+    (ADR-0008); with one it searches that vector only. Raises `SearchUnavailable`."""
+
+    async def hybrid(
+        self,
+        tenant_id: uuid.UUID,
+        dense: list[float] | None,
+        sparse: SparseVector | None,
+        filters: SearchFilters,
+        prefetch: int,
+        limit: int,
+    ) -> list[IndexHit]: ...
+
+
+@dataclass(frozen=True)
+class SearchParams:
+    prefetch: int
+    candidates: int
+    final_k: int
+    mmr_lambda: float
+
+
+def _normalise(scores: list[float]) -> list[float]:
+    lo, hi = min(scores), max(scores)
+    return [1.0 if hi == lo else (s - lo) / (hi - lo) for s in scores]
+
+
+class SearchService:
+    def __init__(
+        self,
+        embedder: Embedder,
+        sparse: SparseEncoder,
+        index: IndexSearch,
+        reranker: Reranker,
+        redactor: TextRedactor,
+        params: SearchParams,
+    ) -> None:
+        self._embedder = embedder
+        self._sparse = sparse
+        self._index = index
+        self._reranker = reranker
+        self._redactor = redactor
+        self._p = params
+
+    async def search(
+        self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
+    ) -> SearchResult:
+        with telemetry.search_span() as span:
+            result = await self._search(tenant_id, query, filters)
+            span.set_attribute("retrieval.hits", len(result.hits))
+            span.set_attribute("retrieval.degraded", ",".join(result.degraded))
+            telemetry.HITS.observe(len(result.hits))
+            return result
+
+    async def _search(
+        self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
+    ) -> SearchResult:
+        degraded: list[Stage] = []
+        with telemetry.stage("encode"):
+            dense_r, sparse_r = await asyncio.gather(
+                self._embedder.embed_query(query),
+                self._sparse.encode_query(query),
+                return_exceptions=True,
+            )
+        dense = dense_r if isinstance(dense_r, list) else None
+        sparse = sparse_r if isinstance(sparse_r, SparseVector) else None
+        if dense is None:
+            self._degrade(degraded, "dense", tenant_id)
+        if sparse is None:
+            # Local and in-process; dense alone still answers (spec 005 Error handling).
+            logger.warning("retrieval sparse encoder failed tenant=%s", tenant_id)
+        if dense is None and sparse is None:
+            raise SearchUnavailable
+        with telemetry.stage("hybrid") as span:
+            hits = await self._index.hybrid(
+                tenant_id, dense, sparse, filters, self._p.prefetch, self._p.candidates
+            )
+            span.set_attribute("retrieval.candidates", len(hits))
+        if not hits:
+            return SearchResult(hits=[], degraded=degraded)
+
+        with telemetry.stage("rerank"):
+            rerank_scores = await self._rerank(tenant_id, query, hits, degraded)
+        order = list(range(len(hits)))
+        if rerank_scores is not None:
+            order.sort(key=lambda i: -rerank_scores[i])
+
+        vectors = [hits[i].dense for i in order]
+        mmr_ranks: dict[int, int] = {}
+        # A hit without a dense vector (should not happen with dense up) also means MMR cannot
+        # compare it, so it is reported as skipped MMR too.
+        if dense is None or any(v is None for v in vectors):
+            self._degrade(degraded, "mmr", tenant_id)
+            final = order[: self._p.final_k]
+        else:
+            relevance = _normalise(
+                [rerank_scores[i] if rerank_scores else hits[i].score for i in order]
+            )
+            with telemetry.stage("mmr"):
+                picked = mmr(relevance, vectors, self._p.final_k, self._p.mmr_lambda)  # type: ignore[arg-type]
+            final = [order[j] for j in picked]
+            mmr_ranks = {i: rank for rank, i in enumerate(final, start=1)}
+
+        return SearchResult(
+            hits=[
+                self._hit(hits[i], rerank_scores[i] if rerank_scores else None, mmr_ranks.get(i))
+                for i in final
+            ],
+            degraded=degraded,
+        )
+
+    async def _rerank(
+        self, tenant_id: uuid.UUID, query: str, hits: list[IndexHit], degraded: list[Stage]
+    ) -> dict[int, float] | None:
+        try:
+            # FR-RET-11: only the redacted query leaves the host; fail closed.
+            redacted = (await self._redactor.redact_texts([query])).texts[0]
+        except Exception:
+            self._degrade(degraded, "rerank", tenant_id, reason="redactor")
+            return None
+        try:
+            ranked = await self._reranker.rerank(
+                redacted, [h.chunk.text for h in hits], top_n=len(hits)
+            )
+        except RerankUnavailable:
+            self._degrade(degraded, "rerank", tenant_id)
+            return None
+        scores = {r.index: r.score for r in ranked}
+        # Anything the provider left out ranks last (finite, so MMR can normalise it).
+        floor = min(scores.values(), default=0.0) - 1.0
+        return {i: scores.get(i, floor) for i in range(len(hits))}
+
+    @staticmethod
+    def _degrade(
+        degraded: list[Stage], stage: Stage, tenant_id: uuid.UUID, reason: str = "unavailable"
+    ) -> None:
+        degraded.append(stage)
+        telemetry.DEGRADED.labels(stage).inc()
+        logger.warning("retrieval degraded stage=%s reason=%s tenant=%s", stage, reason, tenant_id)
+
+    @staticmethod
+    def _hit(h: IndexHit, rerank: float | None, mmr_rank: int | None) -> Hit:
+        c = h.chunk
+        return Hit(
+            text=c.text,
+            citation=Citation(
+                document_id=c.document_id,
+                title=c.title,
+                filename=c.filename,
+                version=c.version,
+                section=c.section,
+                page_start=c.page_start,
+                page_end=c.page_end,
+            ),
+            scores=StageScores(rrf=h.score, rerank=rerank, mmr_rank=mmr_rank),
+        )

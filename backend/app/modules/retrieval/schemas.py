@@ -1,1 +1,92 @@
-"""Public request/response contracts of the retrieval module."""
+"""Public request/response contracts of the retrieval module (spec 005)."""
+
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+Source = Literal["upload", "gdrive"]
+Stage = Literal["dense", "rerank", "mmr"]
+
+
+class SearchFilters(BaseModel):
+    """Optional narrowing (FR-RET-06). The tenant is never a filter field: it comes from the
+    caller's identity and is always applied."""
+
+    model_config = ConfigDict(frozen=True)
+
+    # Empty list rejected: it would otherwise read as "no filter".
+    document_ids: list[uuid.UUID] | None = Field(default=None, min_length=1)
+    source: Source | None = None
+
+
+class IndexedChunk(BaseModel):
+    """One chunk as stored in the index (FR-CHK-04 payload, without tenant)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    chunk_index: int
+    text: str
+    section: list[str]
+    page_start: int | None
+    page_end: int | None
+    kind: Literal["text", "table"]
+    source: Source
+    title: str
+    filename: str
+
+
+class IndexHit(BaseModel):
+    """A hybrid-search candidate (FR-RET-03): fused score and the dense vector for MMR
+    (None when the search ran without a dense query)."""
+
+    model_config = ConfigDict(frozen=True)
+
+    chunk: IndexedChunk
+    score: float
+    dense: list[float] | None = None
+
+
+class Citation(BaseModel):
+    """FR-RET-07. Timestamps stay null until media ingestion (milestone 12)."""
+
+    document_id: uuid.UUID
+    title: str
+    filename: str
+    version: int
+    section: list[str]
+    page_start: int | None
+    page_end: int | None
+    timestamp_start: float | None = None
+    timestamp_end: float | None = None
+
+
+class StageScores(BaseModel):
+    # Fused RRF score; when only one search leg ran (dense or BM25 down/empty) it is that
+    # leg's raw score.
+    rrf: float
+    rerank: float | None = None
+    mmr_rank: int | None = None
+
+
+class Hit(BaseModel):
+    text: str
+    citation: Citation
+    scores: StageScores
+
+
+class SearchResult(BaseModel):
+    hits: list[Hit]
+    degraded: list[Stage] = Field(default_factory=list)
+
+
+class SearchRequest(BaseModel):
+    """Body of `POST /retrieval/search` (FR-RET-09); length bound is checked against settings."""
+
+    query: str = Field(min_length=1)
+    # Empty list rejected: it would otherwise read as "no filter".
+    document_ids: list[uuid.UUID] | None = Field(default=None, min_length=1)
+    source: Source | None = None

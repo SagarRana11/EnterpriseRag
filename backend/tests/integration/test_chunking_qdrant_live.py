@@ -8,9 +8,9 @@ from collections.abc import Iterator
 import pytest
 from qdrant_client import models as qm
 
+from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
 from app.modules.chunking.schemas import ChunkPayload
-from app.modules.chunking.sparse import FastEmbedBm25
 from app.modules.chunking.vectorstore import DENSE, SPARSE, Point, QdrantStore
 
 pytestmark = pytest.mark.integration

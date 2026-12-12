@@ -1,17 +1,27 @@
 """Public service interface of the chunking module (NFR-CHK-05). Other modules import only
 this file and `schemas`."""
 
+import logging
 import uuid
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol
 
+from pydantic import ValidationError
+from qdrant_client import AsyncQdrantClient
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from app.core.ai.sparse import SparseVector
+from app.core.config import Settings
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository, SqlChunkingRepository
-from app.modules.chunking.schemas import IndexStatus
+from app.modules.chunking.schemas import ChunkPayload, IndexStatus
+from app.modules.chunking.vectorstore import QdrantStore, VectorStoreUnavailable
 from app.modules.ingestion.schemas import IndexSummary, ReadyVersionRef
+from app.modules.retrieval.schemas import IndexedChunk, IndexHit, SearchFilters
+from app.modules.retrieval.service import SearchUnavailable
+
+logger = logging.getLogger(__name__)
 
 INDEX_JOB = "index_document"
 UNINDEX_JOB = "unindex_document"
@@ -117,3 +127,54 @@ async def reindex(
     await repo.commit()
     # If this enqueue fails the row stays `pending`; the sweep re-plans it (FR-CHK-11).
     await notifier.document_activated(tenant_id, document_id)
+
+
+def open_store(settings: Settings) -> QdrantStore:
+    """The chunk collection store for API wiring. No I/O until first use: the client's
+    server-version probe is off (Qdrant is pinned, D-0068) so the API starts with Qdrant down."""
+    client = AsyncQdrantClient(url=settings.qdrant_url, timeout=30, check_compatibility=False)
+    return QdrantStore(settings, client=client)
+
+
+class QdrantIndexSearch:
+    """`retrieval.service.IndexSearch` over the chunk collection (FR-RET-03, D-0079): chunking
+    owns the collection and its payload, so retrieval never queries Qdrant itself."""
+
+    def __init__(self, store: QdrantStore) -> None:
+        self._store = store
+
+    async def hybrid(
+        self,
+        tenant_id: uuid.UUID,
+        dense: list[float] | None,
+        sparse: SparseVector | None,
+        filters: SearchFilters,
+        prefetch: int,
+        limit: int,
+    ) -> list[IndexHit]:
+        try:
+            points = await self._store.hybrid(
+                tenant_id, dense, sparse, filters.document_ids, filters.source, prefetch, limit
+            )
+        except VectorStoreUnavailable:
+            raise SearchUnavailable from None
+        hits = []
+        for p in points:
+            try:
+                payload = ChunkPayload.model_validate(p.payload)
+            except ValidationError:
+                # The error would carry chunk text (NFR-RET-04): skip, log the point id only.
+                logger.warning("retrieval skipped malformed point id=%s", p.id)
+                continue
+            vectors = p.vector if isinstance(p.vector, dict) else {}
+            vec = vectors.get("dense")
+            hits.append(
+                IndexHit(
+                    chunk=IndexedChunk.model_validate(payload.model_dump(exclude={"tenant_id"})),
+                    score=p.score,
+                    dense=[float(x) for x in vec]  # type: ignore[arg-type]
+                    if isinstance(vec, list)
+                    else None,
+                )
+            )
+        return hits

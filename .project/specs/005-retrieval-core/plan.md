@@ -32,7 +32,7 @@ None.
 - `chunking.service.QdrantIndexSearch` (implements retrieval's port).
 
 ## Settings (new)
-`COHERE_API_KEY` (SecretStr, optional), `RERANK_PROVIDER=cohere`, `RERANK_MODEL=rerank-v3.5` (D-0080), `RERANK_TIMEOUT_S=2`, `RETRIEVAL_PREFETCH=50`, `RETRIEVAL_CANDIDATES=20`, `RETRIEVAL_FINAL_K=8`, `RETRIEVAL_MMR_LAMBDA=0.7`, `RETRIEVAL_MAX_QUERY_CHARS=2000`.
+`COHERE_API_KEY` (SecretStr, optional), `RERANK_PROVIDER=cohere`, `RERANK_MODEL=rerank-v3.5` (D-0080), `RERANK_TIMEOUT_S=0.6` (D-0084), `RETRIEVAL_PREFETCH=50`, `RETRIEVAL_CANDIDATES=20`, `RETRIEVAL_FINAL_K=8`, `RETRIEVAL_MMR_LAMBDA=0.7`, `RETRIEVAL_MAX_QUERY_CHARS=2000`.
 
 ## Dependencies needing approval
 None. Cohere `/v2/rerank` is called with `httpx` (already a runtime dependency, pyproject), D-0081.
