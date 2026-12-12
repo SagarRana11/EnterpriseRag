@@ -2,12 +2,12 @@
 
 ## Current state
 Phase: Phase 1, roadmap step 4 (Chunking phase 1) done: spec 004 Implemented (D-0078); next roadmap step 5 Retrieval core
-Active spec: none (Retrieval core in planning); 004 Implemented (D-0078); 003 Implemented; [004-frontend-auth](../../RAG_FRONTEND/.project/specs/004-frontend-auth/spec.md) (frontend records live in RAG_FRONTEND/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
+Active spec: [005-retrieval-core](specs/005-retrieval-core/spec.md) Approved (D-0081); 004 Implemented (D-0078); 003 Implemented; [004-frontend-auth](../../RAG_FRONTEND/.project/specs/004-frontend-auth/spec.md) (frontend records live in RAG_FRONTEND/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task: planning roadmap step 5 Retrieval core (plan-feature, D-0073).
+Active task: Retrieval/core-ai/001 (batch B1).
 Blockers: none. Worker 3g + max_jobs=1, measured (D-0055, TD-0023 resolved).
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: run plan-feature for roadmap step 5 Retrieval core (owner grilling); then TD-0039, TD-0040. Owner: approve commits of 014 + specs/ADR docs (RAG_PROJ) and WebUpload/001..003 (RAG_FRONTEND). Spec 004 approved (D-0065), plan/tasks in progress elsewhere. Frontend spec 005 (Drive admin page, D-0059) uncommitted in RAG_FRONTEND, prettier fails on 4 files there. Owner also: manual Drive connect check with a test Google project (TD-0035); confirm spec 004 Implemented after a live sign-in; decide TD-0030. Open: TD-0027 rest, TD-0034, TD-0037. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017). Integration tests use the owner's `enterpriserag` stack (D-0058); no `ragint`.
+Next action: implement spec 005 batch B1 (001..003) per workflows/feature.md; then TD-0039, TD-0040. Owner: approve commits of 014 + specs/ADR docs (RAG_PROJ) and WebUpload/001..003 (RAG_FRONTEND). Spec 004 approved (D-0065), plan/tasks in progress elsewhere. Frontend spec 005 (Drive admin page, D-0059) uncommitted in RAG_FRONTEND, prettier fails on 4 files there. Owner also: manual Drive connect check with a test Google project (TD-0035); confirm spec 004 Implemented after a live sign-in; decide TD-0030. Open: TD-0027 rest, TD-0034, TD-0037. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017). Integration tests use the owner's `enterpriserag` stack (D-0058); no `ragint`.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-11 (session 16)
