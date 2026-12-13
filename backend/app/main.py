@@ -5,8 +5,10 @@ from contextlib import AsyncExitStack, asynccontextmanager, suppress
 
 from fastapi import Depends, FastAPI
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.ai.embedding import OpenAIEmbedder
+from app.core.ai.llm import build_llm
 from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
@@ -21,6 +23,8 @@ from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
+from app.modules.agent.redacting_llm import RedactingLLM
+from app.modules.agent.service import AgentService
 from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
 from app.modules.auth.service import require_admin, require_user, seed_admin
@@ -31,7 +35,9 @@ from app.modules.chunking.service import (
     QdrantIndexSearch,
     open_store,
 )
+from app.modules.conversation.api import admin_router as conversation_admin_router
 from app.modules.conversation.api import router as conversation_router
+from app.modules.conversation.service import ConversationService
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.guardrails.api import router as guardrails_router
 from app.modules.ingestion.api import callback_router as gdrive_callback_router
@@ -87,6 +93,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             mmr_lambda=settings.retrieval_mmr_lambda,
         ),
     )
+    # Spec 008: chat LLM, agent and conversation (MD-5). BR-AGT-06: an external provider only
+    # sees redacted text.
+    llm = build_llm(settings)
+    agent_llm = RedactingLLM(llm, redactor) if settings.llm_provider == "openai" else llm
+    sessions = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
+    app.state.conversation_service = ConversationService(
+        sessions=sessions,
+        agent=AgentService(agent_llm, app.state.search_service, settings.llm_max_tokens),
+        llm=agent_llm,
+        settings=settings,
+    )
     # Load the spaCy model in the background so startup stays fast and the first search does
     # not pay for it (FR-RET-11, NFR-RET-01).
     warm = asyncio.create_task(redactor.warm_up())
@@ -99,6 +116,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 closing.push_async_callback(close_queue, app.state)
                 closing.push_async_callback(store.close)
                 closing.push_async_callback(reranker.aclose)
+                closing.push_async_callback(llm.aclose)
                 with suppress(asyncio.CancelledError, Exception):
                     await warm
         finally:
@@ -121,6 +139,7 @@ app.include_router(admin_router)  # require_admin on the router
 # FR-AUTH-14: prod 404 runs first so the route stays hidden (D-0025).
 app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
 app.include_router(chunking_router)  # require_admin on the router (BR-CHK-04)
+app.include_router(conversation_admin_router, dependencies=[Depends(require_admin)])  # D-0101
 app.include_router(gdrive_callback_router)  # D-0057: public, state-authenticated
 for router in (
     ingestion_router,

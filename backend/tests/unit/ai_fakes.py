@@ -41,3 +41,51 @@ class FakeDescriber:
         if n in self.fail_at:
             raise VisionUnavailable
         return f"{self.text} #{n}"
+
+
+class FakeLLM:
+    """Scripted chat LLM (C-TST-4). `replies` are consumed in order by `complete`/`stream`;
+    `json_replies` by `complete_json` (raw text, validated like the real adapter). Every call's
+    messages are kept in `calls` so tests can assert on prompts."""
+
+    model = "fake-llm"
+
+    def __init__(
+        self,
+        replies: "list[str] | None" = None,
+        json_replies: "list[str] | None" = None,
+        fail: bool = False,
+    ) -> None:
+        self.replies = list(replies or [])
+        self.json_replies = list(json_replies or [])
+        self.fail = fail
+        self.calls: list[tuple[str, list[object]]] = []
+
+    def _next(self, queue: list[str], default: str) -> str:
+        return queue.pop(0) if queue else default
+
+    async def complete(self, messages, max_tokens=None):  # type: ignore[no-untyped-def]
+        from app.core.ai.llm import LLMUnavailable
+
+        self.calls.append(("complete", list(messages)))
+        if self.fail:
+            raise LLMUnavailable
+        return self._next(self.replies, "ok")
+
+    async def complete_json(self, messages, schema, max_tokens=None):  # type: ignore[no-untyped-def]
+        from app.core.ai.llm import LLMUnavailable, parse_json
+
+        self.calls.append(("json", list(messages)))
+        if self.fail:
+            raise LLMUnavailable
+        return parse_json(self._next(self.json_replies, "{}"), schema)
+
+    async def stream(self, messages, max_tokens=None):  # type: ignore[no-untyped-def]
+        from app.core.ai.llm import LLMUnavailable
+
+        self.calls.append(("stream", list(messages)))
+        if self.fail:
+            raise LLMUnavailable
+        text = self._next(self.replies, "ok")
+        for i in range(0, len(text), 4):
+            yield text[i : i + 4]

@@ -1,0 +1,52 @@
+# Tasks: Agent L1 and conversation (AGT)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked.
+
+- [~] Agent/llm-port/001 `LLM` port, Ollama + OpenAI adapters, fake, contract suite, settings
+  - Covers: FR-AGT-01, NFR-AGT-03, AC-AGT-01
+  - Depends on: -
+  - Batch: B1
+  - Seams (D-0071):
+    - LLM contract suite on fake, Ollama, OpenAI (with key): catches JSON schema validation, streaming, unavailable → `LLMUnavailable`; misses answer quality.
+  - Output: app/core/ai/llm.py, core/config.py, .env.example, tests
+  - Verify: make verify
+  - Evidence: 2026-12-13. app/core/ai/llm.py: LLM port, OpenAICompatLLM (Ollama default qwen2.5:7b-instruct, OpenAI by LLM_PROVIDER), safe LLMUnavailable/LLMBadOutput, FakeLLM; LLM_* settings + OpenAI key validator. Contract suite fake + real Ollama 3 passed; adapter mapping 5 passed. Pending Evaluator.
+- [~] Conversation/storage-memory/002 Models, migration 0007, repository, memory builder
+  - Covers: FR-AGT-08, FR-AGT-09, BR-AGT-05, AC-AGT-07, AC-AGT-08
+  - Depends on: Agent/llm-port/001
+  - Batch: B1
+  - Seams (D-0071):
+    - Repository against real Postgres: catches tenant/user scoping, ordering; misses HTTP.
+    - Memory builder with fake LLM: catches 6-turn window and summary refresh threshold.
+  - Output: conversation/{models,repository,memory,schemas}.py, alembic 0007, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-13. conversation/{models,repository,memory,schemas}.py, alembic 0007 (migration head test updated). test_conversation_schema_live passed (seq order, JSONB citations, tenant/user scoping); test_conversation_memory 6 passed. Pending Evaluator.
+- [~] Agent/graph-l1/003 LangGraph graph: classify, small talk, decline, rewrite, retrieve, answer, outcomes; `run_turn`
+  - Covers: FR-AGT-02, FR-AGT-03, FR-AGT-04, FR-AGT-05, FR-AGT-06, FR-AGT-07, FR-AGT-11, BR-AGT-01, BR-AGT-02, BR-AGT-03, BR-AGT-04, BR-AGT-06, AC-AGT-02, AC-AGT-03, AC-AGT-04, AC-AGT-05, AC-AGT-06
+  - Depends on: Conversation/storage-memory/002
+  - Batch: B2
+  - Seams (D-0071):
+    - `run_turn` with fake LLM + fake search: catches routing, event order, outcomes, citation mapping, redaction only for openai; misses model quality.
+    - Classifier sample set on Ollama (integration): catches AC-AGT-02.
+  - Output: agent/{graph,prompts,service,schemas}.py, tests
+  - Verify: make verify
+  - Evidence: 2026-12-13. agent/{graph,prompts,stream_filter,redacting_llm,service,schemas}.py, langgraph 1.3.3. test_agent_turn 10, stream_filter 7, redaction 2 passed; test_agent_classifier_live passed (>= 18/20 on qwen2.5:7b-instruct). Pending Evaluator.
+- [~] Conversation/sse-api/004 Routes, SSE streaming, persistence of turns, wiring in main
+  - Covers: FR-AGT-10, FR-AGT-12, AC-AGT-05, AC-AGT-07, AC-AGT-09, AC-AGT-11
+  - Depends on: Agent/graph-l1/003
+  - Batch: B2
+  - Seams (D-0071):
+    - API with real Postgres, fake LLM/search: catches SSE framing, no citation data or `[n]` in stream, auth/404, Admin-only citations route, save order; misses real model.
+    - Live e2e on owner stack: catches AC-AGT-09.
+  - Output: conversation/{api,service}.py, main.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-13. conversation/{service,api}.py, admin citations route, main wiring (RedactingLLM when openai). test_conversation_api_live 3 passed. AC-AGT-09 live e2e on ingested data pending (owner DB wiped by integration run, needs re-ingest). Pending Evaluator.
+- [~] Agent/telemetry/005 Langfuse turn trace, Prometheus latency metrics, Grafana panel, latency run
+  - Covers: NFR-AGT-01, NFR-AGT-02, AC-AGT-10
+  - Depends on: Conversation/sse-api/004
+  - Batch: B3
+  - Seams (D-0071):
+    - Metrics registry test: catches metric names/labels; misses dashboards.
+  - Output: agent/telemetry.py, monitoring/grafana/dashboards/*, docs/getting-started.md
+  - Verify: make verify
+  - Evidence: 2026-12-14. agent/telemetry.py: agent_first_token_seconds, agent_turn_duration_seconds (by intent), agent_turns_total (intent, outcome); OTel `agent.turn` span (enums/counts only); Langfuse `agent.turn` step per turn, session = conversation id, answer + citations (no chunk text) only with the content flag (D-0101). Grafana "Agent" dashboard. test_agent_telemetry passed. AC-AGT-10 latency run over 20 questions pending ingested data.

@@ -116,6 +116,19 @@ class Settings(BaseSettings):
     vision_min_width: float = Field(default=0.4, ge=0, le=1)  # FR-FIG-11
     vision_context_words: int = Field(default=80, ge=0)  # FR-FIG-10
 
+    # Chat LLM (spec 008, D-0100/D-0102): `local` uses Ollama's OpenAI-compatible API at
+    # llm_base_url; `openai` uses OPENAI_API_KEY and llm_openai_model.
+    llm_provider: Literal["local", "openai"] = "local"
+    llm_base_url: str = Field(default="http://localhost:11434/v1", min_length=1)
+    llm_model: str = Field(default="qwen2.5:7b-instruct", min_length=1)
+    llm_openai_model: str = Field(default="gpt-4o-mini", min_length=1)
+    llm_timeout_s: float = Field(default=60, gt=0)
+    llm_max_tokens: int = Field(default=1024, gt=0)
+    # Conversation memory (FR-AGT-09): last N turns verbatim + rolling summary of older ones,
+    # refreshed once the unsummarised older history passes this many tokens (chars / 4).
+    memory_recent_turns: int = Field(default=6, gt=0)
+    memory_summary_tokens: int = Field(default=2000, gt=0)
+
     @property
     def gdrive_enabled(self) -> bool:
         return None not in (
@@ -161,6 +174,12 @@ class Settings(BaseSettings):
         # FR-TRC-01 (D-0094): content tracing sends raw document text to Langfuse.
         if self.langfuse_trace_content and self.app_env == "prod":
             raise ValueError("LANGFUSE_TRACE_CONTENT must be false when APP_ENV=prod")
+        return self
+
+    @model_validator(mode="after")
+    def _openai_llm_has_key(self) -> Self:
+        if self.llm_provider == "openai" and self.openai_api_key is None:
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
         return self
 
     @model_validator(mode="after")

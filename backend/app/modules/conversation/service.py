@@ -1,1 +1,224 @@
-"""Public service interface of the conversation module."""
+"""Public service interface of the conversation module (FR-AGT-08..10, FR-AGT-12, D-0101).
+
+A turn: lock the conversation, save the user message (so it survives a crash), build memory,
+run the agent, relay step/token/error events as SSE, then save the assistant message with its
+internal citations and refresh the rolling summary. Citations never leave in the stream.
+"""
+
+import json
+import logging
+import uuid
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager
+from typing import Protocol
+
+import anyio
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.ai.llm import LLM
+from app.core.config import Settings
+from app.modules.agent.schemas import (
+    LLM_DOWN_TEXT,
+    AgentEvent,
+    DoneEvent,
+    ErrorEvent,
+    HistoryTurn,
+    StepEvent,
+    TokenEvent,
+    TurnInput,
+)
+from app.modules.auth.schemas import CurrentUser
+from app.modules.conversation.memory import MemoryMessage, build_memory, refresh_summary
+from app.modules.conversation.models import Conversation, Message
+from app.modules.conversation.repository import SqlConversationRepository
+from app.modules.conversation.schemas import (
+    ConversationOut,
+    MessageCitationsOut,
+    MessageOut,
+    MessageStatus,
+    Role,
+)
+
+logger = logging.getLogger(__name__)
+
+SessionFactory = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+
+
+class Agent(Protocol):
+    def run_turn(self, turn: TurnInput) -> AsyncIterator[AgentEvent]: ...
+
+
+class ConversationNotFound(LookupError):
+    pass
+
+
+def sse(event: str, data: dict[str, object]) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+def _mem(messages: list[Message]) -> list[MemoryMessage]:
+    return [MemoryMessage(m.seq, Role(m.role), m.content) for m in messages]
+
+
+class ConversationService:
+    def __init__(
+        self, sessions: SessionFactory, agent: Agent, llm: LLM, settings: Settings
+    ) -> None:
+        self._sessions = sessions
+        self._agent = agent
+        self._llm = llm
+        self._settings = settings
+
+    async def create(self, user: CurrentUser) -> ConversationOut:
+        async with self._sessions() as s:
+            conv = await SqlConversationRepository(s).create(user.tenant_id, user.id)
+            await s.commit()
+            return ConversationOut(id=conv.id, created_at=conv.created_at)
+
+    async def history(self, user: CurrentUser, conversation_id: uuid.UUID) -> list[MessageOut]:
+        async with self._sessions() as s:
+            repo = SqlConversationRepository(s)
+            conv = await repo.get(user.tenant_id, user.id, conversation_id)
+            if conv is None:
+                raise ConversationNotFound
+            return [
+                MessageOut(
+                    id=m.id,
+                    role=Role(m.role),
+                    content=m.content,
+                    status=MessageStatus(m.status),
+                    created_at=m.created_at,
+                )
+                for m in await repo.messages(conv)
+            ]
+
+    async def citations(
+        self, admin: CurrentUser, conversation_id: uuid.UUID, message_id: uuid.UUID
+    ) -> MessageCitationsOut:
+        """FR-AGT-12: Admin, own tenant, any user's conversation."""
+        async with self._sessions() as s:
+            msg = await SqlConversationRepository(s).message(
+                admin.tenant_id, conversation_id, message_id
+            )
+            if msg is None:
+                raise ConversationNotFound
+            return MessageCitationsOut(
+                message_id=msg.id, intent=msg.intent, outcome=msg.outcome, citations=msg.citations
+            )
+
+    async def start_turn(
+        self, user: CurrentUser, conversation_id: uuid.UUID, content: str
+    ) -> TurnInput:
+        """Saves the user message and builds the agent input. Raises `ConversationNotFound`
+        before any streaming starts (404, AC-AGT-07)."""
+        async with self._sessions() as s:
+            repo = SqlConversationRepository(s)
+            conv = await repo.get_for_update(user.tenant_id, user.id, conversation_id)
+            if conv is None:
+                raise ConversationNotFound
+            history = await repo.messages(conv)
+            await repo.add_message(conv, Message(role=Role.USER.value, content=content))
+            await s.commit()
+        mem = build_memory(_mem(history), conv.summary, self._settings.memory_recent_turns)
+        return TurnInput(
+            tenant_id=user.tenant_id,
+            session_id=str(conversation_id),
+            message=content,
+            summary=mem.summary,
+            recent=[HistoryTurn(role=t.role.value, content=t.content) for t in mem.recent],
+        )
+
+    async def stream_turn(
+        self, user: CurrentUser, conversation_id: uuid.UUID, turn: TurnInput
+    ) -> AsyncIterator[str]:
+        text = ""
+        done: DoneEvent | None = None
+        try:
+            try:
+                async for event in self._agent.run_turn(turn):
+                    if isinstance(event, StepEvent):
+                        yield sse("step", {"name": event.name})
+                    elif isinstance(event, TokenEvent):
+                        text += event.text
+                        yield sse("token", {"text": event.text})
+                    elif isinstance(event, ErrorEvent):
+                        yield sse("error", {"message": event.message})
+                    elif isinstance(event, DoneEvent):
+                        done = event
+            except Exception as exc:  # unexpected agent failure: tell the client, keep text
+                logger.warning("agent turn failed error=%s", type(exc).__name__)
+                yield sse("error", {"message": LLM_DOWN_TEXT})
+            if done is not None:
+                msg_id = await self._save(user, conversation_id, done, MessageStatus.COMPLETE)
+                yield sse("done", {"message_id": str(msg_id)})
+        finally:
+            if done is None:
+                # Client left mid-stream or the agent failed: keep what was shown. Starlette
+                # cancels through an anyio scope, so shield the save from that cancellation.
+                with anyio.CancelScope(shield=True):
+                    await self._save_interrupted(user, conversation_id, text)
+        try:
+            await self._refresh_summary(user, conversation_id)
+        except Exception as exc:  # memory degrades; the turn is already saved
+            logger.warning("summary refresh failed error=%s", type(exc).__name__)
+
+    async def _save(
+        self, user: CurrentUser, conversation_id: uuid.UUID, done: DoneEvent, status: MessageStatus
+    ) -> uuid.UUID:
+        async with self._sessions() as s:
+            repo = SqlConversationRepository(s)
+            conv = await repo.get_for_update(user.tenant_id, user.id, conversation_id)
+            assert conv is not None  # noqa: S101  # checked in start_turn; no delete route
+            msg = await repo.add_message(
+                conv,
+                Message(
+                    role=Role.ASSISTANT.value,
+                    content=done.answer,
+                    status=status.value,
+                    intent=done.intent.value,
+                    outcome=done.outcome.value if done.outcome else None,
+                    citations=[c.model_dump(mode="json") for c in done.citations],
+                ),
+            )
+            await s.commit()
+            return msg.id
+
+    async def _save_interrupted(
+        self, user: CurrentUser, conversation_id: uuid.UUID, text: str
+    ) -> None:
+        try:
+            async with self._sessions() as s:
+                repo = SqlConversationRepository(s)
+                conv = await repo.get_for_update(user.tenant_id, user.id, conversation_id)
+                if conv is None:
+                    return
+                await repo.add_message(
+                    conv,
+                    Message(
+                        role=Role.ASSISTANT.value,
+                        content=text,
+                        status=MessageStatus.INTERRUPTED.value,
+                    ),
+                )
+                await s.commit()
+        except Exception:  # noqa: BLE001  # best effort after the client is gone
+            logger.warning("conversation interrupted save failed conversation=%s", conversation_id)
+
+    async def _refresh_summary(self, user: CurrentUser, conversation_id: uuid.UUID) -> None:
+        async with self._sessions() as s:
+            repo = SqlConversationRepository(s)
+            conv: Conversation | None = await repo.get(user.tenant_id, user.id, conversation_id)
+            if conv is None:
+                return
+            update = await refresh_summary(
+                self._llm,
+                _mem(await repo.messages(conv)),
+                conv.summary,
+                conv.summarized_until,
+                self._settings.memory_recent_turns,
+                self._settings.memory_summary_tokens,
+            )
+            if update is not None:
+                conv.summary = update.summary
+                conv.summarized_until = update.summarized_until
+                await s.commit()
