@@ -67,6 +67,7 @@ def _deps(ctx: dict[str, Any], session: AsyncSession) -> IndexDeps:
         tokenizer=ctx["tokenizer"],
         chunk_tokens=s.chunk_tokens,
         chunk_overlap=s.chunk_overlap,
+        chunk_min_section_tokens=s.chunk_min_section_tokens,
         max_retries=s.index_max_retries,
     )
 

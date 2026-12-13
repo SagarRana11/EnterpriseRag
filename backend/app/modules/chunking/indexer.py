@@ -6,6 +6,7 @@ import uuid
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core import tracing
 from app.core.ai.embedding import Embedder, EmbeddingUnavailable
 from app.core.ai.sparse import SparseEncoder
 from app.modules.chunking.chunker import Tokenizer, chunk_document
@@ -53,6 +54,7 @@ class IndexDeps:
     chunk_tokens: int
     chunk_overlap: int
     max_retries: int
+    chunk_min_section_tokens: int = 0  # FR-CHK-13
 
 
 def backoff_s(attempts: int) -> float:
@@ -114,8 +116,18 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
         return await _fail(deps, tenant_id, document_id, PARSED_UNAVAILABLE)
 
     try:
-        points = await _points(deps, tenant_id, parsed)
-        await deps.store.upsert(points)
+        # FR-TRC-03: own trace, same Langfuse session as the ingest run.
+        with tracing.step(
+            "index_document",
+            session_id=str(document_id),
+            input={"filename": parsed.filename, "version": parsed.version},
+            metadata={"document_id": str(document_id), "version_id": str(parsed.version_id)},
+        ) as root:
+            points = await _points(deps, tenant_id, parsed)
+            with tracing.step("qdrant.upsert") as span:
+                await deps.store.upsert(points)
+                span.update(output={"points": len(points)})
+            root.update(output={"chunks": len(points)})
     except (EmbeddingUnavailable, VectorStoreUnavailable) as exc:
         return await _retry_or_fail(deps, tenant_id, document_id, str(exc))
 
@@ -123,10 +135,57 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
 
 
 async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -> list[Point]:
-    chunks = chunk_document(parsed.parsed, deps.tokenizer, deps.chunk_tokens, deps.chunk_overlap)
+    with tracing.step(
+        "chunk",
+        metadata={
+            "chunk_tokens": deps.chunk_tokens,
+            "chunk_overlap": deps.chunk_overlap,
+            "chunk_min_section_tokens": deps.chunk_min_section_tokens,
+        },
+    ) as span:
+        chunks = chunk_document(
+            parsed.parsed,
+            deps.tokenizer,
+            deps.chunk_tokens,
+            deps.chunk_overlap,
+            deps.chunk_min_section_tokens,
+        )
+        span.record(
+            input=lambda: [
+                {"kind": e.kind, "page": e.page, "section": e.section, "text": e.text}
+                for e in parsed.parsed.elements
+            ],
+            output=lambda: [
+                {
+                    "index": i,
+                    "kind": c.kind,
+                    "section": list(c.section),
+                    "pages": [c.page_start, c.page_end],
+                    "tokens": len(deps.tokenizer.encode(c.text)),
+                    "text": c.text,
+                }
+                for i, c in enumerate(chunks)
+            ],
+        )
     texts = [c.text for c in chunks]
-    dense = await deps.embedder.embed(texts)
-    sparse = await deps.sparse.encode_documents(texts)
+    with tracing.step(
+        "embed.dense",
+        as_type="embedding",
+        model=getattr(deps.embedder, "model", None),
+        input=texts,
+    ) as span:
+        dense = await deps.embedder.embed(texts)
+        span.record(
+            output=lambda: [
+                {"index": i, "dim": len(v), "head": [round(x, 5) for x in v[:8]]}
+                for i, v in enumerate(dense)
+            ]
+        )
+    with tracing.step("embed.sparse", metadata={"model": "Qdrant/bm25"}) as span:
+        sparse = await deps.sparse.encode_documents(texts)
+        span.record(
+            output=lambda: [{"index": i, "nnz": len(v.indices)} for i, v in enumerate(sparse)]
+        )
     return [
         Point(
             dense=dense[i],

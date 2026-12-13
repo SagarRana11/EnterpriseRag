@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from app.core.ai.embedding import EmbeddingUnavailable
 from app.core.ai.sparse import SparseVector
 from app.modules.chunking.models import ChunkIndexState
+from app.modules.chunking.schemas import ChunkPayload
 from app.modules.chunking.vectorstore import Point, VectorStoreUnavailable
 from app.modules.ingestion.schemas import (
     ActiveParsed,
@@ -104,6 +105,20 @@ class FakeStore:
             and (version_id is None or p.payload.version_id == version_id)
         )
 
+    async def payloads(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
+    ) -> list[ChunkPayload]:
+        self._check("payloads")
+        return sorted(
+            (
+                p.payload
+                for p in self.points.values()
+                if (p.payload.tenant_id, p.payload.document_id, p.payload.version_id)
+                == (tenant_id, document_id, version_id)
+            ),
+            key=lambda c: c.chunk_index,
+        )
+
 
 class FakeChunkRepo:
     def __init__(self) -> None:
@@ -178,6 +193,9 @@ class FakeReader:
 
     def delete(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         self.active.pop((tenant_id, document_id), None)
+
+    async def document_exists(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> bool:
+        return (tenant_id, document_id) in self.active
 
     async def get_active_version(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID

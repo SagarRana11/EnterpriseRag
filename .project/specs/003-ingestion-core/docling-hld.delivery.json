@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "3c72dd90-486b-4734-b075-173ad1918f6f",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/dataflow-docling-20261212-120000/candidate.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/003-ingestion-core/docling-hld.html",
+  "specification": {
+    "sha256": "4dd07f0288f4bcdc63f4f18113290a61403853d025d113d84a0dfc97c8d490ef",
+    "bytes": 5490
+  },
+  "artifact": {
+    "sha256": "8be3299cf85c79717e61e43ae25bf4ac5a3d834b75a6a563e8e758611f21ad0d",
+    "bytes": 948102
+  }
+}

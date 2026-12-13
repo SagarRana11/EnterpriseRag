@@ -14,6 +14,7 @@ from arq import cron
 from arq.worker import func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.ai.vision import OllamaVisionDescriber
 from app.core.config import Settings
 from app.core.db import create_engine
 from app.core.jobs import retryable
@@ -69,7 +70,13 @@ async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["db_engine"] = create_engine(settings)
     ctx["object_store"] = S3ObjectStore.from_settings(settings)
     ctx["scanner"] = ClamdScanner.from_settings(settings)
-    ctx["parser"] = DoclingParser()
+    ctx["parser"] = DoclingParser(
+        figures=settings.vision_enabled,
+        min_area=settings.vision_min_area,
+        context_words=settings.vision_context_words,
+        min_width=settings.vision_min_width,
+    )
+    ctx["describer"] = OllamaVisionDescriber(settings) if settings.vision_enabled else None
     ctx["injection"] = HeuristicInjectionDetector()
     ctx["redactor"] = redactor = PresidioRedactor()
     await redactor.warm_up()
@@ -79,6 +86,9 @@ async def ingest_shutdown(ctx: dict[str, Any]) -> None:
     engine = ctx.get("db_engine")
     if engine is not None:
         await engine.dispose()
+    describer = ctx.get("describer")
+    if describer is not None:
+        await describer.aclose()
 
 
 def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
@@ -89,6 +99,9 @@ def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
         parser=ctx["parser"],
         injection=ctx["injection"],
         redactor=ctx["redactor"],
+        describer=ctx.get("describer"),
+        max_pictures=ctx["settings"].vision_max_pictures,
+        vision_concurrency=ctx["settings"].vision_concurrency,
         # Set by worker.py (chunking implementation, FR-CHK-01).
         notifier=ctx.get("index_notifier", NULL_NOTIFIER),
     )

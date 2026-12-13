@@ -106,5 +106,34 @@ CASES = {
 def test_ac_ing_12_mapping(case: str) -> None:
     status, attempts, error, reason, pii, expected = CASES[case]
     checks = compute_checks(status, attempts, error, reason, pii)
-    assert [c.name for c in checks] == ["malware", "parsing", "prompt_injection", "pii"]
-    assert [(c.result, c.detail) for c in checks] == expected
+    assert [c.name for c in checks] == [
+        "malware",
+        "parsing",
+        "prompt_injection",
+        "pii",
+        "picture_description",
+    ]
+    assert [(c.result, c.detail) for c in checks[:4]] == expected
+    pii_state = expected[3][0]
+    # No counts stored: mirrors pii while pending/not run, else no pictures.
+    figure = pii_state if pii_state in ("pending", "not_run") else "not_run"
+    assert (checks[4].result, checks[4].detail) == (figure, None)
+
+
+@pytest.mark.parametrize(
+    ("total", "described", "expected"),
+    [
+        (None, None, ("not_run", None)),
+        (0, 0, ("not_run", None)),
+        (4, 4, ("passed", None)),
+        (7, 3, ("issue_found", "3 of 7 pictures described")),
+    ],
+)
+def test_ac_fig_03_picture_description_check(
+    total: int | None, described: int | None, expected: tuple[str, str | None]
+) -> None:
+    check = compute_checks(S.READY, 1, None, None, [], total, described)[-1]
+    assert check.name == "picture_description"
+    assert (check.result, check.detail) == expected
+    pending = compute_checks(S.PROCESSING, 1, None, None, [], 3, 1)[-1]
+    assert pending.result == "pending"

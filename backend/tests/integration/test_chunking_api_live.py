@@ -168,5 +168,14 @@ def test_br_chk_04_reindex_is_admin_only(client: TestClient) -> None:
     )
     user_auth = {"Authorization": f"Bearer {login.json()['access_token']}"}
     assert client.post(f"/documents/{doc}/reindex", headers=user_auth).status_code == 403
+    assert client.get(f"/documents/{doc}/chunks", headers=user_auth).status_code == 403  # AC-CHK-12
     no_auth = {"Authorization": ""}
     assert client.post(f"/documents/{doc}/reindex", headers=no_auth).status_code == 401
+
+
+def test_fr_chk_16_chunk_list_route(client: TestClient) -> None:
+    _, doc, _ = _upload(client)
+    res = client.get(f"/documents/{doc}/chunks")
+    assert res.status_code == 200, res.text
+    assert res.json()["chunks"] == [] and res.json()["version_id"] is None
+    assert client.get(f"/documents/{uuid.uuid4()}/chunks").status_code == 404

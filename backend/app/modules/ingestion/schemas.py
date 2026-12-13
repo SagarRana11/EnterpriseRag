@@ -10,7 +10,7 @@ SourceName = Literal["upload", "gdrive"]
 StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", "rejected"]
 
 
-CheckName = Literal["malware", "parsing", "prompt_injection", "pii"]
+CheckName = Literal["malware", "parsing", "prompt_injection", "pii", "picture_description"]
 CheckState = Literal["pending", "passed", "issue_found", "not_run", "failed"]
 
 
@@ -90,10 +90,17 @@ class ParsedElement(BaseModel):
     outermost first; for headings it ends with the heading itself. `page` is 1-based, None
     for formats without pages."""
 
-    kind: Literal["heading", "text", "table"]
+    kind: Literal["heading", "text", "table", "figure"]
     text: str
     page: int | None
     section: list[str]
+    # FR-FIG-01: picture PNG between parse and description; never written to parsed.json.
+    image_png: bytes | None = Field(default=None, exclude=True, repr=False)
+    # FR-FIG-09, FR-FIG-10: figure title and surrounding text for the describe step only.
+    caption: str | None = Field(default=None, exclude=True)
+    context: str | None = Field(default=None, exclude=True, repr=False)
+    # FR-FIG-19: chart figures get no Mermaid; the describe step strips it.
+    chart: bool = Field(default=False, exclude=True)
 
 
 class ParsedDocument(BaseModel):

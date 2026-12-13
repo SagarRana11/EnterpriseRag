@@ -121,3 +121,16 @@ def test_fr_chk_05_sparse_search_with_idf_finds_keyword(store: QdrantStore) -> N
     params = asyncio.run(info())
     assert params.sparse_vectors[SPARSE].modifier == qm.Modifier.IDF  # type: ignore[attr-defined]
     assert params.vectors[DENSE].size == 4  # type: ignore[attr-defined]
+
+
+def test_fr_chk_16_payloads_scrolls_one_version_in_order(store: QdrantStore) -> None:
+    doc, v1, v2 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    asyncio.run(store.upsert(_points(T1, doc, v1, [f"chunk {i}" for i in range(300)])))
+    asyncio.run(store.upsert(_points(T1, doc, v2, ["other version"])))
+    # Point ids derive from (version, index), so the other tenant needs its own version.
+    asyncio.run(store.upsert(_points(T2, doc, uuid.uuid4(), ["other tenant"])))
+
+    got = asyncio.run(store.payloads(T1, doc, v1))
+
+    assert [p.chunk_index for p in got] == list(range(300))
+    assert {p.version_id for p in got} == {v1} and {p.tenant_id for p in got} == {T1}

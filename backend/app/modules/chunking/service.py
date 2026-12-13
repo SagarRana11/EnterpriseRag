@@ -15,8 +15,8 @@ from app.core.config import Settings
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository, SqlChunkingRepository
-from app.modules.chunking.schemas import ChunkPayload, IndexStatus
-from app.modules.chunking.vectorstore import QdrantStore, VectorStoreUnavailable
+from app.modules.chunking.schemas import ChunkList, ChunkPayload, ChunkView, IndexStatus
+from app.modules.chunking.vectorstore import QdrantStore, VectorStore, VectorStoreUnavailable
 from app.modules.ingestion.schemas import IndexSummary, ReadyVersionRef
 from app.modules.retrieval.schemas import IndexedChunk, IndexHit, SearchFilters
 from app.modules.retrieval.service import SearchUnavailable
@@ -127,6 +127,29 @@ async def reindex(
     await repo.commit()
     # If this enqueue fails the row stays `pending`; the sweep re-plans it (FR-CHK-11).
     await notifier.document_activated(tenant_id, document_id)
+
+
+async def indexed_chunks(
+    repo: ChunkingRepository,
+    store: VectorStore,
+    lookup: DocumentLookup,
+    tenant_id: uuid.UUID,
+    document_id: uuid.UUID,
+) -> ChunkList:
+    """FR-CHK-16: the chunks of the indexed version, the ones retrieval searches."""
+    if not await lookup.document_exists(tenant_id, document_id):
+        raise DocumentNotFoundError(document_id)
+    state = await repo.state(tenant_id, document_id)
+    if state is None or state.indexed_version_id is None:
+        status = IndexStatus(state.status) if state else None
+        return ChunkList(index_status=status, version_id=None, version=None, chunks=[])
+    payloads = await store.payloads(tenant_id, document_id, state.indexed_version_id)
+    return ChunkList(
+        index_status=IndexStatus(state.status),
+        version_id=state.indexed_version_id,
+        version=state.indexed_version,
+        chunks=[ChunkView.model_validate(p.model_dump()) for p in payloads],
+    )
 
 
 def open_store(settings: Settings) -> QdrantStore:

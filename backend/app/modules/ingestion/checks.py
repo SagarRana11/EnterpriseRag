@@ -28,6 +28,37 @@ def compute_checks(
     error: str | None,
     quarantine_reason: str | None,
     pii_entities: list[str],
+    figures_total: int | None = None,
+    figures_described: int | None = None,
+) -> list[CheckResult]:
+    checks = _base_checks(status, attempts, error, quarantine_reason, pii_entities)
+    pii = checks[-1].result
+    if pii in ("pending", "not_run"):
+        # FR-FIG-07: same pending/not_run rules as `pii`; both run after a successful parse.
+        figure = CheckResult(name="picture_description", result=pii)
+    else:
+        figure = _figures(figures_total, figures_described)
+    return [*checks, figure]
+
+
+def _figures(total: int | None, described: int | None) -> CheckResult:
+    if not total:
+        return CheckResult(name="picture_description", result="not_run")
+    if (described or 0) >= total:
+        return CheckResult(name="picture_description", result="passed")
+    return CheckResult(
+        name="picture_description",
+        result="issue_found",
+        detail=f"{described or 0} of {total} pictures described",
+    )
+
+
+def _base_checks(
+    status: VersionStatus,
+    attempts: int,
+    error: str | None,
+    quarantine_reason: str | None,
+    pii_entities: list[str],
 ) -> list[CheckResult]:
     def c(name: str, result: CheckState, detail: str | None = None) -> CheckResult:
         return CheckResult(name=name, result=result, detail=detail)  # type: ignore[arg-type]

@@ -3,6 +3,7 @@
 import asyncio
 from collections.abc import Iterator
 from contextlib import AbstractContextManager, contextmanager
+from typing import Any
 
 import pytest
 from pydantic import SecretStr
@@ -17,7 +18,9 @@ class FakeClient:
         self.spans: list[str] = []
         self.shut = False
 
-    def start_as_current_observation(self, *, name: str) -> AbstractContextManager[object]:
+    def start_as_current_observation(
+        self, *, name: str, **content: Any
+    ) -> AbstractContextManager[object]:
         @contextmanager
         def span() -> Iterator[object]:
             self.spans.append(name)

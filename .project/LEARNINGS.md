@@ -132,3 +132,10 @@ Date: 2026-12-08    Area: logging
 What happened: a security event passed `created=<count>` in `extra`; `logging` raised `KeyError: "Attempt to overwrite 'created' in LogRecord"` and the sync crashed. Unit tests caught it only because the event ran in the tested path.
 Lesson: prefix count/field names in `extra` (e.g. `files_created`); avoid `created`, `name`, `msg`, `args`, `module`, `filename`, `lineno`, `process`, `thread`.
 Refs: Ingestion/gdrive-connector/011, connectors.py `gdrive_sync_completed`
+
+### L-0019 Docling hides text that sits inside a picture
+Date: 2026-12-13    Area: parsing
+What happened: On a designed PDF (cards, banners), Docling labelled whole cards and title banners as pictures and attached their text (titles, numbers, descriptions) as picture children. `DoclingDocument.iterate_items()` defaults to `traverse_pictures=False`, so that text vanished from parsed output; the vision model then saw it in the crop and sometimes rewrote it as Mermaid.
+Lesson: iterate with `traverse_pictures=True`, and before changing parse heuristics dump the raw items (label, level, bbox, picture children) for the problem document; the cause was not where the chunks suggested.
+Refs: Figures/layout-structure/006, D-0093
+

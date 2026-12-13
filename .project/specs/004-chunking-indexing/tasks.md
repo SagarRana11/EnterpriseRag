@@ -83,3 +83,26 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: core/config.py, chunking/embedding.py, docker-compose.yml (optional `ollama` profile), .env.example, docs/getting-started.md, tech-stack.md
   - Verify: make verify && make verify-integration
   - Evidence: tests/unit/test_chunking_{settings,adapters,embedder_contract}.py; make verify backend pass (unit 503+); make verify-integration 72 passed incl. real local contract on Ollama qwen3-embedding:0.6b (before 60960c3; owner: no re-run); Evaluator PASS, minors fixed (D-0077)
+- [~] Chunking/small-section-merge/010 Merge sections under a token floor into the next section of the same parent (D-0090 amendment)
+  - Covers: FR-CHK-13, AC-CHK-09
+  - Depends on: -
+  - Batch: B5 (verified with spec 006 B2, Figures/structure-fixes/004)
+  - Seams: chunker (pure); `CHUNK_MIN_SECTION_TOKENS` setting through chunking jobs/indexer
+  - Output: chunking/{chunker,indexer,jobs}.py, core/config.py, .env.example, docker-compose.yml, docs/getting-started.md, unit tests
+  - Verify: make verify
+  - Evidence: 2026-12-13. chunker._merge_small + CHUNK_MIN_SECTION_TOKENS through jobs/indexer; tests/unit/test_chunking_chunker.py AC-CHK-09 (2 tests); make verify backend 566 passed; live Careflow chunking as in Figures/structure-fixes/004. Evaluator: no findings on the merge (D-0091). Pending: marked done with spec 006 B2 after the worker re-ingest.
+- [~] Chunking/sibling-groups/011 Small sibling runs merge under their parent; long figure descriptions are their own chunk (D-0093)
+  - Covers: FR-CHK-14, FR-CHK-15, AC-CHK-10, AC-CHK-11
+  - Depends on: Chunking/small-section-merge/010
+  - Batch: B6 (verified with spec 006 B3, Figures/layout-structure/006)
+  - Seams: chunker (pure)
+  - Output: chunking/chunker.py, unit tests
+  - Verify: make verify
+  - Evidence: 2026-12-13. chunker._merge_small (small-run absorb, cap, parent key) and figure boundary; tests AC-CHK-10, AC-CHK-11. Live in-process on the Bikes PDF (512/64/100): THE FIVE SYSTEMS = one chunk, all eight bike types = one chunk under "02 TYPES OF BIKES". Pending: Evaluator, worker re-ingest.
+- [~] Chunking/chunk-list/012 Admin chunk list API; upload panel shows real chunks (D-0096)
+  - Covers: FR-CHK-16, AC-CHK-12
+  - Depends on: Chunking/sibling-groups/011
+  - Seams: chunking service `indexed_chunks` over `ChunkingRepository`, `VectorStore.payloads`, `DocumentLookup` (unit, fakes); `QdrantStore.payloads` (integration, real Qdrant); route (integration, live API)
+  - Output: chunking/{api,service,schemas,vectorstore}.py, main.py, tests/unit/{chunking_fakes,test_chunking_list}.py, tests/integration/test_chunking_{qdrant,api}_live.py; RAG_FRONTEND app/api/documents/[id]/chunks/route.ts, lib/upload/chunk-preview.ts, components/upload/pipeline-workspace.tsx
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-13. Unit test_chunking_list 3 passed; ruff/mypy clean; test_chunking_qdrant_live 5 passed (real Qdrant). Frontend vitest 135 passed, lint/typecheck clean. Pending: test_chunking_api_live (wipes the DB, needs owner OK), Evaluator, full make verify.

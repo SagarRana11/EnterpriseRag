@@ -1,4 +1,4 @@
-"""Chunking routes (FR-CHK-10). Admin only (BR-CHK-04)."""
+"""Chunking routes (FR-CHK-10, FR-CHK-16). Admin only (BR-CHK-04)."""
 
 import uuid
 from collections.abc import AsyncIterator
@@ -12,6 +12,8 @@ from app.modules.auth.schemas import CurrentUser
 from app.modules.auth.service import require_admin
 from app.modules.chunking import service
 from app.modules.chunking.repository import ChunkingRepository, SqlChunkingRepository
+from app.modules.chunking.schemas import ChunkList
+from app.modules.chunking.vectorstore import VectorStore, VectorStoreUnavailable
 from app.modules.ingestion.service import IngestionReader
 
 router = APIRouter(prefix="/documents", tags=["chunking"], dependencies=[Depends(require_admin)])
@@ -29,6 +31,29 @@ def get_lookup(request: Request) -> service.DocumentLookup:
 def get_notifier(request: Request) -> service.ReindexNotifier:
     notifier: service.ReindexNotifier = request.app.state.index_notifier  # set by main.py
     return notifier
+
+
+def get_store(request: Request) -> VectorStore:
+    store: VectorStore = request.app.state.chunk_store  # set by main.py
+    return store
+
+
+@router.get("/{document_id}/chunks")
+async def list_chunks(
+    document_id: uuid.UUID,
+    repo: Annotated[ChunkingRepository, Depends(get_repo)],
+    store: Annotated[VectorStore, Depends(get_store)],
+    lookup: Annotated[service.DocumentLookup, Depends(get_lookup)],
+    admin: Annotated[CurrentUser, Depends(require_admin)],
+) -> ChunkList:
+    try:
+        return await service.indexed_chunks(repo, store, lookup, admin.tenant_id, document_id)
+    except service.DocumentNotFoundError as exc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found") from exc
+    except VectorStoreUnavailable as exc:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Vector store unavailable"
+        ) from exc
 
 
 @router.post("/{document_id}/reindex", status_code=status.HTTP_202_ACCEPTED)

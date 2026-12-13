@@ -6,10 +6,15 @@ redaction (010, D-0051) before parsed.json is written. Free of Arq: `RetryLater`
 job wrapper to re-run later.
 """
 
+import asyncio
+import functools
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 
+from app.core import tracing
+from app.core.ai.vision import PictureDescriber
 from app.core.jobs import RetryLater as RetryLater
 from app.core.jobs import backoff_s
 from app.core.logging import security_logger
@@ -24,6 +29,7 @@ from app.modules.ingestion.scanners import (
     ScannerUnavailableError,
     scan_version,
 )
+from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import ObjectNotFoundError, ObjectStore, parsed_key
 
 # FR-ING-12 (D-0039): up to 3 retries after the first failed parse, exponential backoff.
@@ -48,6 +54,94 @@ class PipelineDeps:
     injection: InjectionDetector
     redactor: PiiRedactor
     notifier: IndexNotifier = field(default=NULL_NOTIFIER)
+    # Spec 006: None turns picture description off (NFR-FIG-03).
+    describer: PictureDescriber | None = None
+    max_pictures: int = 30
+    vision_concurrency: int = 2  # FR-FIG-21
+
+
+_MERMAID = re.compile(r"```mermaid.*?```", re.DOTALL)
+
+
+async def _describe_one(
+    deps: PipelineDeps, e: ParsedElement, gate: asyncio.Semaphore, ids: dict[str, str]
+) -> str | None:
+    """One vision call under the concurrency gate; None when it failed (FR-FIG-05)."""
+    assert deps.describer is not None and e.image_png  # noqa: S101  # checked by the caller
+    async with gate:
+        try:
+            with tracing.step(
+                "vision.describe",
+                as_type="generation",
+                model=getattr(deps.describer, "model", None),
+                input={
+                    "image": tracing.image(e.image_png) if tracing.content_enabled() else None,
+                    "caption": e.caption,
+                    "context": e.context,
+                    "page": e.page,
+                    "section": e.section,
+                },
+            ) as span:
+                text = await deps.describer.describe(e.image_png, e.context)
+                span.update(output=text)
+                return text
+        except Exception as exc:
+            # NFR-FIG-02: ids and type name only.
+            log.warning("ingestion_figure_skipped", extra={**ids, "error": type(exc).__name__})
+            return None
+
+
+async def describe_figures(
+    deps: PipelineDeps, parsed: ParsedDocument, ids: dict[str, str]
+) -> tuple[ParsedDocument, int, int]:
+    """Fill each `figure` element with the vision model's description, up to `max_pictures` in
+    reading order, `vision_concurrency` calls at a time; output keeps reading order (FR-FIG-04,
+    FR-FIG-21). Figures not described are dropped and the version goes on (FR-FIG-05). Never
+    raises, so a vision outage does not use the parse retry budget."""
+    figures = [i for i, e in enumerate(parsed.elements) if e.kind == "figure"]
+    total = len(figures)
+    if total == 0:
+        return parsed, 0, 0
+    todo = (
+        [i for i in figures[: deps.max_pictures] if parsed.elements[i].image_png]
+        if deps.describer is not None
+        else []
+    )
+    gate = asyncio.Semaphore(deps.vision_concurrency)
+    results = await asyncio.gather(
+        *(_describe_one(deps, parsed.elements[i], gate, ids) for i in todo)
+    )
+    texts = dict(zip(todo, results, strict=True))
+    elements = []
+    described = 0
+    for i, e in enumerate(parsed.elements):
+        if e.kind != "figure":
+            elements.append(e)
+            continue
+        text = texts.get(i)
+        if text is None:
+            # FR-FIG-09: a dropped figure keeps its caption as text, so the title stays indexed.
+            if e.caption:
+                elements.append(
+                    ParsedElement(kind="text", text=e.caption, page=e.page, section=e.section)
+                )
+            continue
+        described += 1
+        if e.chart:  # FR-FIG-19: the model draws flowcharts of axis ticks
+            text = _MERMAID.sub("", text).strip()
+        if e.caption:  # FR-FIG-09
+            text = f"{e.caption}\n\n{text}"
+        elements.append(e.model_copy(update={"text": text, "image_png": None, "context": None}))
+    log.info("ingestion_figures", extra={**ids, "total": str(total), "described": str(described)})
+    return parsed.model_copy(update={"elements": elements}), total, described
+
+
+def _element_view(e: ParsedElement) -> dict[str, object]:
+    return {"kind": e.kind, "page": e.page, "section": e.section, "text": e.text}
+
+
+def _elements_view(elements: list[ParsedElement]) -> list[dict[str, object]]:
+    return [_element_view(e) for e in elements]
 
 
 def parse_backoff_s(failures: int) -> float:
@@ -132,18 +226,42 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
     version.attempts += 1
     await repo.commit()
     try:
-        data = await deps.store.get_bytes(version.object_key)
-        parsed = await deps.parser.parse(data, version.filename)
-        del data
-        injection = deps.injection.detect(parsed.text)
-        # FR-ING-11: only redacted text is stored; the original object stays unchanged.
-        redacted = await deps.redactor.redact(parsed)
-        del parsed
-        await deps.store.put_bytes(
-            parsed_key(version.tenant_id, version.document_id, version.version),
-            redacted.document.model_dump_json().encode(),
-            "application/json",
-        )
+        # FR-TRC-03: one trace per run, grouped with the index run by document id.
+        with tracing.step(
+            "ingest_version",
+            session_id=str(version.document_id),
+            input={"filename": version.filename, "version": version.version},
+            metadata=_ids(version),
+        ) as root:
+            data = await deps.store.get_bytes(version.object_key)
+            parsed = await deps.parser.parse(data, version.filename)
+            del data
+            # FR-FIG-06: before the injection scan and redaction, so both cover model output.
+            with tracing.step("describe_figures") as span:
+                parsed, figures_total, figures_described = await describe_figures(
+                    deps, parsed, _ids(version)
+                )
+                span.update(output={"total": figures_total, "described": figures_described})
+            with tracing.step("injection_scan") as span:
+                injection = deps.injection.detect(parsed.text)
+                span.update(output={"hit": injection.hit, "rule": injection.rule})
+            # FR-ING-11: only redacted text is stored; the original object stays unchanged.
+            with tracing.step("pii_redaction") as span:
+                span.record(input=functools.partial(_elements_view, parsed.elements))
+                redacted = await deps.redactor.redact(parsed)
+                span.record(
+                    output=lambda: {
+                        "entities": redacted.entities,
+                        "elements": [_element_view(e) for e in redacted.document.elements],
+                    }
+                )
+            del parsed
+            await deps.store.put_bytes(
+                parsed_key(version.tenant_id, version.document_id, version.version),
+                redacted.document.model_dump_json().encode(),
+                "application/json",
+            )
+            root.update(output={"elements": len(redacted.document.elements)})
     except ObjectNotFoundError:
         await _fail(deps, version, ERR_MISSING)
         return VersionStatus.FAILED
@@ -161,6 +279,8 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
 
     version.error = None
     version.pii_entities = redacted.entities
+    version.figures_total = figures_total
+    version.figures_described = figures_described
     if injection.hit:
         # FR-ING-10: parsed.json is kept so an Admin approve needs no re-run. Reason names the
         # rule only, never the matched text (NFR-ING-04).

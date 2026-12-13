@@ -71,6 +71,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.index_status_reader = ChunkIndexStatusReader(app.state.db_engine)  # FR-CHK-09
     # Spec 005: retrieval ports wired here (MD-5); no I/O until the first search.
     store = open_store(settings)
+    app.state.chunk_store = store  # FR-CHK-16 chunk list
     reranker = CohereReranker(settings)
     redactor = PresidioTextRedactor()
     app.state.search_service = SearchService(

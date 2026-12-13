@@ -54,6 +54,9 @@ class VectorStore(Protocol):
     async def count(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID | None = None
     ) -> int: ...
+    async def payloads(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
+    ) -> list[ChunkPayload]: ...
 
 
 def _match(key: str, value: uuid.UUID) -> qm.FieldCondition:
@@ -162,6 +165,29 @@ class QdrantStore:
             )
         )
         return res.count
+
+    async def payloads(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
+    ) -> list[ChunkPayload]:
+        """FR-CHK-16: every chunk payload of one version, in chunk order."""
+        flt = _doc_filter(tenant_id, document_id, version_id)
+        out: list[ChunkPayload] = []
+        offset: qm.ExtendedPointId | None = None
+        while True:
+            points, offset = await self._call(
+                self._c.scroll(
+                    self._name,
+                    scroll_filter=flt,
+                    limit=256,
+                    offset=offset,
+                    with_payload=True,
+                    with_vectors=False,
+                )
+            )
+            out += [ChunkPayload.model_validate(p.payload) for p in points]
+            if offset is None:
+                break
+        return sorted(out, key=lambda c: c.chunk_index)
 
     async def hybrid(
         self,

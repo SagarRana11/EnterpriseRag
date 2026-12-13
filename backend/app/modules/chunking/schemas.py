@@ -51,3 +51,23 @@ class ChunkPayload(BaseModel):
     source: Literal["upload", "gdrive"]
     title: str
     filename: str
+
+
+class ChunkView(BaseModel):
+    """One indexed chunk as the Admin chunk list shows it (FR-CHK-16)."""
+
+    chunk_index: int
+    text: str
+    section: list[str]
+    page_start: int | None
+    page_end: int | None
+    kind: Literal["text", "table"]
+
+
+class ChunkList(BaseModel):
+    """FR-CHK-16: the indexed version's chunks; empty until a version is indexed."""
+
+    index_status: IndexStatus | None
+    version_id: uuid.UUID | None
+    version: int | None
+    chunks: list[ChunkView]

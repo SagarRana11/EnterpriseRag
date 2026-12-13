@@ -1,7 +1,7 @@
 # Spec: Retrieval core (RET)
 
 Feature code: RET
-Status: Approved
+Status: Implemented
 Approved by: sagar rana      Approved on: 2026-12-12 (D-0081)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0002](../../../docs/adr/0002-hybrid-retrieval.md), [ADR-0004](../../../docs/adr/0004-observability-stack.md), [ADR-0005](../../../docs/adr/0005-keyword-index-qdrant-sparse.md), [ADR-0008](../../../docs/adr/0008-rrf-fusion-qdrant-query-api.md) (Accepted, D-0081)
 HLD: [hld.md](hld.md) · [hld.html](hld.html). Interview answers: D-0079, D-0080.

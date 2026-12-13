@@ -1,6 +1,10 @@
 """Structure-aware recursive chunker (FR-CHK-03). Pure: no I/O, no settings.
 
-Elements are grouped by section path; a chunk never crosses a section boundary. Text is
+Elements are grouped by section path; a chunk never crosses a section boundary, except that
+small sections merge with their neighbours of the same parent while the total fits in
+`max_tokens` (FR-CHK-13, FR-CHK-14): siblings merged together take their parent's path, so
+a run of short cards or list items becomes one chunk under the heading above them. A figure
+description of at least half of `max_tokens` is its own chunk (FR-CHK-15). Text is
 split paragraph -> line -> sentence -> word -> tokens until each piece fits, then packed
 greedily up to `max_tokens` with trailing pieces of up to `overlap` tokens repeated at the
 start of the next chunk. Tables are kept whole when they fit, otherwise split by rows with
@@ -46,16 +50,29 @@ class _Piece:
 
 
 def chunk_document(
-    doc: ParsedDocument, tokenizer: Tokenizer, max_tokens: int, overlap: int
+    doc: ParsedDocument,
+    tokenizer: Tokenizer,
+    max_tokens: int,
+    overlap: int,
+    min_section_tokens: int = 0,
 ) -> list[Chunk]:
     if overlap >= max_tokens:
         raise ValueError("overlap must be smaller than max_tokens")
     count = _counter(tokenizer)
     chunks: list[Chunk] = []
-    for section, elements in _sections(doc.elements):
+    groups = _sections(doc.elements)
+    if min_section_tokens > 0:
+        groups = _merge_small(groups, count, min_section_tokens, max_tokens)
+    for section, elements in groups:
         text_buf: list[ParsedElement] = []
         for el in elements:
-            if el.kind == "table":
+            # FR-CHK-15: a full diagram description stands alone, like a table.
+            alone = min_section_tokens > 0 and count(el.text) >= max_tokens // 2
+            if el.kind == "figure" and alone:
+                chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
+                text_buf = []
+                chunks += _text_chunks([el], section, tokenizer, count, max_tokens, overlap)
+            elif el.kind == "table":
                 chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
                 text_buf = []
                 chunks += _table_chunks(el, section, tokenizer, count, max_tokens)
@@ -82,6 +99,51 @@ def _sections(
         else:
             groups.append((key, [el]))
     return groups
+
+
+def _merge_small(
+    groups: list[tuple[tuple[str, ...], list[ParsedElement]]],
+    count: Callable[[str], int],
+    floor: int,
+    cap: int,
+) -> list[tuple[tuple[str, ...], list[ParsedElement]]]:
+    """FR-CHK-13: a group under `floor` tokens absorbs the next section of the same parent.
+    FR-CHK-14: a group made only of small sections also absorbs a following small section
+    of the same parent, so a run of short siblings (cards, list items) stays together. The
+    total never exceeds `cap`; the merged key is the longest shared path (the parent
+    heading) when there is one."""
+    out: list[_Group] = []
+    for key, els in groups:
+        size = sum(count(e.text) for e in els)
+        if out:
+            g = out[-1]
+            related = key[: len(g.family)] == g.family and key != g.family
+            absorbs = g.size < floor or (g.small_run and size < floor)
+            if related and absorbs and g.size + size <= cap:
+                shared = _shared(g.key, key)
+                g.key, g.family = (shared, shared) if shared else (g.key, g.family)
+                g.elements += els
+                g.size += size
+                g.small_run = g.small_run and size < floor
+                continue
+        out.append(_Group(key, list(els), size, key[:-1], size < floor))
+    return [(g.key, g.elements) for g in out]
+
+
+@dataclass
+class _Group:
+    key: tuple[str, ...]
+    elements: list[ParsedElement]
+    size: int
+    family: tuple[str, ...]
+    small_run: bool
+
+
+def _shared(a: tuple[str, ...], b: tuple[str, ...]) -> tuple[str, ...]:
+    n = 0
+    while n < min(len(a), len(b)) and a[n] == b[n]:
+        n += 1
+    return a[:n]
 
 
 def _text_chunks(

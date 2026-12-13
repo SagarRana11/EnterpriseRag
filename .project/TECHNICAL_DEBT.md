@@ -304,3 +304,17 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: NFR-RET-01 not met; timed-out searches lose reranking quality.
 - Proposed fix: re-measure with a production Cohere key; options: local cross-encoder adapter (ADR if default), embedding the query once per conversation turn, smaller candidate count.
 - Target: before Agent L1 (roadmap step 6) latency budget is set.    Status: Open
+
+### TD-0043 Picture description is slow per picture on the local vision model
+- Type: performance    Severity: medium    Introduced: 2026-12-12, Figures/pipeline-and-check/003 (spec 006)
+- Description: Qwen2.5-VL 7B on native Ollama took ~69 s for one diagram (first call, includes model load). With `VISION_MAX_PICTURES=30` a picture-heavy document could hold the single worker job (max_jobs=1, D-0053) for tens of minutes; `VISION_TIMEOUT_S=120` caps each call.
+- Impact: ingestion latency for documents with many pictures; other uploads queue behind.
+- Proposed fix: measure warm per-picture time; options: qwen2.5vl:3b, lower cap, describe in a separate job after `ready` (needs re-index of the version), keep the model loaded (`keep_alive`).
+- Target: before Phase 1 load testing.    Status: Open
+
+### TD-0044 Layout heuristics that the Bikes field guide still defeats
+- Type: quality    Severity: low    Introduced: 2026-12-13, Figures/layout-structure/006 (spec 006)
+- Description: (0) A heading right before a chart is still made its caption (FR-FIG-09), e.g. "Longer and more raked means steadier" on page 6, so that chart sits in the previous section. The page-6 flow strip (dark band of text boxes, not a picture) is read in two halves across the page columns. (1) Docling merged page 2's subtitle "One machine, five systems: ..." into a page-1 table-of-contents text item, so it is indexed on the wrong page; the same happened to page 8's pull quote ("The right bike is ..."), glued to a page-7 chart subtitle. (2) Grid cells Docling labels `caption` ("Double cradle", "Twin-spar / perimeter" on page 4) stay text, so those frame types do not get their own heading. (3) Grid detection can still misfire on two-column layouts with short (<= 40-word) bodies whose headings align. (4) Small rotated labels on charts (rake angle) are misread by qwen2.5vl:7b.
+- Impact: some sections mis-scoped or mislabelled in retrieval; chart values may be wrong.
+- Proposed fix: (1) split text items across page boundaries using cell provenance; (2) treat short `caption` items sharing a heading row as grid headings; (3) require 3+ cells or matching widths; (4) higher image scale for charts and pass the PDF text-layer labels inside the picture to the prompt.
+- Target: next ingestion quality pass.    Status: Open

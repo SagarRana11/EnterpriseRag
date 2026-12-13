@@ -1,0 +1,62 @@
+# Tasks: Picture and diagram description (FIG)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023). Batches share one Evaluator pass, one `make verify-integration`, one commit (D-0054).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked.
+
+- [x] Figures/settings-and-describer/001 Vision settings, `PictureDescriber` port, Ollama adapter, fake
+  - Covers: FR-FIG-03, FR-FIG-04, NFR-FIG-02, NFR-FIG-03
+  - Depends on: -
+  - Batch: B1
+  - Seams: core/ai (new port); no module imports
+  - Output: core/config.py, core/ai/vision.py, .env.example, docker-compose.yml, unit tests
+  - Verify: make verify
+  - Evidence: 2026-12-12. core/config.py VISION_* settings; core/ai/vision.py PictureDescriber port, OllamaVisionDescriber (OpenAI-compatible chat, base64 PNG, max_retries=0, timeout, safe VisionUnavailable), FakeDescriber; .env.example, Compose env (VISION_BASE_URL_DOCKER). test_core_ai_vision 4 passed. qwen2.5vl:7b pulled.
+- [x] Figures/parse-figures/002 Picture images in parse, `figure` elements, area filter
+  - Covers: FR-FIG-01, FR-FIG-02, FR-FIG-08, AC-FIG-01
+  - Depends on: Figures/settings-and-describer/001
+  - Batch: B1
+  - Seams: ingestion internal (parsing, schemas)
+  - Output: ingestion/{parsing,schemas}.py, unit tests, chunker figure test
+  - Verify: make verify
+  - Evidence: 2026-12-12. parsing.py: PDF picture images (scale 2), `figure` elements with page/section and PNG in excluded `image_png`, area floor (unknown area kept). Unit: synthetic DoclingDocument (kept/skipped/no geometry), PNG never serialised, DOCX and PPTX pictures → figures (Docling drops blank images), chunker indexes figure as text. Live: owner's Careflow PDF → 1 figure on page 1.
+- [~] Figures/pipeline-and-check/003 Describe step, counts, migration 0006, `picture_description` check, live test
+  - Covers: FR-FIG-05, FR-FIG-06, FR-FIG-07, NFR-FIG-01, BR-FIG-01, AC-FIG-02, AC-FIG-03, AC-FIG-04, AC-FIG-05, AC-FIG-06
+  - Depends on: Figures/parse-figures/002
+  - Batch: B1
+  - Seams: ingestion → core/ai port; ingestion.schemas `CheckName` (frontend reads checks)
+  - Output: ingestion/{pipeline,models,checks}.py, alembic 0006, worker wiring, docs/getting-started.md, unit + live tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-12. describe_figures before injection scan/redaction, never raises, cap, counts; models + alembic 0006; picture_description check; worker wiring; getting-started. Unit 555 passed (make verify backend); verify-integration 84 passed (migration head test covers 0006, AC-FIG-06). Live describe: qwen2.5vl:7b named all 6 Careflow steps + Mermaid, 69 s (TD-0043). Evaluator B1 PASS, 3 minors fixed (D-0089). Pending: AC-FIG-05 search half via owner's worker.
+- [~] Figures/structure-fixes/004 Caption attach, sentence-heading demotion, figure context to vision prompt
+  - Covers: FR-FIG-09, FR-FIG-10, AC-FIG-07, AC-FIG-08, AC-FIG-09 (chunker part: Chunking/small-section-merge/010 in spec 004)
+  - Depends on: Figures/pipeline-and-check/003
+  - Batch: B2
+  - Seams: ingestion internal (parsing, pipeline); core/ai `PictureDescriber.describe` gains `context`
+  - Output: ingestion/{parsing,pipeline,schemas,jobs}.py, core/ai/vision.py, core/config.py, .env.example, docs/getting-started.md, unit tests
+  - Verify: make verify; live re-ingest of the Careflow Order-Set PDF
+  - Evidence: 2026-12-13. parsing.restructure (caption attach, sentence-heading demotion to the previous section, remap ends at same-level heading), figure context with caption; pipeline prepends caption, keeps it as text when the figure is dropped; vision CONTEXT_PROMPT. Unit tests AC-FIG-07/08 + pipeline; make verify backend 566 passed. Live in-process (Docling + qwen2.5vl:7b + chunker, Careflow Order-Set PDF): figure under "How it works" with caption, one chunk = intro + caption + description (AC-FIG-09). Evaluator FAIL→fixed (D-0091). Pending: re-ingest through the owner's restarted worker + AC-FIG-05 search.
+- [~] Figures/figure-filter/005 Keep wide pictures under the area floor; drop glyph text inside kept pictures
+  - Covers: FR-FIG-11, FR-FIG-12, AC-FIG-10, AC-FIG-11
+  - Depends on: Figures/structure-fixes/004
+  - Batch: B2
+  - Seams: ingestion parsing (`to_parsed`); `VISION_MIN_WIDTH` setting through ingestion jobs
+  - Output: ingestion/{parsing,jobs}.py, core/config.py, .env.example, docker-compose.yml, docs/getting-started.md, unit tests
+  - Verify: make verify; live parse of motorcycle_guide.pdf
+  - Evidence: 2026-12-13. parsing.to_parsed keeps pictures by area or width (`VISION_MIN_WIDTH` 0.4), drops 1-2 char text inside kept picture boxes; test AC-FIG-10; make verify backend 567 passed. Live (in-process Docling + qwen2.5vl:7b): motorcycle_guide.pdf page 2 strip (4.2 % area, 77 % width) kept, the two `7` glyph texts gone, description + Mermaid name Engine, Clutch, Gearbox, Final drive, Rear wheel (AC-FIG-11). Pending: Evaluator, worker re-ingest.
+- [~] Figures/layout-structure/006 Keep picture text, banner subtitles, numbered card titles, grid nesting, display headings, Mermaid only for flows
+  - Covers: FR-FIG-13, FR-FIG-14, FR-FIG-15, FR-FIG-16, FR-FIG-17, FR-FIG-18, FR-FIG-19, AC-FIG-12, AC-FIG-13
+  - Depends on: Figures/figure-filter/005
+  - Batch: B3
+  - Seams: ingestion parsing (`to_parsed`, `restructure`); core/ai vision prompt
+  - Output: ingestion/parsing.py, core/ai/vision.py, unit tests
+  - Verify: make verify; live parse of Bikes - A Structural Field Guide.pdf
+  - Evidence: 2026-12-13. Element dump of the Bikes PDF: card titles, numbers and the page-3 subtitle were picture children that `iterate_items()` skipped. to_parsed now traverses pictures, merges number + label, reorders banner subtitles, assigns display and grid levels, holds card titles before the picture; restructure keeps display and picture-title headings. Live in-process parse: page 3 gives "02 TYPES OF BIKES" > eight "NN NAME" cards each with body and BEST FOR; page 2 Five Systems nested under THE FIVE SYSTEMS. Tests AC-FIG-12 (3). Pending: Evaluator, live describe + worker re-ingest.
+- [~] Figures/vision-speed/007 Answer cap, bounded parallel describe, Mermaid only with arrows
+  - Covers: FR-FIG-20, FR-FIG-21, FR-FIG-22, AC-FIG-14, AC-FIG-15
+  - Depends on: Figures/layout-structure/006
+  - Batch: B4
+  - Seams: core/ai vision adapter (`clean_description`, request); ingestion pipeline `describe_figures`
+  - Output: core/config.py, core/ai/vision.py, ingestion/{pipeline,jobs}.py, .env.example, docker-compose.yml, docs/getting-started.md, unit tests
+  - Verify: make verify; live Bikes PDF timing at concurrency 1 vs 2
+  - Evidence: 2026-12-13. Settings VISION_MAX_TOKENS/VISION_CONCURRENCY; adapter sends max_tokens, clean_description drops arrowless or cut-off Mermaid; describe_figures uses a semaphore + gather, order kept. Tests test_fr_fig_20/22 (vision), test_fr_fig_21 (pipeline). make verify backend 585 passed, ruff/mypy/pip-audit clean; check-frontend pre-existing prettier failure. Pending: live timing, Evaluator.

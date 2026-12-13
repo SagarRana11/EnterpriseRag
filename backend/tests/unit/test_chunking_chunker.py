@@ -169,3 +169,74 @@ def test_fr_chk_03_invariants_on_mixed_input(max_tokens: int, overlap: int) -> N
     tables = [c for c in chunks if c.kind == "table"]
     if max_tokens >= 20:
         assert tables and all(c.text.startswith("| k | v |\n|---|---|") for c in tables)
+
+
+def test_fr_fig_08_figure_indexed_as_text() -> None:
+    doc = _doc(
+        _el("Steps 1 to 3 happen in Epic.", ["How it works"]),
+        _el("Epic Bridges forwards the order message.", ["How it works"], page=1, kind="figure"),
+    )
+    chunks = _chunks(doc)
+    assert len(chunks) == 1 and chunks[0].kind == "text"
+    assert "Epic Bridges" in chunks[0].text and chunks[0].section == ("How it works",)
+
+
+def test_ac_chk_09_short_section_merges_into_next_of_same_parent() -> None:
+    doc = _doc(
+        _el("A", ["A"], kind="heading"),
+        _el("Short intro.", ["A"]),
+        _el("A1", ["A", "A1"], kind="heading"),
+        _el("Child body. " + _sentences(12), ["A", "A1"]),
+        _el("B", ["B"], kind="heading"),
+        _el("Stops: A plus A1 is over the floor.", ["B"]),
+    )
+    chunks = chunk_document(doc, ENC, 512, 64, min_section_tokens=100)
+    assert [c.section for c in chunks] == [("A",), ("B",)]
+    assert chunks[0].text.startswith("A\n\nShort intro.") and "A1\n\nChild body." in chunks[0].text
+
+
+def test_ac_chk_09_no_merge_across_parents_or_when_off() -> None:
+    doc = _doc(
+        _el("Short.", ["A", "A1"]),
+        _el("Other.", ["B", "B1"]),
+    )
+    assert len(chunk_document(doc, ENC, 512, 64, min_section_tokens=100)) == 2
+    sib = _doc(_el("Short.", ["A"]), _el("Next.", ["B"]))
+    assert len(chunk_document(sib, ENC, 512, 64, min_section_tokens=0)) == 2
+    assert len(chunk_document(sib, ENC, 512, 64, min_section_tokens=100)) == 1
+
+
+def test_ac_chk_10_small_sibling_run_is_one_chunk_under_parent() -> None:
+    doc = _doc(
+        _el("Parts", ["Bike", "Parts"], kind="heading"),
+        _el("| a | b |\n|---|---|\n" + "| x | y |\n" * 60, ["Bike", "Parts"], kind="table"),
+        _el("Systems", ["Bike", "Systems"], kind="heading"),
+        *[
+            e
+            for name in ("Chassis", "Engine", "Drivetrain", "Suspension", "Controls")
+            for e in (
+                _el(name, ["Bike", "Systems", name], kind="heading"),
+                _el(f"{name} does one job well.", ["Bike", "Systems", name]),
+            )
+        ],
+    )
+    chunks = chunk_document(doc, ENC, 512, 64, min_section_tokens=100)
+    systems = [c for c in chunks if "Chassis" in c.text]
+    assert len(systems) == 1 and systems[0].section == ("Bike", "Systems")
+    assert "Controls does one job well." in systems[0].text
+    assert "Systems" not in chunks[0].text  # the big table group does not absorb it
+
+
+def test_ac_chk_11_long_figure_description_is_its_own_chunk() -> None:
+    # Half of max_tokens (256) or more stands alone.
+    long_fig = "Flow: " + _sentences(30)
+    doc = _doc(
+        _el("Intro text.", ["Flows"]),
+        _el(long_fig, ["Flows"], kind="figure"),
+        _el("Small icon.", ["Flows"], kind="figure"),
+        _el("Outro text.", ["Flows"]),
+    )
+    chunks = chunk_document(doc, ENC, 512, 64, min_section_tokens=100)
+    assert [c.text.strip()[:6] for c in chunks] == ["Intro ", "Flow: ", "Small "]
+    assert "Outro text." in chunks[2].text
+    assert len(chunk_document(doc, ENC, 512, 64)) == 1  # off when min_section_tokens is 0

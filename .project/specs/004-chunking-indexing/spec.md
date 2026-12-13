@@ -1,7 +1,7 @@
 # Spec: Chunking and indexing, phase 1
 
 Feature code: CHK
-Status: Implemented
+Status: Approved
 Approved by: sagar rana      Approved on: 2026-12-09 (D-0065)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0002](../../../docs/adr/0002-hybrid-retrieval.md), [ADR-0005](../../../docs/adr/0005-keyword-index-qdrant-sparse.md) (Accepted, D-0063)
 
@@ -88,6 +88,15 @@ Safe messages only: "embedding service unavailable", "vector store unavailable",
 ### 2026-12-11: local embedding model (D-0075)
 - FR-CHK-12: The dense embedding provider is chosen by setting: `local` (default, Phase 1 for now) embeds with Qwen3-Embedding-0.6B (1024-dim) served by Ollama's OpenAI-compatible API; `openai` embeds with `text-embedding-3-small` (1536-dim). Both go through the same adapter and Embedder contract (C-ARCH-3, C-TST-4). Where FR-CHK-05 and the privacy note name OpenAI and 1536 dims, that now applies only to `openai`. Dimensions never mix in a collection: switching provider needs a new collection and a full re-index.
 - With `local`, chunk text does not leave the host for embedding.
+
+- FR-CHK-13 (D-0090, amends FR-CHK-03): A section whose text is under `CHUNK_MIN_SECTION_TOKENS` (default 100, 0 turns it off) merges with the following section when that section has the same parent (sibling or descendant); merging repeats while the group is still under the floor. The merged chunk keeps the first section's path; the absorbed headings stay in the text. Covered by AC-CHK-09.
+- AC-CHK-09: Unit: a short section merges into its next sibling or child, never into a section of another parent; with the floor at 0 output is unchanged.
+- FR-CHK-14 (D-0093, extends FR-CHK-13): A group made only of sections under the floor also absorbs a following section under the floor of the same parent, and no merge makes a group larger than `CHUNK_TOKENS`. A group merged from siblings takes the longest shared path (the parent heading) as its section. Covered by AC-CHK-10.
+- AC-CHK-10: Unit: five short sibling sections after a large table section form one chunk whose section is their parent; the table group does not absorb them.
+- FR-CHK-15 (D-0093): With the floor on, a figure element of at least half of `CHUNK_TOKENS` is its own chunk; shorter figures stay with the surrounding text. Covered by AC-CHK-11.
+- AC-CHK-11: Unit: a long figure description is a separate chunk between the text before and after it; a short one stays in the text; floor 0 keeps one chunk.
+- FR-CHK-16 (D-0096): `GET /documents/{id}/chunks` (Admin only, BR-CHK-04) returns the indexed version's chunks from Qdrant in `chunk_index` order (`chunk_index`, `text`, `section`, `page_start`, `page_end`, `kind`) with `index_status`, `version_id` and `version`; before a version is indexed the list is empty. 404 for a missing or other-tenant document, 503 when Qdrant is unavailable. The upload page's Chunking panel shows these chunks and falls back to its labelled client preview until they exist. Covered by AC-CHK-12.
+- AC-CHK-12: Unit: an indexed document lists exactly its stored chunks in order; not-indexed lists none; another tenant gets not found. Integration: the Qdrant scroll returns one version of one tenant in order; the route answers 200/404 and 403 for a non-Admin.
 
 ## Dependencies
 - Spec 003 (Implemented, D-0061): `IngestionReader`, the version activation and deletion hooks.

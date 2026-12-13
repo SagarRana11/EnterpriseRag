@@ -40,6 +40,10 @@ class OpenAIEmbedder:
         self._dim = settings.embed_dim
         self._batch = settings.embed_batch
 
+    @property
+    def model(self) -> str:
+        return self._model
+
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         if not texts:
             return []

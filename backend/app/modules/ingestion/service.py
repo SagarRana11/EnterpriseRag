@@ -102,6 +102,8 @@ def _version_out(v: DocumentVersion) -> VersionOut:
             v.error,
             v.quarantine_reason,
             list(v.pii_entities or []),
+            v.figures_total,
+            v.figures_described,
         ),
     )
 

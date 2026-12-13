@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_host: str = "http://localhost:3000"
+    # FR-TRC-01 (D-0094): dev-only; spans then carry document content, including raw PII.
+    langfuse_trace_content: bool = False
     # OTel spans are exported only when an endpoint is set (FR-FND-13).
     otel_exporter_otlp_endpoint: str | None = None
 
@@ -82,6 +84,7 @@ class Settings(BaseSettings):
     # FR-CHK-03: cl100k_base tokens per chunk and overlap.
     chunk_tokens: int = Field(default=512, gt=0)
     chunk_overlap: int = Field(default=64, ge=0)
+    chunk_min_section_tokens: int = Field(default=100, ge=0)  # FR-CHK-13
     index_max_retries: int = Field(default=3, ge=0)
     index_sweep_minutes: int = Field(default=5, gt=0)
 
@@ -97,6 +100,21 @@ class Settings(BaseSettings):
     retrieval_final_k: int = Field(default=8, gt=0)
     retrieval_mmr_lambda: float = Field(default=0.7, ge=0, le=1)
     retrieval_max_query_chars: int = Field(default=2000, gt=0)
+
+    # Picture description (spec 006, D-0087): Qwen2.5-VL on Ollama's OpenAI-compatible API.
+    vision_enabled: bool = True
+    vision_base_url: str = Field(default="http://localhost:11434/v1", min_length=1)
+    vision_model: str = Field(default="qwen2.5vl:7b", min_length=1)
+    vision_timeout_s: float = Field(default=120, gt=0)
+    vision_max_pictures: int = Field(default=30, ge=0)
+    # FR-FIG-20/21 (D-0095): answer length cap and pictures described at once (match
+    # OLLAMA_NUM_PARALLEL; on an M1 more than 2 mostly shares the GPU).
+    vision_max_tokens: int = Field(default=512, gt=0)
+    vision_concurrency: int = Field(default=2, ge=1, le=8)
+    # FR-FIG-02: pictures below this share of the page area (logos, icons) are skipped.
+    vision_min_area: float = Field(default=0.05, ge=0, le=1)
+    vision_min_width: float = Field(default=0.4, ge=0, le=1)  # FR-FIG-11
+    vision_context_words: int = Field(default=80, ge=0)  # FR-FIG-10
 
     @property
     def gdrive_enabled(self) -> bool:
@@ -136,6 +154,13 @@ class Settings(BaseSettings):
     def _admin_pair_complete(self) -> Self:
         if (self.admin_email is None) != (self.admin_password is None):
             raise ValueError("ADMIN_EMAIL and ADMIN_PASSWORD must be set together")
+        return self
+
+    @model_validator(mode="after")
+    def _no_content_tracing_in_prod(self) -> Self:
+        # FR-TRC-01 (D-0094): content tracing sends raw document text to Langfuse.
+        if self.langfuse_trace_content and self.app_env == "prod":
+            raise ValueError("LANGFUSE_TRACE_CONTENT must be false when APP_ENV=prod")
         return self
 
     @model_validator(mode="after")

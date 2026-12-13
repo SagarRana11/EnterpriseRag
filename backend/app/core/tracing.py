@@ -1,11 +1,12 @@
 """Langfuse tracing wrapper (FR-FND-06). Spans carry names only, never inputs or outputs
-(conventions: Security, no document content in telemetry)."""
+(conventions: Security, no document content in telemetry), unless the dev-only
+`LANGFUSE_TRACE_CONTENT` flag is on (FR-TRC-01, D-0094)."""
 
 import functools
 import inspect
 import logging
-from collections.abc import Callable
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from typing import Any, Protocol, TypeVar, cast
 
 from app.core.config import Settings
@@ -16,7 +17,9 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 
 class TraceClient(Protocol):
-    def start_as_current_observation(self, *, name: str) -> AbstractContextManager[object]: ...
+    def start_as_current_observation(
+        self, *, name: str, **content: Any
+    ) -> AbstractContextManager[object]: ...
 
     def flush(self) -> None: ...
 
@@ -26,6 +29,7 @@ class TraceClient(Protocol):
 ClientFactory = Callable[[Settings], TraceClient]
 
 _client: TraceClient | None = None
+_content = False
 
 
 def _langfuse_client(settings: Settings) -> TraceClient:
@@ -47,21 +51,92 @@ def _langfuse_client(settings: Settings) -> TraceClient:
 
 def configure_tracing(settings: Settings, factory: ClientFactory = _langfuse_client) -> bool:
     """Enable tracing when both Langfuse keys are set; returns whether it is enabled."""
-    global _client
+    global _client, _content
     if not (settings.langfuse_public_key and settings.langfuse_secret_key):
         _client = None
+        _content = False
         logger.info("Langfuse keys not set; tracing disabled")
         return False
     _client = factory(settings)
-    logger.info("Langfuse tracing enabled")
+    _content = settings.langfuse_trace_content
+    logger.info("Langfuse tracing enabled", extra={"content": str(_content)})
     return True
 
 
 def shutdown_tracing() -> None:
-    global _client
+    global _client, _content
     if _client is not None:
         _client.shutdown()
         _client = None
+    _content = False
+
+
+def content_enabled() -> bool:
+    """True when spans may carry document content (FR-TRC-01). Callers build heavy payloads
+    only when this is true."""
+    return _client is not None and _content
+
+
+class Step:
+    """Handle on the current span; content updates are dropped unless content is enabled."""
+
+    def __init__(self, observation: object | None) -> None:
+        self._obs = observation
+
+    def update(self, **content: Any) -> None:
+        if self._obs is None or not _content:
+            return
+        try:
+            self._obs.update(**content)  # type: ignore[attr-defined]
+        except Exception as exc:  # FR-TRC-08: tracing never fails the job
+            logger.warning("trace_update_failed", extra={"error": type(exc).__name__})
+
+    def record(self, **builders: Callable[[], Any]) -> None:
+        """Like `update`, but each value is built lazily, only with content enabled, and a
+        builder error is logged and dropped (FR-TRC-08)."""
+        if self._obs is None or not _content:
+            return
+        try:
+            content = {k: build() for k, build in builders.items()}
+        except Exception as exc:
+            logger.warning("trace_payload_failed", extra={"error": type(exc).__name__})
+            return
+        self.update(**content)
+
+
+@contextmanager
+def step(name: str, *, session_id: str | None = None, **content: Any) -> Iterator[Step]:
+    """A span named `name`; `content` (input, output, metadata, as_type, model) is sent only
+    with content enabled (FR-TRC-02). `session_id` starts a trace grouped by Langfuse session
+    (FR-TRC-03)."""
+    client = _client
+    if client is None:
+        yield Step(None)
+        return
+    with ExitStack() as stack:
+        try:
+            if session_id is not None:
+                from langfuse import propagate_attributes
+
+                stack.enter_context(propagate_attributes(session_id=session_id, trace_name=name))
+            kwargs = content if _content else {}
+            obs = stack.enter_context(client.start_as_current_observation(name=name, **kwargs))
+        except Exception as exc:  # FR-TRC-08
+            logger.warning("trace_start_failed", extra={"error": type(exc).__name__})
+            obs = None
+        yield Step(obs)
+
+
+def image(png: bytes | None) -> object:
+    """A PNG as a Langfuse media attachment (FR-TRC-04)."""
+    if not png:
+        return None
+    try:
+        from langfuse import LangfuseMedia
+
+        return LangfuseMedia(content_bytes=png, content_type="image/png")  # type: ignore[arg-type]
+    except Exception:  # FR-TRC-08
+        return f"<png {len(png)} bytes>"
 
 
 def traced(name: str | None = None) -> Callable[[F], F]:
