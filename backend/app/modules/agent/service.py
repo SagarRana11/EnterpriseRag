@@ -13,6 +13,7 @@ from app.modules.agent.schemas import (
     DoneEvent,
     ErrorEvent,
     Intent,
+    L2Params,
     Outcome,
     StepEvent,
     TokenEvent,
@@ -21,8 +22,15 @@ from app.modules.agent.schemas import (
 
 
 class AgentService:
-    def __init__(self, llm: LLM, search: Search, answer_max_tokens: int | None = None) -> None:
-        self._graph = build_graph(llm, search, answer_max_tokens)
+    def __init__(
+        self,
+        llm: LLM,
+        search: Search,
+        answer_max_tokens: int | None = None,
+        l2: L2Params | None = None,
+        final_k: int = 8,
+    ) -> None:
+        self._graph = build_graph(llm, search, answer_max_tokens, l2, final_k)
 
     async def run_turn(self, turn: TurnInput) -> AsyncIterator[AgentEvent]:
         clock = telemetry.TurnClock()
@@ -50,6 +58,8 @@ class AgentService:
                 standalone_query=final.get("query"),
                 citations=final.get("citations", []),
                 degraded=final.get("degraded", []),
+                level="l2" if final.get("level") == "l2" else "l1",
+                loops=final.get("loops", 0),
             )
             total = clock.finish(intent.value, outcome.value if outcome else None)
             # Enums and counts only on the OTel span (no user text).
