@@ -24,6 +24,7 @@ from app.core.telemetry import configure_telemetry, instrument_app, shutdown_tel
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
 from app.modules.agent.redacting_llm import RedactingLLM
+from app.modules.agent.schemas import L2Params
 from app.modules.agent.service import AgentService
 from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
@@ -100,7 +101,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     sessions = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
     app.state.conversation_service = ConversationService(
         sessions=sessions,
-        agent=AgentService(agent_llm, app.state.search_service, settings.llm_max_tokens),
+        agent=AgentService(
+            agent_llm,
+            app.state.search_service,
+            settings.llm_max_tokens,
+            l2=L2Params(
+                enabled=settings.agent_l2_enabled,
+                max_subquestions=settings.agent_max_subquestions,
+                max_retries=settings.agent_max_retries,
+                expansions=settings.agent_expansions,
+                hyde=settings.agent_hyde,
+            ),
+            final_k=settings.retrieval_final_k,
+        ),
         llm=agent_llm,
         settings=settings,
     )
