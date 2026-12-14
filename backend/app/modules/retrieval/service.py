@@ -5,6 +5,7 @@ its own (FR-RET-08). Logs carry ids and stage names only, never query or chunk t
 import asyncio
 import logging
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -114,6 +115,76 @@ class SearchService:
                 tenant_id, dense, sparse, filters, self._p.prefetch, self._p.candidates
             )
             span.set_attribute("retrieval.candidates", len(hits))
+        return await self._finish(tenant_id, query, hits, dense is not None, degraded)
+
+    async def search_many(
+        self,
+        tenant_id: uuid.UUID,
+        query: str,
+        queries: Sequence[str],
+        hyde: Sequence[str],
+        filters: SearchFilters,
+    ) -> SearchResult:
+        """FR-AGL-04: every query (dense + sparse) and every HyDE text (dense only) is searched
+        in parallel; candidates are fused by RRF over their per-leg ranks, deduplicated by
+        chunk, then reranked once against `query` and diversified by MMR as in `search`."""
+        with telemetry.search_span() as span:
+            result = await self._search_many(tenant_id, query, queries, hyde, filters)
+            span.set_attribute("retrieval.hits", len(result.hits))
+            span.set_attribute("retrieval.degraded", ",".join(result.degraded))
+            telemetry.HITS.observe(len(result.hits))
+            return result
+
+    async def _search_many(
+        self,
+        tenant_id: uuid.UUID,
+        query: str,
+        queries: Sequence[str],
+        hyde: Sequence[str],
+        filters: SearchFilters,
+    ) -> SearchResult:
+        texts = _unique([query, *queries])
+        hyde_texts = [h for h in _unique(hyde) if h.lower() not in {t.lower() for t in texts}]
+        degraded: list[Stage] = []
+
+        async def leg(text: str, use_sparse: bool) -> tuple[list[IndexHit], bool] | None:
+            dense_r, sparse_r = await asyncio.gather(
+                self._embedder.embed_query(text),
+                self._sparse.encode_query(text) if use_sparse else _none(),
+                return_exceptions=True,
+            )
+            dense = dense_r if isinstance(dense_r, list) else None
+            sparse = sparse_r if isinstance(sparse_r, SparseVector) else None
+            if dense is None and sparse is None:
+                return None
+            hits = await self._index.hybrid(
+                tenant_id, dense, sparse, filters, self._p.prefetch, self._p.candidates
+            )
+            return hits, dense is not None
+
+        with telemetry.stage("encode"):
+            results = await asyncio.gather(
+                *[leg(t, True) for t in texts],
+                *[leg(h, False) for h in hyde_texts],
+                return_exceptions=True,
+            )
+        legs = [r for r in results if isinstance(r, tuple)]
+        if not legs:  # every leg failed to encode or search
+            raise SearchUnavailable
+        dense_ok = all(ok for _, ok in legs)
+        if not dense_ok:
+            self._degrade(degraded, "dense", tenant_id)
+        hits = _fuse([h for h, _ in legs], self._p.candidates)
+        return await self._finish(tenant_id, query, hits, dense_ok, degraded)
+
+    async def _finish(
+        self,
+        tenant_id: uuid.UUID,
+        query: str,
+        hits: list[IndexHit],
+        dense_ok: bool,
+        degraded: list[Stage],
+    ) -> SearchResult:
         if not hits:
             return SearchResult(hits=[], degraded=degraded)
 
@@ -127,7 +198,7 @@ class SearchService:
         mmr_ranks: dict[int, int] = {}
         # A hit without a dense vector (should not happen with dense up) also means MMR cannot
         # compare it, so it is reported as skipped MMR too.
-        if dense is None or any(v is None for v in vectors):
+        if not dense_ok or any(v is None for v in vectors):
             self._degrade(degraded, "mmr", tenant_id)
             final = order[: self._p.final_k]
         else:
@@ -192,3 +263,35 @@ class SearchService:
             ),
             scores=StageScores(rrf=h.score, rerank=rerank, mmr_rank=mmr_rank),
         )
+
+
+RRF_K = 60  # standard RRF constant, as Qdrant uses (ADR-0008)
+
+
+def _unique(texts: Sequence[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for t in texts:
+        key = " ".join(t.split()).lower()
+        if key and key not in seen:
+            seen.add(key)
+            out.append(t.strip())
+    return out
+
+
+async def _none() -> None:
+    return None
+
+
+def _fuse(lists: Sequence[list[IndexHit]], limit: int) -> list[IndexHit]:
+    """RRF over per-leg ranks, one entry per chunk; keeps the copy that has a dense vector."""
+    scores: dict[tuple[uuid.UUID, int, int], float] = {}
+    best: dict[tuple[uuid.UUID, int, int], IndexHit] = {}
+    for hits in lists:
+        for rank, h in enumerate(hits, start=1):
+            key = (h.chunk.document_id, h.chunk.version, h.chunk.chunk_index)
+            scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank)
+            if key not in best or (best[key].dense is None and h.dense is not None):
+                best[key] = h
+    order = sorted(scores, key=lambda k: -scores[k])[:limit]
+    return [best[k].model_copy(update={"score": scores[k]}) for k in order]
