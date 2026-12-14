@@ -57,7 +57,16 @@ class AgentCitation(BaseModel):
 
 class StepEvent(BaseModel):
     type: Literal["step"] = "step"
-    name: Literal["classifying", "rewriting", "searching", "answering"]
+    name: Literal[
+        "classifying",
+        "rewriting",
+        "planning",
+        "expanding",
+        "searching",
+        "evaluating",
+        "retrying",
+        "answering",
+    ]
 
 
 class TokenEvent(BaseModel):
@@ -73,6 +82,8 @@ class DoneEvent(BaseModel):
     standalone_query: str | None = None
     citations: list[AgentCitation] = Field(default_factory=list)
     degraded: list[str] = Field(default_factory=list)
+    level: Literal["l1", "l2"] = "l1"
+    loops: int = 0  # L2 self-correction loops run (BR-AGL-01)
 
 
 class ErrorEvent(BaseModel):
@@ -81,3 +92,13 @@ class ErrorEvent(BaseModel):
 
 
 AgentEvent = StepEvent | TokenEvent | DoneEvent | ErrorEvent
+
+
+class L2Params(BaseModel):
+    """Spec 009 settings the agent needs (from AGENT_* settings)."""
+
+    enabled: bool = True
+    max_subquestions: int = 3
+    max_retries: int = 2
+    expansions: int = 2
+    hyde: bool = True

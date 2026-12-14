@@ -23,6 +23,20 @@ OUTCOME_SENTINEL = "<<OUTCOME:"
 
 class Classification(BaseModel):
     intent: Intent
+    complex: bool = False  # FR-AGL-01
+
+
+class Plan(BaseModel):
+    subquestions: list[str]
+
+
+class Expansions(BaseModel):
+    queries: list[str]
+
+
+class Evidence(BaseModel):
+    sufficient: bool
+    missing: list[str] = []
 
 
 CLASSIFY_SYSTEM = (
@@ -34,7 +48,38 @@ CLASSIFY_SYSTEM = (
     "(uses words like it, that, the second one, what about, more detail).\n"
     "- out_of_scope: harmful, illegal, abusive or unrelated tasks such as writing code, "
     "jokes, poems or general web facts with no link to documents.\n"
-    "If unsure between knowledge and out_of_scope, choose knowledge."
+    "If unsure between knowledge and out_of_scope, choose knowledge.\n"
+    "Also set complex to true only for knowledge or follow_up questions that need several "
+    "pieces of information: comparisons, multi-part questions, or questions that combine "
+    "facts from different topics or documents; otherwise false."
+)
+
+PLAN_SYSTEM = (
+    "Split the user's question into at most {n} short, self-contained sub-questions that "
+    "together answer it. Each must be answerable from documents on its own. If the question "
+    "is already a single question, return it alone."
+)
+
+EXPAND_SYSTEM = (
+    "Write {n} alternative search queries for the question, using different words "
+    "(synonyms, related terms) but the same meaning. Keep names and numbers."
+)
+
+HYDE_SYSTEM = (
+    "Write a short passage (2 or 3 sentences) that a company document answering this "
+    "question might contain. It is used only to search, so be specific and plain. "
+    "Reply with the passage only."
+)
+
+EVALUATE_SYSTEM = (
+    "Decide whether the numbered passages contain enough information to answer the question "
+    "completely. sufficient is true only when every part is covered. List in missing the "
+    "parts of the question that the passages do not cover, as short search phrases."
+)
+
+REFORMULATE_SYSTEM = (
+    "The earlier search missed some information. Write up to {n} new search queries that "
+    "would find the missing parts. Use different words than before. Keep names and numbers."
 )
 
 REWRITE_SYSTEM = (
