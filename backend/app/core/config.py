@@ -128,6 +128,12 @@ class Settings(BaseSettings):
     # refreshed once the unsummarised older history passes this many tokens (chars / 4).
     memory_recent_turns: int = Field(default=6, gt=0)
     memory_summary_tokens: int = Field(default=2000, gt=0)
+    # Agent L2 (spec 009, D-0104).
+    agent_l2_enabled: bool = True
+    agent_max_subquestions: int = Field(default=3, ge=1, le=5)
+    agent_max_retries: int = Field(default=2, ge=0, le=2)  # BR-AGL-01
+    agent_expansions: int = Field(default=2, ge=0, le=4)
+    agent_hyde: bool = True
 
     @property
     def gdrive_enabled(self) -> bool:
