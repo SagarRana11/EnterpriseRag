@@ -63,11 +63,14 @@ class AgentService:
                 level="l2" if final.get("level") == "l2" else "l1",
                 loops=final.get("loops", 0),
             )
-            total = clock.finish(intent.value, outcome.value if outcome else None)
+            total = clock.finish(
+                intent.value, outcome.value if outcome else None, done.level, done.loops
+            )
             # Enums and counts only on the OTel span (no user text).
             span.set_attribute("agent.intent", intent.value)
             span.set_attribute("agent.outcome", outcome.value if outcome else "none")
             span.set_attribute("agent.citations", len(done.citations))
+            span.set_attribute("agent.level", done.level)
             span.set_attribute("agent.duration_s", total)
             # D-0101: citations go to Langfuse for development observability (content flag).
             trace_step.record(
