@@ -139,3 +139,9 @@ What happened: On a designed PDF (cards, banners), Docling labelled whole cards 
 Lesson: iterate with `traverse_pictures=True`, and before changing parse heuristics dump the raw items (label, level, bbox, picture children) for the problem document; the cause was not where the chunks suggested.
 Refs: Figures/layout-structure/006, D-0093
 
+
+### L-0020 Corpus-blind query rewrites swap terms for different meanings
+Date: 2026-12-15    Area: agent
+What happened: For "anatomy of a bike" over a motorcycle corpus, the L2 plan, expand and HyDE prompts (told to use "synonyms" / "different words") rewrote bike as bicycle. Retrieval pulled weak matches (best 0.56), the judge kept reporting the parts missing, and reformulate ("use different words") drifted further, so the answer ended partial after all retries.
+Lesson: rewrite prompts see no corpus, so they must keep the user's key terms and only add related terms alongside them (`prompts.KEEP_TERMS`). Proper fix is grounding rewrites in a first-pass retrieval (domain hints); not done yet.
+Refs: app/modules/agent/prompts.py, Agent/l2-graph

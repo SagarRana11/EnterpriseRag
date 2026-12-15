@@ -5,6 +5,7 @@ run the agent, relay step/token/error events as SSE, then save the assistant mes
 internal citations and refresh the rolling summary. Citations never leave in the stream.
 """
 
+import asyncio
 import json
 import logging
 import uuid
@@ -25,6 +26,7 @@ from app.modules.agent.schemas import (
     HistoryTurn,
     StepEvent,
     TokenEvent,
+    TraceEvent,
     TurnInput,
 )
 from app.modules.auth.schemas import CurrentUser
@@ -68,6 +70,8 @@ class ConversationService:
         self._agent = agent
         self._llm = llm
         self._settings = settings
+        # Summary refreshes run after the stream closes (latency, D-0110); one per conversation.
+        self._refreshing: dict[uuid.UUID, asyncio.Task[None]] = {}
 
     async def create(self, user: CurrentUser) -> ConversationOut:
         async with self._sessions() as s:
@@ -133,6 +137,7 @@ class ConversationService:
     ) -> AsyncIterator[str]:
         text = ""
         done: DoneEvent | None = None
+        admin = user.role == "admin"
         try:
             try:
                 async for event in self._agent.run_turn(turn):
@@ -141,6 +146,9 @@ class ConversationService:
                     elif isinstance(event, TokenEvent):
                         text += event.text
                         yield sse("token", {"text": event.text})
+                    elif isinstance(event, TraceEvent):
+                        if admin:  # BR-ATR-01: step details are Admin-only
+                            yield sse("trace", {"node": event.node, "data": event.data})
                     elif isinstance(event, ErrorEvent):
                         yield sse("error", {"message": event.message})
                     elif isinstance(event, DoneEvent):
@@ -157,10 +165,28 @@ class ConversationService:
                 # cancels through an anyio scope, so shield the save from that cancellation.
                 with anyio.CancelScope(shield=True):
                     await self._save_interrupted(user, conversation_id, text)
+        self._schedule_refresh(user, conversation_id)
+
+    def _schedule_refresh(self, user: CurrentUser, conversation_id: uuid.UUID) -> None:
+        """Refresh the rolling summary off the request path; a refresh already running for this
+        conversation covers the new turn on the next one."""
+        running = self._refreshing.get(conversation_id)
+        if running is not None and not running.done():
+            return
+        task = asyncio.create_task(self._refresh_logged(user, conversation_id))
+        self._refreshing[conversation_id] = task
+        task.add_done_callback(lambda _: self._refreshing.pop(conversation_id, None))
+
+    async def _refresh_logged(self, user: CurrentUser, conversation_id: uuid.UUID) -> None:
         try:
             await self._refresh_summary(user, conversation_id)
         except Exception as exc:  # memory degrades; the turn is already saved
             logger.warning("summary refresh failed error=%s", type(exc).__name__)
+
+    async def aclose(self) -> None:
+        """Let in-flight summary refreshes finish on shutdown."""
+        if self._refreshing:
+            await asyncio.gather(*self._refreshing.values(), return_exceptions=True)
 
     async def _save(
         self, user: CurrentUser, conversation_id: uuid.UUID, done: DoneEvent, status: MessageStatus

@@ -15,6 +15,7 @@ from app.core.ai.llm import (
     ChatMessage,
     LLMBadOutput,
     LLMUnavailable,
+    OllamaLLM,
     OpenAICompatLLM,
 )
 from app.core.config import load_settings
@@ -42,7 +43,7 @@ def _real() -> LLM:
     settings = load_settings()
     if settings.llm_provider != "local":
         pytest.skip("contract runs on the local provider")
-    return OpenAICompatLLM(settings.model_copy(update={"llm_timeout_s": 120.0}))
+    return OllamaLLM(settings.model_copy(update={"llm_timeout_s": 120.0}))
 
 
 @pytest.fixture(
@@ -81,6 +82,17 @@ def _adapter(handler: Callable[[httpx.Request], httpx.Response], **kw: object) -
     return OpenAICompatLLM(make_settings(**kw), http_client=client)
 
 
+def _ollama(handler: Callable[[httpx.Request], httpx.Response], **kw: object) -> OllamaLLM:
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return OllamaLLM(make_settings(**kw), http_client=client)
+
+
+def _native(content: str, **extra: object) -> httpx.Response:
+    return httpx.Response(
+        200, json={"message": {"role": "assistant", "content": content}, "done": True, **extra}
+    )
+
+
 def _reply(content: object) -> httpx.Response:
     return httpx.Response(
         200,
@@ -107,15 +119,40 @@ async def test_fr_agt_01_local_request_shape() -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         seen["url"] = str(req.url)
         seen.update(json.loads(req.content))
-        return _reply('{"country":"France","capital":"Paris"}')
+        return _native('{"country":"France","capital":"Paris"}')
 
-    out = await _adapter(handler).complete_json(JSON_PROMPT, Capital)
+    out = await _ollama(handler).complete_json(JSON_PROMPT, Capital, max_tokens=64)
     assert out.capital == "Paris"
-    assert str(seen["url"]).startswith("http://localhost:11434/v1")
-    assert seen["model"] == "qwen2.5:7b-instruct"
-    assert seen["response_format"] == {"type": "json_object"}
+    assert seen["url"] == "http://localhost:11434/api/chat"
+    assert seen["model"] == "qwen2.5:7b-instruct" and seen["stream"] is False
+    assert seen["format"] == Capital.model_json_schema()
+    assert seen["options"] == {"temperature": 0, "num_predict": 64}
     msgs = seen["messages"]
     assert isinstance(msgs, list) and msgs[0]["role"] == "system" and "JSON" in msgs[0]["content"]
+
+
+@sync
+async def test_d_0108_legacy_v1_base_url_maps_to_native() -> None:
+    seen: list[str] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(str(req.url))
+        return _native("Paris")
+
+    await _ollama(handler, llm_base_url="http://ollama:11434/v1/").complete(PROMPT)
+    assert seen == ["http://ollama:11434/api/chat"]
+
+
+@sync
+async def test_d_0108_native_stream_ndjson() -> None:
+    lines = [
+        {"message": {"content": "Par"}, "done": False},
+        {"message": {"content": "is"}, "done": False},
+        {"message": {"content": ""}, "done": True, "eval_count": 2},
+    ]
+    body = "\n".join(json.dumps(x) for x in lines) + "\n"
+    llm = _ollama(lambda _r: httpx.Response(200, content=body.encode()))
+    assert [p async for p in llm.stream(PROMPT)] == ["Par", "is"]
 
 
 @sync
@@ -134,17 +171,23 @@ async def test_fr_agt_01_openai_provider_uses_openai_model() -> None:
 
 @sync
 async def test_fr_agt_01_errors_are_safe() -> None:
-    llm = _adapter(lambda _r: httpx.Response(500, json={"error": {"message": "secret prompt"}}))
+    def boom(_r: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, json={"error": {"message": "secret prompt"}})
+
+    for llm in (_ollama(boom), _adapter(boom, llm_provider="openai", openai_api_key="sk-test")):
+        with pytest.raises(LLMUnavailable, match=SAFE_LLM_ERROR):
+            await llm.complete(PROMPT)
+        with pytest.raises(LLMUnavailable, match=SAFE_LLM_ERROR):
+            [p async for p in llm.stream(PROMPT)]
+    stream_err = _ollama(lambda _r: httpx.Response(200, content=b'{"error":"secret prompt"}\n'))
     with pytest.raises(LLMUnavailable, match=SAFE_LLM_ERROR):
-        await llm.complete(PROMPT)
-    with pytest.raises(LLMUnavailable, match=SAFE_LLM_ERROR):
-        [p async for p in llm.stream(PROMPT)]
+        [p async for p in stream_err.stream(PROMPT)]
 
 
 @sync
 async def test_fr_agt_01_schema_mismatch_is_bad_output() -> None:
     with pytest.raises(LLMBadOutput):
-        await _adapter(lambda _r: _reply('{"country":"France"}')).complete_json(
+        await _ollama(lambda _r: _native('{"country":"France"}')).complete_json(
             JSON_PROMPT, Capital
         )
 

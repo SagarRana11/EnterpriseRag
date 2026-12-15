@@ -239,6 +239,24 @@ class SearchService:
         floor = min(scores.values(), default=0.0) - 1.0
         return {i: scores.get(i, floor) for i in range(len(hits))}
 
+    async def coverage(
+        self, tenant_id: uuid.UUID, queries: Sequence[str], texts: Sequence[str]
+    ) -> list[float] | None:
+        """Best rerank score of `texts` for each query: how well the found passages cover each
+        part of a question (agent evidence check, D-0111). None when reranking is unavailable."""
+        if not texts:
+            return [0.0] * len(queries)
+        try:
+            # FR-RET-11: only redacted queries leave the host; fail closed.
+            redacted = (await self._redactor.redact_texts(list(queries))).texts
+            ranked = await asyncio.gather(
+                *(self._reranker.rerank(q, list(texts), top_n=1) for q in redacted)
+            )
+        except Exception as exc:  # noqa: BLE001  # caller falls back to the LLM judge
+            logger.warning("coverage check unavailable error=%s", type(exc).__name__)
+            return None
+        return [max((r.score for r in rs), default=0.0) for rs in ranked]
+
     @staticmethod
     def _degrade(
         degraded: list[Stage], stage: Stage, tenant_id: uuid.UUID, reason: str = "unavailable"

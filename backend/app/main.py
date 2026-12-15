@@ -8,7 +8,7 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.ai.embedding import OpenAIEmbedder
-from app.core.ai.llm import build_llm
+from app.core.ai.llm import build_fast_llm, build_llm
 from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
@@ -98,6 +98,12 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # sees redacted text.
     llm = build_llm(settings)
     agent_llm = RedactingLLM(llm, redactor) if settings.llm_provider == "openai" else llm
+    fast_llm = build_fast_llm(settings)
+    agent_fast_llm = (
+        RedactingLLM(fast_llm, redactor)
+        if fast_llm is not None and settings.llm_provider == "openai"
+        else fast_llm
+    )
     sessions = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
     app.state.conversation_service = ConversationService(
         sessions=sessions,
@@ -111,8 +117,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 max_retries=settings.agent_max_retries,
                 expansions=settings.agent_expansions,
                 hyde=settings.agent_hyde,
+                judge_min_score=settings.agent_judge_min_score,
             ),
             final_k=settings.retrieval_final_k,
+            fast_llm=agent_fast_llm,
         ),
         llm=agent_llm,
         settings=settings,
@@ -130,6 +138,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 closing.push_async_callback(store.close)
                 closing.push_async_callback(reranker.aclose)
                 closing.push_async_callback(llm.aclose)
+                closing.push_async_callback(app.state.conversation_service.aclose)
+                if fast_llm is not None:
+                    closing.push_async_callback(fast_llm.aclose)
                 with suppress(asyncio.CancelledError, Exception):
                     await warm
         finally:

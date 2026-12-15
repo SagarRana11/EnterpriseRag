@@ -142,8 +142,8 @@ services:
   #     retries: 5
   #     start_period: 15s
   #   # Docling + RapidOCR + Presidio/spaCy sm: measured peak 1.89 GiB on small fixtures
-  #   # (TD-0023); 3g gives margin for larger scans (D-0055). One job at a time (worker.py).
-  #   mem_limit: 3g
+  #   # (TD-0023); 4g fits two jobs at once (D-0112, supersedes D-0055; worker.py).
+  #   mem_limit: 4g
 
   # frontend:
   #   build: ${FRONTEND_DIR:-../RAG_FRONTEND}

@@ -4,13 +4,16 @@ Nodes push user-facing events through LangGraph's custom stream writer; the fina
 intent, outcome, answer and internal citations. Spec 009 adds L2 nodes on the same state.
 """
 
+import asyncio
 import logging
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
+from contextvars import ContextVar
 from typing import Any, Protocol, TypedDict
 
 from langgraph.config import get_stream_writer
 from langgraph.graph import END, START, StateGraph
 
+from app.core import tracing
 from app.core.ai.llm import LLM, ChatMessage, LLMBadOutput, LLMUnavailable
 from app.modules.agent import prompts
 from app.modules.agent.schemas import (
@@ -20,6 +23,7 @@ from app.modules.agent.schemas import (
     Outcome,
     StepEvent,
     TokenEvent,
+    TraceEvent,
     TurnInput,
 )
 from app.modules.agent.stream_filter import AnswerFilter
@@ -40,6 +44,10 @@ class Search(Protocol):
         hyde: Sequence[str],
         filters: SearchFilters,
     ) -> SearchResult: ...
+
+    async def coverage(
+        self, tenant_id: Any, queries: Sequence[str], texts: Sequence[str]
+    ) -> list[float] | None: ...
 
 
 class State(TypedDict, total=False):
@@ -65,8 +73,112 @@ def _recent(turn: TurnInput) -> list[tuple[str, str]]:
     return [(t.role, t.content) for t in turn.recent]
 
 
-def _emit(event: StepEvent | TokenEvent) -> None:
+def _emit(event: StepEvent | TokenEvent | TraceEvent) -> None:
     get_stream_writer()(event)
+
+
+_span: ContextVar[tracing.Step | None] = ContextVar("agent_node_span", default=None)
+
+
+def _trace(node: str, *, full_hits: Sequence[Hit] | None = None, **data: Any) -> None:
+    """Spec 010: one event to the Admin stream, and the same decision as the Langfuse node
+    span's output (content-gated, FR-TRC-02), there with full chunk text."""
+    _emit(TraceEvent(node=node, data=data))
+    span = _span.get()
+    if span is None:
+        return
+
+    def output() -> dict[str, Any]:
+        if full_hits is None:
+            return data
+        return {
+            **data,
+            "hits": [{**_hit_view(i, h), "text": h.text} for i, h in enumerate(full_hits, 1)],
+        }
+
+    warn = data.get("error") or data.get("fallback") or data.get("hyde_dropped")
+    span.record(output=output)
+    if warn:
+        span.update(level="WARNING", status_message=str(warn))
+
+
+def _node_input(name: str, state: State) -> dict[str, Any]:
+    """What the node starts from, for its Langfuse span."""
+    turn = state["turn"]
+    question = state.get("query") or turn.message
+    loop = state.get("loops", 0)
+    match name:
+        case "classify" | "rewrite" | "small_talk" | "decline":
+            return {
+                "message": turn.message,
+                "summary": turn.summary,
+                "recent": [t.model_dump() for t in turn.recent],
+            }
+        case "plan":
+            return {"question": question}
+        case "enhance":
+            return {"subquestions": state.get("subquestions", [])}
+        case "retrieve":
+            return {"query": question}
+        case "retrieve_many":
+            return {
+                "question": question,
+                "loop": loop,
+                "queries": state.get("queries", []),
+                "hyde": state.get("hyde", []),
+                "hits_so_far": len(state.get("hits", [])),
+            }
+        case "evaluate":
+            return {"question": question, "loop": loop, "passages": len(state.get("hits", []))}
+        case "reformulate":
+            return {"question": question, "loop": loop, "missing": state.get("missing", [])}
+        case "answer":
+            return {
+                "question": question,
+                "passages": len(state.get("hits", [])),
+                "insufficient": state.get("insufficient", False),
+            }
+    return {}
+
+
+def _spanned(name: str, fn: Callable[[State], Awaitable[State]]) -> Any:
+    """Each graph node is a child span of `agent.turn` in Langfuse; its LLM generations nest
+    under it."""
+
+    async def run(state: State) -> State:
+        with tracing.step(f"agent.{name}") as span:
+            token = _span.set(span)
+            try:
+                span.record(
+                    input=lambda: _node_input(name, state),
+                    metadata=lambda: {"node": name, "level": state.get("level")},
+                )
+                return await fn(state)
+            finally:
+                _span.reset(token)
+
+    return run
+
+
+SNIPPET_CHARS = 300  # FR-ATR-02
+
+
+def _hit_view(n: int, h: Hit) -> dict[str, Any]:
+    c, rerank = h.citation, h.scores.rerank
+    return {
+        "n": n,
+        "document_id": str(c.document_id),
+        "title": c.title,
+        "page_start": c.page_start,
+        "page_end": c.page_end,
+        "section": c.section,
+        "score": rerank if rerank is not None else h.scores.rrf,
+        "snippet": h.text[:SNIPPET_CHARS],
+    }
+
+
+def _hits_view(hits: Sequence[Hit]) -> list[dict[str, Any]]:
+    return [_hit_view(i, h) for i, h in enumerate(hits, start=1)]
 
 
 def build_graph(
@@ -75,14 +187,26 @@ def build_graph(
     answer_max_tokens: int | None = None,
     l2: L2Params | None = None,
     final_k: int = 8,
+    fast_llm: LLM | None = None,
 ) -> Any:
     l2 = l2 or L2Params(enabled=False)
+    ctl = fast_llm or llm  # control calls (route, plan, enhance, judge); answers use `llm`
+
+    def _route(intent: Intent, complex_: bool) -> str:
+        if intent in (Intent.SMALL_TALK, Intent.OUT_OF_SCOPE):
+            return intent.value
+        return "l2" if l2.enabled and complex_ else "l1"
 
     async def classify(state: State) -> State:
+        """One call routes the turn and, when there is history, also rewrites the message as a
+        standalone query (latency: replaces the separate rewrite call)."""
         _emit(StepEvent(name="classifying"))
         turn = state["turn"]
+        history = bool(turn.recent or turn.summary)
+        system = prompts.CLASSIFY_SYSTEM + (prompts.ROUTE_REWRITE if history else "")
+        schema: type[prompts.Classification] = prompts.Route if history else prompts.Classification
         msgs = [
-            ChatMessage("system", prompts.CLASSIFY_SYSTEM),
+            ChatMessage("system", system),
             ChatMessage(
                 "user",
                 f"{prompts.history_block(turn.summary, _recent(turn))}\n\n"
@@ -92,12 +216,23 @@ def build_graph(
         try:
             for attempt in range(2):  # one retry on invalid JSON, then default (edge cases)
                 try:
-                    out = await llm.complete_json(msgs, prompts.Classification, max_tokens=60)
-                    return {"intent": out.intent, "complex": out.complex}
+                    out = await ctl.complete_json(msgs, schema, max_tokens=160 if history else 60)
+                    query = getattr(out, "query", "").strip().strip('"') or None
+                    _trace(
+                        "classify",
+                        intent=out.intent.value,
+                        complex=out.complex,
+                        route=_route(out.intent, out.complex),
+                    )
+                    return {"intent": out.intent, "complex": out.complex, "query": query}
                 except LLMBadOutput:
                     logger.warning("agent classify invalid output attempt=%d", attempt + 1)
+            _trace(
+                "classify", intent=Intent.KNOWLEDGE.value, complex=False, route="l1", default=True
+            )
             return {"intent": Intent.KNOWLEDGE}
         except LLMUnavailable:
+            _trace("classify", error="llm_unavailable")
             return {"intent": Intent.KNOWLEDGE, "outcome": Outcome.LLM_UNAVAILABLE}
 
     async def small_talk(state: State) -> State:
@@ -116,29 +251,19 @@ def build_graph(
             return {"outcome": Outcome.LLM_UNAVAILABLE, "answer": f.answer}
         if tail := f.finish():
             _emit(TokenEvent(text=tail))
+        _trace("small_talk")
         return {"outcome": None, "answer": f.answer}
 
     async def decline(state: State) -> State:
         _emit(TokenEvent(text=prompts.DECLINE_TEXT))
+        _trace("decline")
         return {"outcome": None, "answer": prompts.DECLINE_TEXT}
 
     async def rewrite(state: State) -> State:
+        """No LLM call: the standalone query came with the classify call."""
         turn = state["turn"]
-        if not turn.recent and not turn.summary:
-            return {"query": turn.message}  # nothing to resolve against
-        _emit(StepEvent(name="rewriting"))
-        msgs = [
-            ChatMessage("system", prompts.REWRITE_SYSTEM),
-            ChatMessage(
-                "user",
-                f"{prompts.history_block(turn.summary, _recent(turn))}\n\n"
-                f"Latest message:\n{turn.message}",
-            ),
-        ]
-        try:
-            query = (await llm.complete(msgs, max_tokens=100)).strip().strip('"')
-        except LLMUnavailable:
-            return {"outcome": Outcome.LLM_UNAVAILABLE}
+        query = state.get("query")
+        _trace("rewrite", query=query or turn.message, rewritten=query is not None)
         return {"query": query or turn.message}
 
     async def retrieve(state: State) -> State:
@@ -148,11 +273,21 @@ def build_graph(
                 state["turn"].tenant_id, state["query"] or state["turn"].message, SearchFilters()
             )
         except SearchUnavailable:
+            _trace("retrieve", error="retrieval_unavailable")
             _emit(TokenEvent(text=prompts.RETRIEVAL_DOWN_TEXT))
             return {
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
+        _trace(
+            "retrieve",
+            loop=0,
+            queries=[state["query"] or state["turn"].message],
+            hyde_count=0,
+            hits=_hits_view(result.hits),
+            degraded=list(result.degraded),
+            full_hits=result.hits,
+        )
         if not result.hits:
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             return {
@@ -167,10 +302,14 @@ def build_graph(
         _emit(StepEvent(name="answering"))
         turn, hits = state["turn"], state["hits"]
         passages = [(i, h.citation.title, h.text) for i, h in enumerate(hits, start=1)]
+        system = prompts.ANSWER_SYSTEM
+        if state.get("insufficient"):  # BR-AGL-02, D-0108: allow a partial answer
+            missing = "; ".join(state.get("missing") or []) or "unspecified parts"
+            system = f"{system}\n\n{prompts.PARTIAL_HINT.format(missing=missing)}"
         msgs = [
             ChatMessage(
                 "system",
-                f"{prompts.ANSWER_SYSTEM}\n\nContext:\n{prompts.context_block(passages)}",
+                f"{system}\n\nContext:\n{prompts.context_block(passages)}",
             ),
             ChatMessage(
                 "user",
@@ -191,7 +330,8 @@ def build_graph(
         citations = [_cite(n, hits[n - 1]) for n in cited]
         outcome = _outcome(f.outcome_label(), f.answer)
         if state.get("insufficient") and outcome == Outcome.ANSWERED:
-            outcome = Outcome.PARTIAL  # BR-AGL-02: evidence judged incomplete after retries
+            outcome = Outcome.PARTIAL  # BR-AGL-02: evidence judged incomplete after the retry
+        _trace("answer", outcome=outcome.value, cited=cited)
         return {
             "outcome": outcome,
             "answer": f.answer,
@@ -213,10 +353,12 @@ def build_graph(
             ChatMessage("user", _question(state)),
         ]
         try:
-            out = await llm.complete_json(msgs, prompts.Plan, max_tokens=200)
+            out = await ctl.complete_json(msgs, prompts.Plan, max_tokens=200)
         except (LLMUnavailable, LLMBadOutput):
+            _trace("plan", fallback="l1")
             return {"level": "l1", "degraded": _degrade(state, "plan")}  # BR-AGL-03
         subs = [q.strip() for q in out.subquestions if q.strip()][:n] or [_question(state)]
+        _trace("plan", subquestions=subs)
         return {"level": "l2", "subquestions": subs, "loops": 0}
 
     async def enhance(state: State) -> State:
@@ -225,32 +367,51 @@ def build_graph(
         queries: list[str] = list(subs)
         hyde: list[str] = []
         degraded = list(state.get("degraded", []))
-        try:
-            for q in subs:
-                if l2.expansions:
-                    out = await llm.complete_json(
-                        [
-                            ChatMessage("system", prompts.EXPAND_SYSTEM.format(n=l2.expansions)),
-                            ChatMessage("user", q),
-                        ],
-                        prompts.Expansions,
-                        max_tokens=150,
-                    )
-                    queries += [x.strip() for x in out.queries[: l2.expansions] if x.strip()]
-        except (LLMUnavailable, LLMBadOutput):
-            return {"level": "l1", "degraded": _degrade(state, "enhance")}
-        if l2.hyde:
-            try:
-                for q in subs:
-                    text = await llm.complete(
+        lanes: list[dict[str, Any]] = [
+            {"subquestion": q, "expansions": [], "hyde": None} for q in subs
+        ]
+
+        async def one(lane: dict[str, Any]) -> tuple[list[str], str]:
+            """Expansions and the HyDE passage for one sub-question, in one call when both are
+            on (latency, D-0110)."""
+            q = lane["subquestion"]
+            if l2.expansions:
+                system = prompts.ENHANCE_SYSTEM if l2.hyde else prompts.EXPAND_SYSTEM
+                out = await ctl.complete_json(
+                    [ChatMessage("system", system.format(n=l2.expansions)), ChatMessage("user", q)],
+                    prompts.Enhanced,
+                    max_tokens=300 if l2.hyde else 150,
+                )
+                exp = [x.strip() for x in out.queries[: l2.expansions] if x.strip()]
+                return exp, out.passage.strip() if l2.hyde else ""
+            if l2.hyde:
+                try:
+                    text = await ctl.complete(
                         [ChatMessage("system", prompts.HYDE_SYSTEM), ChatMessage("user", q)],
                         max_tokens=120,
                     )
-                    if text.strip():
-                        hyde.append(text.strip())
-            except LLMUnavailable:
-                hyde = []  # BR-AGL-03: HyDE failure only drops HyDE
-                degraded.append("l2:hyde")
+                except LLMUnavailable:
+                    return [], ""
+                return [], text.strip()
+            return [], ""
+
+        try:
+            # Sub-questions are independent: enhance them concurrently (latency, D-0110).
+            results = await asyncio.gather(*(one(lane) for lane in lanes))
+        except (LLMUnavailable, LLMBadOutput):
+            _trace("enhance", fallback="l1")
+            return {"level": "l1", "degraded": _degrade(state, "enhance")}
+        for lane, (exp, passage) in zip(lanes, results, strict=True):
+            lane["expansions"] = exp
+            queries += exp
+            if passage:
+                lane["hyde"] = passage
+                hyde.append(passage)
+        hyde_dropped = False
+        if l2.hyde and not hyde:
+            degraded.append("l2:hyde")  # BR-AGL-03: no passage only drops HyDE
+            hyde_dropped = True
+        _trace("enhance", lanes=lanes, hyde_dropped=hyde_dropped)
         return {"queries": queries, "hyde": hyde, "degraded": degraded}
 
     async def retrieve_many(state: State) -> State:
@@ -264,6 +425,7 @@ def build_graph(
                 SearchFilters(),
             )
         except SearchUnavailable:
+            _trace("retrieve_many", loop=state.get("loops", 0), error="retrieval_unavailable")
             _emit(TokenEvent(text=prompts.RETRIEVAL_DOWN_TEXT))
             return {
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
@@ -271,6 +433,15 @@ def build_graph(
             }
         hits = _merge(state.get("hits", []), result.hits, final_k)
         degraded = [*state.get("degraded", []), *result.degraded]
+        _trace(
+            "retrieve_many",
+            loop=state.get("loops", 0),
+            queries=list(state.get("queries", [])),
+            hyde_count=len(state.get("hyde", [])),
+            hits=_hits_view(hits),
+            degraded=list(result.degraded),
+            full_hits=hits,
+        )
         if not hits:
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             return {
@@ -282,8 +453,26 @@ def build_graph(
         return {"hits": hits, "degraded": degraded}
 
     async def evaluate(state: State) -> State:
+        """D-0111: a sub-question is covered when its best rerank score over the found passages
+        reaches `judge_min_score`; the uncovered ones are what the retry searches for. The LLM
+        judge runs only when scores are unavailable."""
         _emit(StepEvent(name="evaluating"))
-        passages = [(i, h.citation.title, h.text) for i, h in enumerate(state["hits"], start=1)]
+        hits = state["hits"]
+        loop = state.get("loops", 0)
+        parts = state.get("subquestions") or [_question(state)]
+        best = await search.coverage(state["turn"].tenant_id, parts, [h.text for h in hits])
+        if best is not None:
+            missing = [p for p, b in zip(parts, best, strict=True) if b < l2.judge_min_score]
+            _trace(
+                "evaluate",
+                loop=loop,
+                judge="score",
+                sufficient=not missing,
+                missing=missing,
+                scores=[round(b, 3) for b in best],
+            )
+            return {"insufficient": bool(missing), "missing": missing}
+        passages = [(i, h.citation.title, h.text) for i, h in enumerate(hits, start=1)]
         msgs = [
             ChatMessage("system", prompts.EVALUATE_SYSTEM),
             ChatMessage(
@@ -292,10 +481,12 @@ def build_graph(
             ),
         ]
         try:
-            out = await llm.complete_json(msgs, prompts.Evidence, max_tokens=200)
+            out = await ctl.complete_json(msgs, prompts.Evidence, max_tokens=200)
         except (LLMUnavailable, LLMBadOutput):
+            _trace("evaluate", loop=loop, error="judge_failed")
             return {"insufficient": False, "degraded": _degrade(state, "evaluate")}
         missing = [m.strip() for m in out.missing if m.strip()]
+        _trace("evaluate", loop=loop, judge="llm", sufficient=out.sufficient, missing=missing)
         return {"insufficient": not out.sufficient, "missing": missing}
 
     async def reformulate(state: State) -> State:
@@ -310,10 +501,12 @@ def build_graph(
             ),
         ]
         try:
-            out = await llm.complete_json(msgs, prompts.Expansions, max_tokens=150)
+            out = await ctl.complete_json(msgs, prompts.Expansions, max_tokens=150)
         except (LLMUnavailable, LLMBadOutput):
+            _trace("reformulate", loop=loops, queries=[], error="reformulate_failed")
             return {"loops": loops, "degraded": _degrade(state, "reformulate"), "queries": []}
         queries = [q.strip() for q in out.queries if q.strip()][: l2.max_subquestions]
+        _trace("reformulate", loop=loops, queries=queries or missing)
         return {"loops": loops, "queries": queries or missing, "hyde": []}
 
     def after_rewrite(state: State) -> str:
@@ -363,21 +556,21 @@ def build_graph(
         return route
 
     g = StateGraph(State)
-    g.add_node("classify", classify)
-    g.add_node("small_talk", small_talk)
-    g.add_node("decline", decline)
-    g.add_node("rewrite", rewrite)
-    g.add_node("retrieve", retrieve)
-    g.add_node("answer", answer)
+    g.add_node("classify", _spanned("classify", classify))
+    g.add_node("small_talk", _spanned("small_talk", small_talk))
+    g.add_node("decline", _spanned("decline", decline))
+    g.add_node("rewrite", _spanned("rewrite", rewrite))
+    g.add_node("retrieve", _spanned("retrieve", retrieve))
+    g.add_node("answer", _spanned("answer", answer))
     g.add_edge(START, "classify")
     g.add_conditional_edges("classify", after_classify, ["small_talk", "decline", "rewrite", END])
     g.add_edge("small_talk", END)
     g.add_edge("decline", END)
-    g.add_node("plan", plan)
-    g.add_node("enhance", enhance)
-    g.add_node("retrieve_many", retrieve_many)
-    g.add_node("evaluate", evaluate)
-    g.add_node("reformulate", reformulate)
+    g.add_node("plan", _spanned("plan", plan))
+    g.add_node("enhance", _spanned("enhance", enhance))
+    g.add_node("retrieve_many", _spanned("retrieve_many", retrieve_many))
+    g.add_node("evaluate", _spanned("evaluate", evaluate))
+    g.add_node("reformulate", _spanned("reformulate", reformulate))
     g.add_conditional_edges("rewrite", after_rewrite, ["plan", "retrieve", END])
     g.add_conditional_edges("plan", after_l2_step("enhance"), ["enhance", "retrieve"])
     g.add_conditional_edges(

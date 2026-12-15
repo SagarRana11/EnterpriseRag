@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "a29f0068-75c9-4ce5-952b-5a73424795b4",
+  "receiptId": "de9bd0f7-372b-45be-90b3-90aa125584d2",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/architecture-agent-l2-20261214-100000/candidate.json",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/architecture-agent-latency-20261216-120000/candidate.json",
   "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/009-agent-l2/hld.html",
   "specification": {
-    "sha256": "761c19102597e8ad6483666c8a45f6ba047cf15a00d0b5f8c7ed779be80dd8c3",
-    "bytes": 2891
+    "sha256": "2e9448dce617b51ac01fbc557ebd071189d60688e8a03de7ebfa2ff14aee8776",
+    "bytes": 3571
   },
   "artifact": {
-    "sha256": "4d928b5d64e9e8d484c0f67c745517d66ba924157e19a07e62789988f8a1f41f",
-    "bytes": 950161
+    "sha256": "87308280eca58d150d6b016223b0c2c1195cf81be116684c4dc1b8af58a41ad1",
+    "bytes": 956362
   }
 }

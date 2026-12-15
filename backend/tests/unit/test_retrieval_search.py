@@ -213,3 +213,22 @@ async def test_nfr_ret_04_spans_carry_no_text() -> None:
     }
     dumped = " ".join(str(dict(s.attributes or {})) for s in spans)
     assert "annual" not in dumped and "jane" not in dumped
+
+
+@sync
+async def test_d0111_coverage_best_score_per_query_redacted() -> None:
+    svc, parts = _svc()
+    texts = ["annual leave days policy", "cafeteria menu"]
+    best = await svc.coverage(TENANT, ["annual leave days", "jane@corp.com menu"], texts)
+    assert best is not None and best[0] == 1.0 and 0 < best[1] < 1
+    sent = [q for q, _ in parts["reranker"].calls]  # type: ignore[attr-defined]
+    assert all("jane@corp.com" not in q for q in sent)
+
+
+@sync
+async def test_d0111_coverage_none_when_rerank_down() -> None:
+    reranker = FakeReranker()
+    reranker.fail = True
+    svc, _ = _svc(reranker=reranker)
+    assert await svc.coverage(TENANT, ["q"], ["t"]) is None
+    assert await svc.coverage(TENANT, ["q"], []) == [0.0]

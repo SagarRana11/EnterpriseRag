@@ -318,3 +318,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Impact: some sections mis-scoped or mislabelled in retrieval; chart values may be wrong.
 - Proposed fix: (1) split text items across page boundaries using cell provenance; (2) treat short `caption` items sharing a heading row as grid headings; (3) require 3+ cells or matching widths; (4) higher image scale for charts and pass the PDF text-layer labels inside the picture to the prompt.
 - Target: next ingestion quality pass.    Status: Open
+
+### TD-0045 Agent latency changes have no spec and the spec 009 HLD receipts are stale
+- Type: process    Severity: low    Introduced: 2026-12-16, D-0109 (owner instruction, no spec)
+- Description: The merged classify+rewrite call and the fast control model were built from the [spec 011 HLD](specs/011-agent-latency/hld.md) only; spec 011 has no spec.md, plan.md or tasks.md, so they have no FR/AC IDs or trace evidence. The spec 009 `hld.html` was redrawn for spec 011, but its `hld.*.json` receipts still describe the 009 version (new receipts are under `.archify/architecture-agent-latency-20261216-120000/review-1/`). The frontend flow graph (RAG_FRONTEND spec 008) may still expect a `rewriting` SSE step, which is no longer sent.
+- Impact: traceability gap; the Admin flow view may show an empty rewrite stage.
+- Proposed fix: write spec 011 retro (FR/AC for the merged call and fast model), refresh the 009 receipts, check the frontend step list.
+- Target: next agent spec.    Status: Open

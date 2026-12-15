@@ -37,6 +37,7 @@ class FakeSearch:
         hits: list[Hit] | None = None,
         down: bool = False,
         many: list[list[Hit]] | None = None,
+        coverage: list[list[float]] | None = None,
     ) -> None:
         self.hits = hits or []
         self.down = down
@@ -44,6 +45,9 @@ class FakeSearch:
         # `search_many` results per call (last one repeats); default: `hits`.
         self.many = many
         self.many_calls: list[tuple[str, list[str], list[str]]] = []
+        # `coverage` results per call (last one repeats); default None: LLM judge (D-0111).
+        self.coverage_scores = coverage
+        self.coverage_calls: list[list[str]] = []
 
     async def search(
         self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
@@ -68,3 +72,12 @@ class FakeSearch:
         if self.many is None:
             return SearchResult(hits=self.hits)
         return SearchResult(hits=self.many[min(n, len(self.many) - 1)])
+
+    async def coverage(
+        self, tenant_id: uuid.UUID, queries: Sequence[str], texts: Sequence[str]
+    ) -> list[float] | None:
+        n = len(self.coverage_calls)
+        self.coverage_calls.append(list(queries))
+        if self.coverage_scores is None:
+            return None
+        return self.coverage_scores[min(n, len(self.coverage_scores) - 1)]

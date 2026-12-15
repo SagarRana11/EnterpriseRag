@@ -20,7 +20,7 @@ from tests.unit.auth_fakes import sync
 
 T = uuid.UUID("00000000-0000-0000-0000-000000000001")
 Q = "Compare leave for full-time and part-time staff"
-L2 = L2Params(enabled=True, max_subquestions=3, max_retries=2, expansions=2, hyde=True)
+L2 = L2Params(enabled=True, max_subquestions=3, max_retries=1, expansions=2, hyde=True)
 FULL, PART = make_hit("Full-time staff get 24 days."), make_hit("Part-time staff get pro rata.")
 ANSWER = "Full-time get 24 days [1]; part-time pro rata [2].\n<<OUTCOME: answered>>"
 
@@ -31,7 +31,10 @@ def j(**kw: object) -> str:
 
 CLASSIFY = j(intent="knowledge", complex=True)
 PLAN = j(subquestions=["full-time leave", "part-time leave"])
-EXP = j(queries=["a", "b"])
+EXP = j(queries=["a", "b"])  # no passage: HyDE dropped
+# One call per sub-question returns expansions and the HyDE passage (D-0110).
+EXP1 = j(queries=["a", "b"], passage="Full-time hyde.")
+EXP2 = j(queries=["a", "b"], passage="Part-time hyde.")
 
 
 async def _run(llm: FakeLLM, search: FakeSearch, l2: L2Params = L2) -> list[AgentEvent]:
@@ -51,8 +54,8 @@ def _done(events: list[AgentEvent]) -> DoneEvent:
 @sync
 async def test_ac_agl_01_complex_turn_full_l2_path() -> None:
     llm = FakeLLM(
-        json_replies=[CLASSIFY, PLAN, EXP, EXP, j(sufficient=True, missing=[])],
-        replies=["Full-time hyde.", "Part-time hyde.", ANSWER],
+        json_replies=[CLASSIFY, PLAN, EXP1, EXP2, j(sufficient=True, missing=[])],
+        replies=[ANSWER],
     )
     search = FakeSearch([FULL, PART])
     events = await _run(llm, search)
@@ -67,6 +70,7 @@ async def test_ac_agl_01_complex_turn_full_l2_path() -> None:
     query, queries, hyde = search.many_calls[0]
     assert query == Q and queries == ["full-time leave", "part-time leave", "a", "b", "a", "b"]
     assert hyde == ["Full-time hyde.", "Part-time hyde."]
+    assert [c[0] for c in llm.calls].count("complete") == 0  # no separate HyDE calls
     assert search.queries == []  # no L1 search
     done = _done(events)
     assert done.level == "l2" and done.loops == 0 and done.outcome == Outcome.ANSWERED
@@ -96,20 +100,22 @@ async def test_ac_agl_02_l2_disabled_stays_l1() -> None:
 
 
 @sync
-async def test_ac_agl_03_retries_capped_at_two_then_partial() -> None:
+async def test_ac_agl_03_retry_capped_at_one_then_partial() -> None:
     insufficient = j(sufficient=False, missing=["part-time leave"])
     llm = FakeLLM(
-        json_replies=[CLASSIFY, PLAN, EXP, EXP, insufficient, EXP, insufficient, EXP, insufficient],
-        replies=["h1", "h2", "Full-time get 24 days [1].\n<<OUTCOME: answered>>"],
+        json_replies=[CLASSIFY, PLAN, EXP1, EXP2, insufficient, EXP, insufficient],
+        replies=["Full-time get 24 days [1].\n<<OUTCOME: answered>>"],
     )
-    search = FakeSearch(many=[[FULL], [FULL], [FULL]])
+    search = FakeSearch(many=[[FULL], [FULL]])
     events = await _run(llm, search)
     steps = _steps(events)
-    assert steps.count("retrying") == 2 and steps.count("evaluating") == 3
-    assert len(search.many_calls) == 3
+    assert steps.count("retrying") == 1 and steps.count("evaluating") == 2  # D-0108
+    assert len(search.many_calls) == 2
     assert search.many_calls[1][2] == []  # retries search without HyDE
     done = _done(events)
-    assert done.loops == 2 and done.outcome == Outcome.PARTIAL  # BR-AGL-02
+    assert done.loops == 1 and done.outcome == Outcome.PARTIAL  # BR-AGL-02
+    answer_system = str(llm.calls[-1][1][0])
+    assert "partial" in answer_system and "part-time leave" in answer_system  # D-0108 hint
 
 
 @sync
@@ -118,13 +124,13 @@ async def test_fr_agl_06_retry_hits_merged() -> None:
         json_replies=[
             CLASSIFY,
             PLAN,
-            EXP,
-            EXP,
+            EXP1,
+            EXP2,
             j(sufficient=False, missing=["part-time"]),
             EXP,
             j(sufficient=True, missing=[]),
         ],
-        replies=["h1", "h2", ANSWER],
+        replies=[ANSWER],
     )
     events = await _run(llm, FakeSearch(many=[[FULL], [PART]]))
     done = _done(events)
@@ -144,7 +150,7 @@ async def test_ac_agl_04_plan_failure_falls_back_to_l1() -> None:
 
 @sync
 async def test_ac_agl_04_evaluate_failure_answers_with_hits() -> None:
-    llm = FakeLLM(json_replies=[CLASSIFY, PLAN, EXP, EXP, "oops"], replies=["h1", "h2", ANSWER])
+    llm = FakeLLM(json_replies=[CLASSIFY, PLAN, EXP1, EXP2, "oops"], replies=[ANSWER])
     events = await _run(llm, FakeSearch([FULL, PART]))
     done = _done(events)
     assert "l2:evaluate" in done.degraded and done.outcome == Outcome.ANSWERED
@@ -152,13 +158,7 @@ async def test_ac_agl_04_evaluate_failure_answers_with_hits() -> None:
 
 @sync
 async def test_ac_agl_04_hyde_failure_drops_hyde_only() -> None:
-    class HydeFails(FakeLLM):
-        async def complete(self, messages, max_tokens=None):  # type: ignore[no-untyped-def]
-            from app.core.ai.llm import LLMUnavailable
-
-            raise LLMUnavailable
-
-    llm = HydeFails(
+    llm = FakeLLM(
         json_replies=[CLASSIFY, PLAN, EXP, EXP, j(sufficient=True, missing=[])], replies=[ANSWER]
     )
     search = FakeSearch([FULL, PART])
@@ -167,17 +167,22 @@ async def test_ac_agl_04_hyde_failure_drops_hyde_only() -> None:
 
 
 @sync
+async def test_enhance_failure_falls_back_to_l1() -> None:
+    llm = FakeLLM(json_replies=[CLASSIFY, PLAN, EXP1, "bad"], replies=[ANSWER])
+    search = FakeSearch([FULL])
+    done = _done(await _run(llm, search))
+    assert done.level == "l1" and "l2:enhance" in done.degraded and search.queries == [Q]
+
+
+@sync
 async def test_fr_agl_02_plan_clamped() -> None:
     llm = FakeLLM(
         json_replies=[
             CLASSIFY,
             j(subquestions=["a", "b", "c", "d", "e"]),
-            EXP,
-            EXP,
-            EXP,
             j(sufficient=True, missing=[]),
         ],
-        replies=["h", "h", "h", ANSWER],
+        replies=[ANSWER],
     )
     search = FakeSearch([FULL])
     await _run(llm, search, L2.model_copy(update={"expansions": 0, "hyde": False}))
@@ -186,6 +191,30 @@ async def test_fr_agl_02_plan_clamped() -> None:
 
 @sync
 async def test_br_agt_04_retrieval_down_in_l2() -> None:
-    llm = FakeLLM(json_replies=[CLASSIFY, PLAN, EXP, EXP], replies=["h1", "h2"])
+    llm = FakeLLM(json_replies=[CLASSIFY, PLAN, EXP1, EXP2], replies=[])
     done = _done(await _run(llm, FakeSearch(down=True)))
     assert done.outcome == Outcome.RETRIEVAL_UNAVAILABLE
+
+
+@sync
+async def test_d0111_score_judge_no_llm_call_when_covered() -> None:
+    llm = FakeLLM(json_replies=[CLASSIFY, PLAN, EXP1, EXP2], replies=[ANSWER])
+    search = FakeSearch([FULL, PART], coverage=[[0.9, 0.8]])
+    done = _done(await _run(llm, search))
+    assert [c[0] for c in llm.calls].count("json") == 4  # classify, plan, 2 enhance; no judge
+    assert search.coverage_calls == [["full-time leave", "part-time leave"]]
+    assert done.loops == 0 and done.outcome == Outcome.ANSWERED
+
+
+@sync
+async def test_d0111_score_judge_retries_only_uncovered_part() -> None:
+    llm = FakeLLM(
+        json_replies=[CLASSIFY, PLAN, EXP1, EXP2, j(queries=["part-time annual leave"])],
+        replies=[ANSWER],
+    )
+    search = FakeSearch(many=[[FULL], [FULL, PART]], coverage=[[0.9, 0.1], [0.9, 0.7]])
+    events = await _run(llm, search)
+    reformulate_prompt = str(llm.calls[4][1][-1])
+    assert "part-time leave" in reformulate_prompt and "full-time leave" not in reformulate_prompt
+    done = _done(events)
+    assert done.loops == 1 and len(search.coverage_calls) == 2

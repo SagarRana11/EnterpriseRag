@@ -59,7 +59,7 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
     assert names == [PING_JOB, INGEST_JOB, SYNC_JOB, IMPORT_JOB, INDEX_JOB, UNINDEX_JOB]
     crons = [c.name for c in worker.WorkerSettings.cron_jobs]
     assert crons == ["cron:sweep", "cron:gdrive_poll", "cron:sweep_job"]
-    assert worker.WorkerSettings.max_jobs == 1  # D-0055
+    assert worker.WorkerSettings.max_jobs == 2  # D-0112
     assert worker.WorkerSettings.redis_settings.host == "cache"
 
 

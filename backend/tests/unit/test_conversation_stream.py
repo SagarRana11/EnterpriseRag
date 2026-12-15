@@ -1,6 +1,7 @@
 """Conversation stream robustness (spec 008 edge cases): a client that leaves mid-stream gets an
 `interrupted` assistant row; an unexpected agent error yields an SSE error, no crash."""
 
+import asyncio
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any
@@ -76,3 +77,34 @@ def test_edge_agent_error_yields_sse_error() -> None:
     chunks = anyio.run(main)
     assert chunks[-1].startswith("event: error")
     assert svc.saved == [("interrupted", "Partial ")]
+
+
+def test_summary_refresh_runs_after_stream_and_once_per_conversation() -> None:
+    """Latency (D-0110): the stream ends without waiting for the summary refresh; a refresh
+    already running for the conversation is not doubled; aclose waits for it."""
+
+    class SlowRefresh(RecordingService):
+        def __init__(self) -> None:
+            super().__init__(SlowAgent(fail=True))
+            self.release = asyncio.Event()
+            self.started = 0
+            self.finished = 0
+
+        async def _refresh_summary(self, user: CurrentUser, cid: uuid.UUID) -> None:
+            self.started += 1
+            await self.release.wait()
+            self.finished += 1
+
+    async def main() -> SlowRefresh:
+        svc = SlowRefresh()
+        for _ in range(2):
+            async for _chunk in svc.stream_turn(USER, CID, TURN):
+                pass
+        await asyncio.sleep(0)
+        assert svc.started == 1 and svc.finished == 0  # stream did not wait; no second refresh
+        svc.release.set()
+        await svc.aclose()
+        return svc
+
+    svc = asyncio.run(main())
+    assert svc.finished == 1

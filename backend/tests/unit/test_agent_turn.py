@@ -91,8 +91,8 @@ async def test_ac_agt_03_out_of_scope_declines() -> None:
 @sync
 async def test_ac_agt_04_follow_up_rewritten_with_memory() -> None:
     llm = FakeLLM(
-        json_replies=[_intent("follow_up")],
-        replies=["parking permit cost", "It costs 10 EUR [1].\n<<OUTCOME: answered>>"],
+        json_replies=['{"intent": "follow_up", "query": "parking permit cost"}'],
+        replies=["It costs 10 EUR [1].\n<<OUTCOME: answered>>"],
     )
     search = FakeSearch([make_hit("Permits cost 10 EUR.", "Parking")])
     turn = TurnInput(
@@ -105,7 +105,10 @@ async def test_ac_agt_04_follow_up_rewritten_with_memory() -> None:
         ],
     )
     events = await _run(llm, search, turn)
-    rewrite_prompt = llm.calls[1][1][-1].content  # type: ignore[attr-defined]
+    # One call classifies and rewrites (latency, D-0109).
+    assert len(llm.calls) == 2
+    assert prompts.ROUTE_REWRITE in llm.calls[0][1][0].content  # type: ignore[attr-defined]
+    rewrite_prompt = llm.calls[0][1][-1].content  # type: ignore[attr-defined]
     assert "User asked about parking permits." in rewrite_prompt
     assert (
         "Who issues parking permits?" in rewrite_prompt and "and how much is it?" in rewrite_prompt
@@ -113,7 +116,7 @@ async def test_ac_agt_04_follow_up_rewritten_with_memory() -> None:
     assert search.queries == ["parking permit cost"]
     done = _done(events)
     assert done.intent == Intent.FOLLOW_UP and done.standalone_query == "parking permit cost"
-    assert "rewriting" in [e.name for e in events if isinstance(e, StepEvent)]
+    assert "rewriting" not in [e.name for e in events if isinstance(e, StepEvent)]
 
 
 @sync
@@ -168,3 +171,16 @@ async def test_fr_agt_06_out_of_range_citation_ignored() -> None:
     llm = FakeLLM(json_replies=[_intent("knowledge")], replies=["A [1][7].\n<<OUTCOME: answered>>"])
     events = await _run(llm, FakeSearch([make_hit("a")]), TurnInput(tenant_id=T, message="q"))
     assert [c.n for c in _done(events).citations] == [1]
+
+
+@sync
+async def test_control_calls_use_fast_llm_answer_uses_main() -> None:
+    """Latency (D-0109): the route call runs on the fast model, the answer on the main one."""
+    fast = FakeLLM(json_replies=[_intent("knowledge")])
+    main = FakeLLM(replies=["Staff get 24 days [1].\n<<OUTCOME: answered>>"])
+    search = FakeSearch([make_hit("Staff get 24 days of leave.")])
+    agent = AgentService(main, search, fast_llm=fast)
+    events = [e async for e in agent.run_turn(TurnInput(tenant_id=T, message="How much leave?"))]
+    assert len(fast.calls) == 1 and fast.calls[0][0] == "json"
+    assert len(main.calls) == 1 and main.calls[0][0] == "stream"
+    assert _done(events).outcome == Outcome.ANSWERED

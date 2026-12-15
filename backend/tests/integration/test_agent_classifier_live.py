@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from app.core.ai.llm import OpenAICompatLLM
+from app.core.ai.llm import OllamaLLM
 from app.core.config import load_settings
 from app.modules.agent.schemas import DoneEvent, HistoryTurn, Intent, TurnInput
 from app.modules.agent.service import AgentService
@@ -56,7 +56,7 @@ def test_ac_agt_02_classifier_sample_set() -> None:
     settings = load_settings()
     if settings.llm_provider != "local":
         pytest.skip("runs on the local provider")
-    llm = OpenAICompatLLM(settings.model_copy(update={"llm_timeout_s": 120.0}))
+    llm = OllamaLLM(settings.model_copy(update={"llm_timeout_s": 120.0}))
     # Search returns nothing and small talk / answers are cheap; only the intent matters.
     svc = AgentService(llm, FakeSearch(), answer_max_tokens=8)
 

@@ -48,8 +48,9 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 class WorkerSettings:
     functions: ClassVar[list[Any]] = [ping, *INGEST_FUNCTIONS, *CHUNKING_FUNCTIONS]
     cron_jobs: ClassVar[list[Any]] = [*INGEST_CRON, *chunking_cron(_settings)]
-    # D-0055: one job at a time so two documents never hold Docling + Presidio memory at once.
-    max_jobs = 1
+    # D-0112 (supersedes D-0055): two jobs at once so a long parse does not block the queue;
+    # worker memory sized for two Docling + Presidio jobs.
+    max_jobs = 2
     on_startup = startup
     on_shutdown = shutdown
     redis_settings = redis_settings(_settings)

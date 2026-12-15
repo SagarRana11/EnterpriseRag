@@ -17,6 +17,7 @@ from app.modules.agent.schemas import (
     Outcome,
     StepEvent,
     TokenEvent,
+    TraceEvent,
     TurnInput,
 )
 
@@ -29,8 +30,9 @@ class AgentService:
         answer_max_tokens: int | None = None,
         l2: L2Params | None = None,
         final_k: int = 8,
+        fast_llm: LLM | None = None,
     ) -> None:
-        self._graph = build_graph(llm, search, answer_max_tokens, l2, final_k)
+        self._graph = build_graph(llm, search, answer_max_tokens, l2, final_k, fast_llm)
 
     async def run_turn(self, turn: TurnInput) -> AsyncIterator[AgentEvent]:
         clock = telemetry.TurnClock()
@@ -43,7 +45,7 @@ class AgentService:
             async for mode, data in self._graph.astream(
                 {"turn": turn}, stream_mode=["custom", "values"]
             ):
-                if mode == "custom" and isinstance(data, StepEvent | TokenEvent):
+                if mode == "custom" and isinstance(data, StepEvent | TokenEvent | TraceEvent):
                     if isinstance(data, TokenEvent):
                         clock.token()
                     yield data
@@ -80,6 +82,8 @@ class AgentService:
                     "intent": intent.value,
                     "outcome": outcome.value if outcome else None,
                     "degraded": done.degraded,
+                    "level": done.level,
+                    "loops": done.loops,
                     "first_token_s": clock.first_token,
                     "total_s": total,
                 },

@@ -26,12 +26,21 @@ class Classification(BaseModel):
     complex: bool = False  # FR-AGL-01
 
 
+class Route(Classification):
+    query: str = ""  # standalone search query; history turns only
+
+
 class Plan(BaseModel):
     subquestions: list[str]
 
 
 class Expansions(BaseModel):
     queries: list[str]
+
+
+class Enhanced(BaseModel):
+    queries: list[str] = []
+    passage: str = ""  # HyDE passage; empty when HyDE is off
 
 
 class Evidence(BaseModel):
@@ -54,21 +63,37 @@ CLASSIFY_SYSTEM = (
     "facts from different topics or documents; otherwise false."
 )
 
+# Rewrites see no corpus, so a synonym can change meaning (bike -> bicycle) and miss every document.
+KEEP_TERMS = (
+    "Keep the user's key terms exactly as written; never swap a term for a word that may "
+    "mean something different (for example bike to bicycle)."
+)
+
 PLAN_SYSTEM = (
     "Split the user's question into at most {n} short, self-contained sub-questions that "
     "together answer it. Each must be answerable from documents on its own. If the question "
-    "is already a single question, return it alone."
+    "is already a single question, return it alone. " + KEEP_TERMS
 )
 
 EXPAND_SYSTEM = (
-    "Write {n} alternative search queries for the question, using different words "
-    "(synonyms, related terms) but the same meaning. Keep names and numbers."
+    "Write {n} alternative search queries for the question with different phrasing but the "
+    "same meaning. Keep names and numbers. Every query must keep the question's key terms; "
+    "you may add a related term next to a key term, never instead of it. " + KEEP_TERMS
+)
+
+ENHANCE_SYSTEM = (
+    "For the question, set queries to {n} alternative search queries with different phrasing "
+    "but the same meaning. Keep names and numbers. Every query must keep the question's key "
+    "terms; you may add a related term next to a key term, never instead of it. Also set "
+    "passage to a short passage (2 or 3 sentences) that a company document answering the "
+    "question might contain; it is used only to search, so be specific and plain. " + KEEP_TERMS
 )
 
 HYDE_SYSTEM = (
     "Write a short passage (2 or 3 sentences) that a company document answering this "
     "question might contain. It is used only to search, so be specific and plain. "
-    "Reply with the passage only."
+    + KEEP_TERMS
+    + " Reply with the passage only."
 )
 
 EVALUATE_SYSTEM = (
@@ -79,13 +104,14 @@ EVALUATE_SYSTEM = (
 
 REFORMULATE_SYSTEM = (
     "The earlier search missed some information. Write up to {n} new search queries that "
-    "would find the missing parts. Use different words than before. Keep names and numbers."
+    "would find the missing parts. Use different phrasing than before but keep the "
+    "question's key terms. Keep names and numbers. " + KEEP_TERMS
 )
 
-REWRITE_SYSTEM = (
-    "Rewrite the user's latest message as one standalone search query that can be understood "
-    "without the conversation. Resolve pronouns and references using the conversation. Keep "
-    "names, numbers and terms exactly. Reply with the query only."
+ROUTE_REWRITE = (
+    "\nAlso set query: the latest message rewritten as one standalone search query that can be "
+    "understood without the conversation. Resolve pronouns and references using the "
+    "conversation. Keep names and numbers exactly. " + KEEP_TERMS
 )
 
 SMALL_TALK_SYSTEM = (
@@ -105,6 +131,12 @@ ANSWER_SYSTEM = (
     f'"{NO_INFO_TEXT}"\n'
     f"6. End with a new line: {OUTCOME_SENTINEL} X>> where X is one of answered, partial, "
     "no_info, conflicting."
+)
+
+PARTIAL_HINT = (
+    "Evidence check: the passages do not cover everything asked. Answer the parts they do "
+    "support with citations (outcome partial), then list what is missing: {missing}. Use the "
+    "no-info reply only if no passage is relevant."
 )
 
 

@@ -116,12 +116,16 @@ class Settings(BaseSettings):
     vision_min_width: float = Field(default=0.4, ge=0, le=1)  # FR-FIG-11
     vision_context_words: int = Field(default=80, ge=0)  # FR-FIG-10
 
-    # Chat LLM (spec 008, D-0100/D-0102): `local` uses Ollama's OpenAI-compatible API at
+    # Chat LLM (spec 008, D-0100/D-0102/D-0108): `local` uses Ollama's native /api/chat at
     # llm_base_url; `openai` uses OPENAI_API_KEY and llm_openai_model.
     llm_provider: Literal["local", "openai"] = "local"
-    llm_base_url: str = Field(default="http://localhost:11434/v1", min_length=1)
+    llm_base_url: str = Field(default="http://localhost:11434", min_length=1)
     llm_model: str = Field(default="qwen2.5:7b-instruct", min_length=1)
     llm_openai_model: str = Field(default="gpt-4o-mini", min_length=1)
+    # Fast model for the agent's control calls (route, plan, enhance, judge), same provider;
+    # unset = the main model (latency, D-0109).
+    llm_fast_model: str | None = None
+    llm_openai_fast_model: str | None = None
     llm_timeout_s: float = Field(default=60, gt=0)
     llm_max_tokens: int = Field(default=1024, gt=0)
     # Conversation memory (FR-AGT-09): last N turns verbatim + rolling summary of older ones,
@@ -131,9 +135,11 @@ class Settings(BaseSettings):
     # Agent L2 (spec 009, D-0104).
     agent_l2_enabled: bool = True
     agent_max_subquestions: int = Field(default=3, ge=1, le=5)
-    agent_max_retries: int = Field(default=2, ge=0, le=2)  # BR-AGL-01
+    agent_max_retries: int = Field(default=1, ge=0, le=1)  # BR-AGL-01, D-0108
     agent_expansions: int = Field(default=2, ge=0, le=4)
     agent_hyde: bool = True
+    # D-0111: evidence check by rerank score per sub-question (no LLM call); starting value.
+    agent_judge_min_score: float = Field(default=0.3, ge=0, le=1)
 
     @property
     def gdrive_enabled(self) -> bool:

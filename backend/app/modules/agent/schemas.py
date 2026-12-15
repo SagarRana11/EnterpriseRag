@@ -3,7 +3,7 @@
 
 import enum
 import uuid
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -86,12 +86,20 @@ class DoneEvent(BaseModel):
     loops: int = 0  # L2 self-correction loops run (BR-AGL-01)
 
 
+class TraceEvent(BaseModel):
+    """Spec 010: what a node decided. Admin-only on the wire (BR-ATR-01), never persisted."""
+
+    type: Literal["trace"] = "trace"
+    node: str
+    data: dict[str, Any] = Field(default_factory=dict)
+
+
 class ErrorEvent(BaseModel):
     type: Literal["error"] = "error"
     message: str
 
 
-AgentEvent = StepEvent | TokenEvent | DoneEvent | ErrorEvent
+AgentEvent = StepEvent | TokenEvent | TraceEvent | DoneEvent | ErrorEvent
 
 
 class L2Params(BaseModel):
@@ -99,6 +107,7 @@ class L2Params(BaseModel):
 
     enabled: bool = True
     max_subquestions: int = 3
-    max_retries: int = 2
+    max_retries: int = 1  # D-0108
     expansions: int = 2
     hyde: bool = True
+    judge_min_score: float = 0.3  # D-0111: a part is covered when its best rerank score >= this
