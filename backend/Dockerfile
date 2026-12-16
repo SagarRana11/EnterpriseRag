@@ -18,6 +18,13 @@ ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken FASTEMBED_CACHE_PATH=/opt/fastembed-models
 RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')" \
  && python -c "from fastembed import SparseTextEmbedding as S; S('Qdrant/bm25')" \
  && chmod -R a+rX /opt/tiktoken /opt/fastembed-models
+# Guardrail classifiers (spec 012, NFR-GRD-04): ONNX weights into a baked HF cache.
+ENV HF_HUB_CACHE=/opt/hf-models
+RUN python -c "\
+from huggingface_hub import snapshot_download as d; \
+d('protectai/deberta-v3-base-prompt-injection-v2', allow_patterns=['onnx/*.json','onnx/*.model','onnx/model.onnx']); \
+d('protectai/unbiased-toxic-roberta-onnx', allow_patterns=['*.json','*.model','model.onnx'])" \
+ && chmod -R a+rX /opt/hf-models
 ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf
 
 COPY alembic.ini ./

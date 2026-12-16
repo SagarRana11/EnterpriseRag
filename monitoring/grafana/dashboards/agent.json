@@ -16,7 +16,7 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "First token (target p95 < 3 s)",
+      "title": "First token L1 (target p95 < 3 s)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -58,7 +58,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_first_token_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_first_token_seconds_bucket{level=\"l1\"}[$__rate_interval])))",
           "legendFormat": "p50"
         },
         {
@@ -67,7 +67,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(agent_first_token_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agent_first_token_seconds_bucket{level=\"l1\"}[$__rate_interval])))",
           "legendFormat": "p95"
         },
         {
@@ -76,7 +76,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(agent_first_token_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agent_first_token_seconds_bucket{level=\"l1\"}[$__rate_interval])))",
           "legendFormat": "p99"
         }
       ]
@@ -84,7 +84,7 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "Turn latency (target p95 < 15 s)",
+      "title": "Turn latency L1 (target p95 < 15 s)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -126,7 +126,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_turn_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(agent_turn_duration_seconds_bucket{level=\"l1\"}[$__rate_interval])))",
           "legendFormat": "p50"
         },
         {
@@ -135,7 +135,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(agent_turn_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(agent_turn_duration_seconds_bucket{level=\"l1\"}[$__rate_interval])))",
           "legendFormat": "p95"
         },
         {
@@ -144,7 +144,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "histogram_quantile(0.99, sum by (le) (rate(agent_turn_duration_seconds_bucket[$__rate_interval])))",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(agent_turn_duration_seconds_bucket{level=\"l1\"}[$__rate_interval])))",
           "legendFormat": "p99"
         }
       ]
@@ -280,7 +280,7 @@
     {
       "id": 7,
       "type": "timeseries",
-      "title": "L2 retry loops per turn",
+      "title": "L2 retry loops per turn (turns/s)",
       "datasource": {
         "type": "prometheus",
         "uid": "prometheus"
@@ -293,7 +293,7 @@
       },
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "reqps"
         },
         "overrides": []
       },

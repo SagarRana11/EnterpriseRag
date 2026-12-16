@@ -1,16 +1,18 @@
 """NFR-AGT-02, NFR-AGL-02: turn metrics by intent/outcome/level, first-token latency and the L2
 retry-loop histogram, bounded labels (AC-AGL-06)."""
 
+import json
 import uuid
 
 from app.core.metrics import REGISTRY
-from app.modules.agent.schemas import TurnInput
+from app.modules.agent.schemas import L2Params, TurnInput
 from app.modules.agent.service import AgentService
 from tests.unit.agent_fakes import FakeSearch, make_hit
 from tests.unit.ai_fakes import FakeLLM
 from tests.unit.auth_fakes import sync
 
 T = uuid.UUID("00000000-0000-0000-0000-000000000001")
+L2 = L2Params(enabled=True, max_subquestions=3, max_retries=1, expansions=2, hyde=False)
 
 
 def _v(name: str, **labels: str) -> float:
@@ -49,20 +51,28 @@ async def test_nfr_agt_02_turn_metrics() -> None:
 
 @sync
 async def test_ac_agl_06_l2_metrics_by_level_and_loop_histogram() -> None:
-    from tests.unit.test_agent_l2 import CLASSIFY, EXP, EXP1, EXP2, FULL, L2, PLAN, j
-
     labels = {"intent": "knowledge", "outcome": "partial", "level": "l2"}
     before_turns = _v("agent_turns_total", **labels)
     before_total = _v("agent_turn_duration_seconds_count", intent="knowledge", level="l2")
     before_loops = _v("agent_l2_retry_loops_count")
     before_one = _v("agent_l2_retry_loops_bucket", le="1.0")
     before_zero = _v("agent_l2_retry_loops_bucket", le="0.0")
-    insufficient = j(sufficient=False, missing=["part-time leave"])
+    insufficient = json.dumps({"sufficient": False, "missing": ["part-time leave"]})
+    exp = json.dumps({"queries": ["a", "b"]})
     llm = FakeLLM(
-        json_replies=[CLASSIFY, PLAN, EXP1, EXP2, insufficient, EXP, insufficient],
+        json_replies=[
+            json.dumps({"intent": "knowledge", "complex": True}),
+            json.dumps({"subquestions": ["full-time leave", "part-time leave"]}),
+            exp,
+            exp,
+            insufficient,
+            exp,
+            insufficient,
+        ],
         replies=["Full-time get 24 days [1].\n<<OUTCOME: answered>>"],
     )
-    svc = AgentService(llm, FakeSearch(many=[[FULL], [FULL]]), l2=L2)
+    hit = make_hit("Full-time staff get 24 days.")
+    svc = AgentService(llm, FakeSearch(many=[[hit], [hit]]), l2=L2)
     [e async for e in svc.run_turn(TurnInput(tenant_id=T, message="compare"))]
     assert _v("agent_turns_total", **labels) == before_turns + 1
     assert (

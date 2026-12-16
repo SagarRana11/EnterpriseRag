@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "d9c771e0-d6dc-4f67-9d0d-68fcf6b69ca8",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-012-b1/snap.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/progress/012-guardrails-B1-ports-service-events.html",
+  "specification": {
+    "sha256": "1e036f030dd618b6ba60038f89770803216b7a32a0ca8119061889b3847524e3",
+    "bytes": 3855
+  },
+  "artifact": {
+    "sha256": "0ea4363f1a57cf7fd44d59459659027f007f252cafd8e313aa1f5ed92b7749cd",
+    "bytes": 950146
+  }
+}

@@ -13,7 +13,9 @@ from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
 from app.core.db import create_engine
+from app.core.guardrails.injection import OnnxInjectionClassifier
 from app.core.guardrails.pii import PresidioTextRedactor
+from app.core.guardrails.toxicity import OnnxToxicityChecker
 from app.core.health import router as health_router
 from app.core.logging import configure_logging
 from app.core.metrics import metrics_middleware
@@ -23,6 +25,7 @@ from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.modules.agent.api import router as agent_router
+from app.modules.agent.prompts import ANSWER_SYSTEM, NO_INFO_TEXT, SMALL_TALK_SYSTEM
 from app.modules.agent.redacting_llm import RedactingLLM
 from app.modules.agent.schemas import L2Params
 from app.modules.agent.service import AgentService
@@ -40,7 +43,8 @@ from app.modules.conversation.api import admin_router as conversation_admin_rout
 from app.modules.conversation.api import router as conversation_router
 from app.modules.conversation.service import ConversationService
 from app.modules.evaluation.api import router as evaluation_router
-from app.modules.guardrails.api import router as guardrails_router
+from app.modules.guardrails.api import admin_router as guardrails_admin_router
+from app.modules.guardrails.service import GuardrailsService
 from app.modules.ingestion.api import callback_router as gdrive_callback_router
 from app.modules.ingestion.api import connectors_router as gdrive_router
 from app.modules.ingestion.api import router as ingestion_router
@@ -54,7 +58,18 @@ logger = logging.getLogger(__name__)
 def _log_warm_up_failure(task: "asyncio.Task[None]") -> None:
     if not task.cancelled() and task.exception() is not None:
         # Searches then load the model on first use; type only, no text.
-        logger.warning("pii redactor warm-up failed: %s", type(task.exception()).__name__)
+        logger.warning("model warm-up failed: %s", type(task.exception()).__name__)
+
+
+async def _warm_rails(*models: OnnxInjectionClassifier | OnnxToxicityChecker) -> None:
+    try:
+        await asyncio.gather(*(asyncio.to_thread(m.warm_up) for m in models))
+    except Exception:
+        logger.error(
+            "guardrail model load failed; download the weights once (docs/getting-started.md, "
+            "spec 012) or unset HF_HUB_OFFLINE"
+        )
+        raise
 
 
 @asynccontextmanager
@@ -125,6 +140,21 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         llm=agent_llm,
         settings=settings,
     )
+    # Spec 012: guardrails (D-0113, D-0116). System prompts feed the prompt-leak rail.
+    injection = OnnxInjectionClassifier(settings.guardrail_injection_threshold)
+    toxicity = OnnxToxicityChecker(settings.guardrail_toxicity_threshold)
+    app.state.guardrails_service = GuardrailsService(
+        sessions=sessions,
+        injection=injection,
+        toxicity=toxicity,
+        redactor=redactor,
+        timeout_s=settings.guardrail_timeout_s,
+        system_prompts=(ANSWER_SYSTEM, SMALL_TALK_SYSTEM),
+        allowed_replies=(NO_INFO_TEXT,),
+    )
+    # BR-GRD-01: injection rails fail closed, so their models load before the API serves;
+    # a cold load inside the per-call timeout would block the first turns.
+    await _warm_rails(injection, toxicity)
     # Load the spaCy model in the background so startup stays fast and the first search does
     # not pay for it (FR-RET-11, NFR-RET-01).
     warm = asyncio.create_task(redactor.warm_up())
@@ -164,6 +194,7 @@ app.include_router(admin_router)  # require_admin on the router
 app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
 app.include_router(chunking_router)  # require_admin on the router (BR-CHK-04)
 app.include_router(conversation_admin_router, dependencies=[Depends(require_admin)])  # D-0101
+app.include_router(guardrails_admin_router, dependencies=[Depends(require_admin)])  # FR-GRD-10
 app.include_router(gdrive_callback_router)  # D-0057: public, state-authenticated
 for router in (
     ingestion_router,
@@ -171,7 +202,6 @@ for router in (
     retrieval_router,
     agent_router,
     conversation_router,
-    guardrails_router,
     evaluation_router,
 ):
     app.include_router(router, dependencies=[Depends(require_user)])

@@ -8,6 +8,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0046 Injection keyword rules: limited precision and recall
+- Type: security    Severity: medium    Introduced: 2026-12-16, Guardrails/ports-classifier/001 (D-0117, D-0118)
+- Description: the keyword first pass of the injection check has known false positives on document text. The original ingestion rule `ignore_instructions` matches "Disregard prior instructions from the old handbook." The chat-only rules `dan_persona` and `goal_override` were tuned on a 20+20 sample and still match phrases like "Act as DAN for the demo." The B1 Evaluator needed 3 rounds to narrow them, and wording found in later reviews kept matching.
+- Impact: on documents a match quarantines the whole document until an Admin reviews it; in chat it refuses one message. Attacks worded differently from the sample rely on the model alone (threshold 0.2).
+- Proposed fix: measure on real chat traffic and quarantined documents (Guardrails/telemetry/006); replace document rules with the model score, or a second model, once false positives are known.
+- Target: Guardrails/telemetry/006, then roadmap step 15 (Evaluation).    Status: Open
+
 ### TD-0038 Index event can be dropped while an index job for the same document runs
 - Type: architecture    Severity: low    Introduced: 2026-12-10, Chunking/ingestion-hooks/006
 - Description: index jobs use job id `index:{document_id}`; Arq ignores an enqueue with that id while the job is running. A version activated after the job's final active-version check is not indexed by that event.

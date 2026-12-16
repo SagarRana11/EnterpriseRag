@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "9bb2addd-cc27-4061-91fe-97fb3727c97f",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/hld-guardrails/candidate.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/012-guardrails/hld.html",
+  "specification": {
+    "sha256": "0f90ee1f831f51b41c05fd6cc1456e60c54bb45a8304a5f6bcd6e4eeccfa60b1",
+    "bytes": 5756
+  },
+  "artifact": {
+    "sha256": "f4efadf050dcfb158424ac47cf436977458a23b73bfd1579d2021482839938cf",
+    "bytes": 964383
+  }
+}

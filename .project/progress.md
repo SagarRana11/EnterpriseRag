@@ -1,13 +1,13 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, roadmap step 5 (Retrieval core) done: spec 005 Implemented (D-0086); roadmap steps 6 Document enrichment (spec 006) and 7 Content tracing (spec 007) in progress (D-0099); step 8 Agent being planned: spec 008 L1 + conversation, then 009 L2 (D-0100)
+Phase: Phase 1, roadmap step 9 Guardrails: spec 012 Approved (D-0115); batch B1 (tasks 001, 002) done (D-0119); B2 (task 003, agent integration) next
 Active spec: [005-retrieval-core](specs/005-retrieval-core/spec.md) Implemented (D-0086); 004 Implemented (D-0078); 003 Implemented; [004-frontend-auth](../../RAG_FRONTEND/.project/specs/004-frontend-auth/spec.md) (frontend records live in RAG_FRONTEND/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
 Active task: none; spec 005 Implemented (D-0086).
 Blockers: none. Worker 3g + max_jobs=1, measured (D-0055, TD-0023 resolved).
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: finish roadmap steps 6 and 7 (specs 006, 007); owner reviews spec 008 Draft (HLD, spec, plan, tasks) for approval (D-0100); TD-0042 re-measure with a production Cohere key before setting its latency budget; then TD-0039, TD-0040. Owner: approve commits of 014 + specs/ADR docs (RAG_PROJ) and WebUpload/001..003 (RAG_FRONTEND). Spec 004 approved (D-0065), plan/tasks in progress elsewhere. Frontend spec 005 (Drive admin page, D-0059) uncommitted in RAG_FRONTEND, prettier fails on 4 files there. Owner also: manual Drive connect check with a test Google project (TD-0035); confirm spec 004 Implemented after a live sign-in; decide TD-0030. Open: TD-0027 rest, TD-0034, TD-0037. Owner also: push feat/foundation, add RAG_FRONTEND remote, confirm first CI run (TD-0017). Integration tests use the owner's `enterpriserag` stack (D-0058); no `ragint`.
+Next action: owner approves the B1 commit; then implement Guardrails/agent-integration/003 (B2), then B3 (004-006). Rebuild the backend image to check the model bake. Debt: TD-0046. Integration tests use the owner's `enterpriserag` stack (D-0058); no `ragint`. Earlier open items (specs 006/007, TD-0042, TD-0039, TD-0040, RAG_FRONTEND prettier) still stand.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-13 (session 18, layout structure)

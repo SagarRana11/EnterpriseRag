@@ -14,7 +14,7 @@ from app.core.db import create_engine
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0007_conversations"
+HEAD = "0008_security_events"
 
 
 def _versions() -> list[str]:

@@ -95,6 +95,12 @@ class Settings(BaseSettings):
     rerank_model: str = Field(default="rerank-v3.5", min_length=1)
     # D-0084: 0.6 s keeps search p95 under 1 s (NFR-RET-01); slower calls degrade rerank.
     rerank_timeout_s: float = Field(default=0.6, gt=0)
+    # Guardrails (spec 012, D-0113, D-0116). D-0117: injection threshold 0.2 plus persona/goal
+    # rules blocks 20/20 of the AC-GRD-02 sample with 0/20 benign questions flagged.
+    guardrail_injection_threshold: float = Field(default=0.2, gt=0, lt=1)
+    guardrail_toxicity_threshold: float = Field(default=0.5, gt=0, lt=1)
+    # Per-rail call timeout; a timeout counts as a rail failure (BR-GRD-01).
+    guardrail_timeout_s: float = Field(default=2.0, gt=0)
     retrieval_prefetch: int = Field(default=50, gt=0)
     retrieval_candidates: int = Field(default=20, gt=0)
     retrieval_final_k: int = Field(default=8, gt=0)
