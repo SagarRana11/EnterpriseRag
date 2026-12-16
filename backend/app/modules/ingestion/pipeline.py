@@ -243,7 +243,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
                 )
                 span.update(output={"total": figures_total, "described": figures_described})
             with tracing.step("injection_scan") as span:
-                injection = deps.injection.detect(parsed.text)
+                injection = await deps.injection.detect(parsed.text)
                 span.update(output={"hit": injection.hit, "rule": injection.rule})
             # FR-ING-11: only redacted text is stored; the original object stays unchanged.
             with tracing.step("pii_redaction") as span:
@@ -285,7 +285,11 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         # FR-ING-10: parsed.json is kept so an Admin approve needs no re-run. Reason names the
         # rule only, never the matched text (NFR-ING-04).
         version.status = VersionStatus.QUARANTINED
-        version.quarantine_reason = f"Prompt-injection rule matched: {injection.rule}"
+        version.quarantine_reason = (
+            "Prompt-injection classifier flagged the text"  # FR-GRD-12
+            if injection.rule == "model"
+            else f"Prompt-injection rule matched: {injection.rule}"
+        )
         await repo.commit()
         security_logger().warning(
             "document_quarantined", extra={**_ids(version), "rule": injection.rule or ""}

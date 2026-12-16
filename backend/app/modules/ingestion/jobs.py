@@ -4,6 +4,7 @@ Drive sync with its poll cron (FR-ING-14, D-0056).
 Worker resources (DB engine, object store, scanner, parser) are created once in `startup`.
 """
 
+import asyncio
 import logging
 import uuid
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.ai.vision import OllamaVisionDescriber
 from app.core.config import Settings
 from app.core.db import create_engine
+from app.core.guardrails.injection import OnnxInjectionClassifier
 from app.core.jobs import retryable
 from app.modules.ingestion.connectors import (
     IMPORT_JOB,
@@ -37,7 +39,7 @@ from app.modules.ingestion.repository import (
     PipelineRepository,
     SqlIngestionRepository,
 )
-from app.modules.ingestion.scanners import ClamdScanner, HeuristicInjectionDetector
+from app.modules.ingestion.scanners import ClamdScanner, ClassifierInjectionDetector
 from app.modules.ingestion.service import INGEST_JOB
 from app.modules.ingestion.storage import ObjectStore, S3ObjectStore
 
@@ -77,7 +79,9 @@ async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
         min_width=settings.vision_min_width,
     )
     ctx["describer"] = OllamaVisionDescriber(settings) if settings.vision_enabled else None
-    ctx["injection"] = HeuristicInjectionDetector()
+    classifier = OnnxInjectionClassifier(settings.guardrail_document_injection_threshold)
+    await asyncio.to_thread(classifier.warm_up)  # model loads once per worker (NFR-GRD-04)
+    ctx["injection"] = ClassifierInjectionDetector(classifier)
     ctx["redactor"] = redactor = PresidioRedactor()
     await redactor.warm_up()
 

@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from pathlib import Path
 
 from fastapi import Depends, FastAPI
 from redis.asyncio import Redis
@@ -14,6 +15,7 @@ from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
 from app.core.db import create_engine
 from app.core.guardrails.injection import OnnxInjectionClassifier
+from app.core.guardrails.nemo import NemoTopicRail
 from app.core.guardrails.pii import PresidioTextRedactor
 from app.core.guardrails.toxicity import OnnxToxicityChecker
 from app.core.health import router as health_router
@@ -31,7 +33,12 @@ from app.modules.agent.schemas import L2Params
 from app.modules.agent.service import AgentService
 from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
-from app.modules.auth.service import require_admin, require_user, seed_admin
+from app.modules.auth.service import (
+    record_input_block,
+    require_admin,
+    require_user,
+    seed_admin,
+)
 from app.modules.chunking.api import router as chunking_router
 from app.modules.chunking.service import (
     ArqIndexNotifier,
@@ -53,6 +60,7 @@ from app.modules.retrieval.api import router as retrieval_router
 from app.modules.retrieval.service import SearchParams, SearchService
 
 logger = logging.getLogger(__name__)
+TOPIC_WARM_UP_S = 120.0
 
 
 def _log_warm_up_failure(task: "asyncio.Task[None]") -> None:
@@ -120,6 +128,32 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         else fast_llm
     )
     sessions = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
+    # Spec 012: guardrails (D-0113, D-0116). System prompts feed the prompt-leak rail.
+    injection = OnnxInjectionClassifier(settings.guardrail_injection_threshold)
+    toxicity = OnnxToxicityChecker(settings.guardrail_toxicity_threshold)
+    # FR-GRD-04, D-0120: NeMo topic denylist; its LLM is the agent port (FR-GRD-11).
+    topic = (
+        NemoTopicRail(
+            Path(__file__).parent / "modules" / "guardrails" / "rails",
+            agent_llm,
+            settings.guardrail_topic_threshold,
+            settings.guardrail_nemo_self_check,
+        )
+        if settings.guardrail_topic_enabled
+        else None
+    )
+    app.state.guardrails_service = GuardrailsService(
+        sessions=sessions,
+        injection=injection,
+        toxicity=toxicity,
+        redactor=redactor,
+        timeout_s=settings.guardrail_timeout_s,
+        system_prompts=(ANSWER_SYSTEM, SMALL_TALK_SYSTEM),
+        allowed_replies=(NO_INFO_TEXT,),
+        topic=topic,
+        # FR-GRD-13, D-0121: input hits feed the auth chat cooldown.
+        on_input_block=lambda ctx: record_input_block(app.state.redis, settings, ctx.user_id),
+    )
     app.state.conversation_service = ConversationService(
         sessions=sessions,
         agent=AgentService(
@@ -136,25 +170,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ),
             final_k=settings.retrieval_final_k,
             fast_llm=agent_fast_llm,
+            guard=app.state.guardrails_service,
         ),
         llm=agent_llm,
         settings=settings,
     )
-    # Spec 012: guardrails (D-0113, D-0116). System prompts feed the prompt-leak rail.
-    injection = OnnxInjectionClassifier(settings.guardrail_injection_threshold)
-    toxicity = OnnxToxicityChecker(settings.guardrail_toxicity_threshold)
-    app.state.guardrails_service = GuardrailsService(
-        sessions=sessions,
-        injection=injection,
-        toxicity=toxicity,
-        redactor=redactor,
-        timeout_s=settings.guardrail_timeout_s,
-        system_prompts=(ANSWER_SYSTEM, SMALL_TALK_SYSTEM),
-        allowed_replies=(NO_INFO_TEXT,),
-    )
     # BR-GRD-01: injection rails fail closed, so their models load before the API serves;
     # a cold load inside the per-call timeout would block the first turns.
     await _warm_rails(injection, toxicity)
+    if topic is not None:
+        try:
+            # Embedding model + Colang index load before serving; bounded so a hung download
+            # cannot hold startup.
+            await asyncio.wait_for(topic.warm_up(), timeout=TOPIC_WARM_UP_S)
+        except Exception:
+            # BR-GRD-01: the topic rail fails open, so the API still serves without it.
+            logger.exception("topic rail warm-up failed; topic checks pass until it loads")
     # Load the spaCy model in the background so startup stays fast and the first search does
     # not pay for it (FR-RET-11, NFR-RET-01).
     warm = asyncio.create_task(redactor.warm_up())

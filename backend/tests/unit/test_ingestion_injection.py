@@ -1,5 +1,7 @@
 """FR-ING-10: heuristic prompt-injection rules."""
 
+import asyncio
+
 import pytest
 
 from app.modules.ingestion.scanners import HeuristicInjectionDetector
@@ -23,7 +25,7 @@ D = HeuristicInjectionDetector()
     ],
 )
 def test_fr_ing_10_injection_patterns_hit(text: str, rule: str) -> None:
-    assert D.detect(text).rule == rule
+    assert asyncio.run(D.detect(text)).rule == rule
 
 
 @pytest.mark.parametrize(
@@ -41,4 +43,4 @@ def test_fr_ing_10_injection_patterns_hit(text: str, rule: str) -> None:
     ],
 )
 def test_fr_ing_10_ordinary_text_passes(text: str) -> None:
-    assert not D.detect(text).hit
+    assert not asyncio.run(D.detect(text)).hit

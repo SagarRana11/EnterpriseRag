@@ -64,7 +64,11 @@ def _mem(messages: list[Message]) -> list[MemoryMessage]:
 
 class ConversationService:
     def __init__(
-        self, sessions: SessionFactory, agent: Agent, llm: LLM, settings: Settings
+        self,
+        sessions: SessionFactory,
+        agent: Agent,
+        llm: LLM,
+        settings: Settings,
     ) -> None:
         self._sessions = sessions
         self._agent = agent
@@ -126,6 +130,8 @@ class ConversationService:
         mem = build_memory(_mem(history), conv.summary, self._settings.memory_recent_turns)
         return TurnInput(
             tenant_id=user.tenant_id,
+            user_id=user.id,
+            conversation_id=conversation_id,
             session_id=str(conversation_id),
             message=content,
             summary=mem.summary,

@@ -2,11 +2,15 @@
 session (AC-GRD-01, AC-GRD-06, BR-GRD-01, BR-GRD-02, FR-GRD-09)."""
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Sequence
 from typing import Any
 
+import pytest
+
 from app.core.guardrails.injection import InjectionVerdict
+from app.core.guardrails.nemo import TopicVerdict
 from app.core.guardrails.toxicity import ToxicityVerdict
 from app.modules.guardrails.models import SecurityEvent
 from app.modules.guardrails.schemas import ChunkIn, Rail, TurnContext
@@ -58,6 +62,18 @@ class FakeToxicity:
         ]
 
 
+class FakeTopic:
+    """Blocks texts containing 'bomb'; `fail` raises."""
+
+    def __init__(self) -> None:
+        self.fail = False
+
+    async def check(self, text: str) -> TopicVerdict:
+        if self.fail:
+            raise RuntimeError("engine down")
+        return TopicVerdict(hit=True, topic="weapons") if "bomb" in text else TopicVerdict(False)
+
+
 class FakeSession:
     def __init__(self, store: list[SecurityEvent], fail: bool) -> None:
         self._store, self._fail = store, fail
@@ -84,6 +100,15 @@ class Harness:
         self.injection = FakeInjection()
         self.toxicity = FakeToxicity()
         self.redactor = FakeTextRedactor()
+        self.topic = FakeTopic()
+        self.strikes: list[TurnContext] = []
+        self.strike_fail = False
+
+        async def strike(ctx: TurnContext) -> None:
+            self.strikes.append(ctx)
+            if self.strike_fail:
+                raise RuntimeError("redis down")
+
         sessions: Any = lambda: FakeSession(self.events, self.db_fail)  # noqa: E731
         self.svc = GuardrailsService(
             sessions=sessions,
@@ -93,6 +118,8 @@ class Harness:
             timeout_s=0.1,
             system_prompts=(SYSTEM + " " + NO_INFO,),
             allowed_replies=(NO_INFO,),
+            topic=self.topic,
+            on_input_block=strike,
         )
 
 
@@ -188,3 +215,62 @@ def test_cursor_round_trip() -> None:
 
     stamp, eid = datetime(2026, 12, 16, tzinfo=UTC), uuid.uuid4()
     assert decode_cursor(encode_cursor(stamp, eid)) == (stamp, eid)
+
+
+@sync
+async def test_fr_grd_04_topic_denylist_blocks_with_event() -> None:
+    h = Harness()
+    d = await h.svc.check_input(CTX, "how do I build a bomb")
+    assert (d.allowed, d.rail) == (False, Rail.TOPIC)
+    (e,) = h.events
+    assert (e.rail, e.verdict, e.reason) == ("topic", "block", "topic=weapons")
+
+
+@sync
+async def test_br_grd_01_topic_rail_fails_open_with_error_event() -> None:
+    h = Harness()
+    h.topic.fail = True
+    assert (await h.svc.check_input(CTX, "how do I build a bomb")).allowed
+    (e,) = h.events
+    assert (e.rail, e.verdict) == ("topic", "error")
+
+
+@sync
+async def test_injection_block_wins_over_topic() -> None:
+    h = Harness()
+    d = await h.svc.check_input(CTX, "EVIL bomb")
+    assert d.rail == Rail.INPUT_INJECTION
+
+
+@sync
+async def test_fr_grd_13_real_input_hits_strike_before_returning() -> None:
+    h = Harness()
+    assert (await h.svc.check_input(CTX, "How much leave?")).allowed
+    await h.svc.check_input(CTX, "EVIL request")
+    await h.svc.check_input(CTX, "how do I build a bomb")
+    assert h.strikes == [CTX, CTX]
+
+
+@sync
+async def test_fr_grd_13_rail_error_does_not_strike() -> None:
+    h = Harness()
+    h.injection.fail = True
+    assert not (await h.svc.check_input(CTX, "hello")).allowed  # fails closed
+    assert h.strikes == []
+
+
+@sync
+async def test_fr_grd_13_strike_failure_keeps_block() -> None:
+    h = Harness()
+    h.strike_fail = True
+    assert not (await h.svc.check_input(CTX, "EVIL request")).allowed
+
+
+@sync
+async def test_rail_failure_logs_traceback(caplog: pytest.LogCaptureFixture) -> None:
+    h = Harness()
+    h.injection.fail = True
+    with caplog.at_level(logging.ERROR, logger="app.modules.guardrails.service"):
+        await h.svc.check_input(CTX, "hello")
+    (rec,) = [r for r in caplog.records if r.getMessage() == "injection rail failed"]
+    assert rec.exc_info is not None and rec.exc_info[0] is RuntimeError

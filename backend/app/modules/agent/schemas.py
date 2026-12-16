@@ -25,6 +25,7 @@ class Outcome(enum.StrEnum):  # FR-AGT-07
     CONFLICTING = "conflicting"
     RETRIEVAL_UNAVAILABLE = "retrieval_unavailable"
     LLM_UNAVAILABLE = "llm_unavailable"
+    BLOCKED = "blocked"  # FR-GRD-08: a guardrail ended the turn
 
 
 class HistoryTurn(BaseModel):
@@ -34,6 +35,8 @@ class HistoryTurn(BaseModel):
 
 class TurnInput(BaseModel):
     tenant_id: uuid.UUID
+    user_id: uuid.UUID | None = None  # guardrail security events (FR-GRD-09)
+    conversation_id: uuid.UUID | None = None
     session_id: str | None = None  # groups a conversation's turns in Langfuse (NFR-AGT-02)
     message: str
     summary: str | None = None
@@ -84,6 +87,8 @@ class DoneEvent(BaseModel):
     degraded: list[str] = Field(default_factory=list)
     level: Literal["l1", "l2"] = "l1"
     loops: int = 0  # L2 self-correction loops run (BR-AGL-01)
+    # FR-GRD-13: which rail ended the turn; input blocks count toward the chat cooldown.
+    blocked_by: Literal["input", "output"] | None = None
 
 
 class TraceEvent(BaseModel):

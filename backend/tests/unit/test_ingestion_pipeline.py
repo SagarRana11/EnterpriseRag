@@ -1,14 +1,17 @@
 """FR-ING-04, FR-ING-06, FR-ING-12, BR-ING-03, AC-ING-06, AC-ING-09: ingestion pipeline and
 jobs with in-memory fakes."""
 
+import dataclasses
 import io
 import uuid
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from arq import Retry
 
+from app.core.guardrails.injection import InjectionVerdict
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion import jobs, service
 from app.modules.ingestion.models import VersionStatus
@@ -23,7 +26,7 @@ from app.modules.ingestion.pipeline import (
     parse_backoff_s,
     process_version,
 )
-from app.modules.ingestion.scanners import HeuristicInjectionDetector
+from app.modules.ingestion.scanners import ClassifierInjectionDetector, HeuristicInjectionDetector
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import original_key, parsed_key
 from app.modules.ingestion.validation import validate_upload
@@ -620,3 +623,32 @@ async def test_fr_fig_21_parallel_calls_bounded_and_order_kept() -> None:
     assert describer.peak == 2
     assert [e.text for e in out.elements] == ["pic 0", "pic 1", "pic 3"]
     assert (total, described) == (5, 3)
+
+
+class FakeClassifier:
+    """Model verdict only: flags text containing 'secrets' (no rule wording needed)."""
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def classify(self, texts: Sequence[str], chat: bool = False) -> list[InjectionVerdict]:
+        self.calls.append(list(texts))
+        return [
+            InjectionVerdict(hit="secrets" in t, score=0.9 if "secrets" in t else 0.0, rule="model")
+            for t in texts
+        ]
+
+
+@sync
+async def test_ac_grd_09_classifier_hit_quarantines_document() -> None:
+    env = Env()
+    classifier = FakeClassifier()
+    env.deps = dataclasses.replace(env.deps, injection=ClassifierInjectionDetector(classifier))
+    doc, v1 = await env.upload(b"one")
+    await process_version(env.deps, v1)
+    v2 = await env.new_version(doc, b"two")
+    env.parser.result = INJECTION
+    assert await process_version(env.deps, v2) == VersionStatus.QUARANTINED
+    v = env.repo.versions_by_id[v2]
+    assert v.quarantine_reason == "Prompt-injection classifier flagged the text"
+    assert classifier.calls and env.active(doc) == v1

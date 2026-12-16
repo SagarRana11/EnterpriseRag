@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.config import Settings
-from app.core.guardrails.injection import heuristic_rule
+from app.core.guardrails.injection import InjectionClassifier, heuristic_rule
 from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.repository import IngestionRepository
@@ -115,9 +115,8 @@ async def scan_version(
     return False
 
 
-# --- Prompt-injection detection (FR-ING-10) ---------------------------------------------------
-# Rules live in core/guardrails (spec 012); task Guardrails/cooldown-ingestion/005 moves this
-# detector onto the InjectionClassifier port (FR-GRD-12).
+# --- Prompt-injection detection (FR-ING-10, FR-GRD-12) ------------------------------------------
+# Quarantine on a hit stays as it was (D-0039); only the detector changed.
 
 
 @dataclass(frozen=True)
@@ -127,10 +126,26 @@ class InjectionResult:
 
 
 class InjectionDetector(Protocol):
-    def detect(self, text: str) -> InjectionResult: ...
+    async def detect(self, text: str) -> InjectionResult: ...
 
 
 class HeuristicInjectionDetector:
-    def detect(self, text: str) -> InjectionResult:
+    """Document rules only (D-0118); no model."""
+
+    async def detect(self, text: str) -> InjectionResult:
         rule = heuristic_rule(text)
         return InjectionResult(hit=rule is not None, rule=rule)
+
+
+class ClassifierInjectionDetector:
+    """FR-GRD-12: the `InjectionClassifier` port (heuristic rules first, then the model).
+    An error propagates so the job retries; the scan is never skipped."""
+
+    def __init__(self, classifier: InjectionClassifier) -> None:
+        self._classifier = classifier
+
+    async def detect(self, text: str) -> InjectionResult:
+        if not text.strip():
+            return InjectionResult(hit=False)
+        (verdict,) = await self._classifier.classify([text])
+        return InjectionResult(hit=verdict.hit, rule=verdict.rule if verdict.hit else None)

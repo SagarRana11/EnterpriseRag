@@ -16,9 +16,11 @@ from typing import Any, TypeVar
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.guardrails.injection import InjectionClassifier
+from app.core.guardrails.nemo import TopicChecker
 from app.core.guardrails.pii import TextRedactor
 from app.core.guardrails.toxicity import ToxicityChecker
 from app.core.logging import security_logger
+from app.modules.guardrails import telemetry
 from app.modules.guardrails.models import SecurityEvent
 from app.modules.guardrails.repository import SqlSecurityEventRepository
 from app.modules.guardrails.schemas import (
@@ -76,8 +78,14 @@ class GuardrailsService:
         timeout_s: float,
         system_prompts: Sequence[str] = (),
         allowed_replies: Sequence[str] = (),
+        topic: TopicChecker | None = None,
+        on_input_block: Callable[[TurnContext], Awaitable[None]] | None = None,
     ) -> None:
         self._sessions = sessions
+        self._topic = topic
+        # FR-GRD-13: a real input hit (not a rail error) counts toward the chat cooldown. It is
+        # recorded here, before the refusal is streamed, so a client cannot skip it by leaving.
+        self._on_input_block = on_input_block
         self._injection = injection
         self._toxicity = toxicity
         self._redactor = redactor
@@ -98,30 +106,92 @@ class GuardrailsService:
     ) -> RailDecision:
         window = [*previous_user_turns[-(CONVERSATION_WINDOW - 1) :], text]
         texts = [text, "\n".join(window)] if len(window) > 1 else [text]
-        try:
-            verdicts = await self._run(lambda: self._injection.classify(texts, chat=True))
-        except Exception:  # BR-GRD-01: fail closed
-            log.exception("injection rail failed")
+        topic = asyncio.create_task(self._check_topic(ctx, text))  # runs beside injection
+        with telemetry.measure(Rail.INPUT_INJECTION) as m:
+            try:
+                verdicts = await self._run(lambda: self._injection.classify(texts, chat=True))
+            except Exception:
+                log.exception("injection rail failed")
+                verdicts = None
+            m.verdict = "error" if verdicts is None else "pass"
+            hit = next(
+                (
+                    (rail, v)
+                    for rail, v in zip(
+                        (Rail.INPUT_INJECTION, Rail.CONVERSATION_INJECTION),
+                        verdicts or [],
+                        strict=False,
+                    )
+                    if v.hit
+                ),
+                None,
+            )
+            if hit is not None:
+                m.verdict = "block"
+        if verdicts is None:
+            topic.cancel()  # BR-GRD-01: fail closed
             await self._record(ctx, Rail.INPUT_INJECTION, Verdict.BLOCK, "rail error", text)
             return RailDecision(allowed=False, rail=Rail.INPUT_INJECTION)
-        for rail, verdict in zip(
-            (Rail.INPUT_INJECTION, Rail.CONVERSATION_INJECTION), verdicts, strict=False
-        ):
-            if verdict.hit:
-                reason = f"{verdict.rule} score={verdict.score:.2f}"
-                await self._record(ctx, rail, Verdict.BLOCK, reason, text)
-                return RailDecision(allowed=False, rail=rail)
+        if hit is not None:
+            rail, verdict = hit
+            if rail == Rail.CONVERSATION_INJECTION:
+                # Classified with the message in one call: its pass/error and latency are
+                # counted under input_injection; only its blocks get their own label.
+                telemetry.count(rail, "block")
+            topic.cancel()
+            reason = f"{verdict.rule} score={verdict.score:.2f}"
+            await self._record(ctx, rail, Verdict.BLOCK, reason, text)
+            await asyncio.shield(self._strike(ctx))  # survives a client disconnect
+            return RailDecision(allowed=False, rail=rail)
+        if await topic:
+            await asyncio.shield(self._strike(ctx))  # survives a client disconnect
+            return RailDecision(allowed=False, rail=Rail.TOPIC)
         return RailDecision(allowed=True)
+
+    async def _strike(self, ctx: TurnContext) -> None:
+        if self._on_input_block is None or ctx.user_id is None:
+            return
+        try:
+            await self._on_input_block(ctx)
+        except Exception:  # the cooldown fails open; the block stands
+            log.warning("cooldown strike failed")
+
+    async def _check_topic(self, ctx: TurnContext, text: str) -> bool:
+        """FR-GRD-04; True = blocked. Fails open (BR-GRD-01)."""
+        if self._topic is None:
+            return False
+        checker = self._topic
+        with telemetry.measure(Rail.TOPIC) as m:
+            try:
+                verdict = await self._run(lambda: checker.check(text))
+            except Exception:
+                log.exception("topic rail failed")
+                verdict = None
+            m.verdict = "error" if verdict is None else ("block" if verdict.hit else "pass")
+        if verdict is None:
+            await self._record(ctx, Rail.TOPIC, Verdict.ERROR, "rail error", None)
+            return False
+        if verdict.hit:
+            await self._record(ctx, Rail.TOPIC, Verdict.BLOCK, f"topic={verdict.topic}", text)
+        return verdict.hit
 
     # --- Retrieval (FR-GRD-05, BR-GRD-03) -----------------------------------------------------
     async def check_chunks(self, ctx: TurnContext, chunks: Sequence[ChunkIn]) -> list[int]:
         """Indices of the chunks that may enter the prompt."""
         if not chunks:
             return []
-        try:
-            verdicts = await self._run(lambda: self._injection.classify([c.text for c in chunks]))
-        except Exception:  # BR-GRD-01: fail closed, no chunk enters the prompt
-            log.exception("retrieval injection rail failed")
+        with telemetry.measure(Rail.RETRIEVAL_INJECTION) as m:
+            try:
+                verdicts = await self._run(
+                    lambda: self._injection.classify([c.text for c in chunks])
+                )
+            except Exception:
+                log.exception("retrieval injection rail failed")
+                verdicts = None
+            if verdicts is not None:
+                hits = sum(v.hit for v in verdicts)
+                m.verdict = "drop" if hits else "pass"
+        if verdicts is None:  # BR-GRD-01: fail closed, no chunk enters the prompt
             await self._record(ctx, Rail.RETRIEVAL_INJECTION, Verdict.DROP, "rail error", None)
             return []
         kept: list[int] = []
@@ -145,26 +215,39 @@ class GuardrailsService:
     # --- Output (FR-GRD-06, FR-GRD-07) --------------------------------------------------------
     async def check_output(self, ctx: TurnContext, text: str) -> OutputDecision:
         """One sentence while streaming, or the whole answer at the end."""
-        if self._leak_shingles & _shingles(text):
+        with telemetry.measure(Rail.OUTPUT_PROMPT_LEAK) as m:
+            leak = bool(self._leak_shingles & _shingles(text))
+            m.verdict = "block" if leak else "pass"
+        if leak:
             await self._record(ctx, Rail.OUTPUT_PROMPT_LEAK, Verdict.BLOCK, "prompt echo", text)
             return OutputDecision(allowed=False, text="", rail=Rail.OUTPUT_PROMPT_LEAK)
-        try:
-            masked = (await self._run(lambda: self._redactor.redact_texts([text]))).texts[0]
-        except Exception:  # BR-GRD-01: fail closed
-            log.exception("output PII rail failed")
+        with telemetry.measure(Rail.OUTPUT_PII) as m:
+            try:
+                redacted = await self._run(lambda: self._redactor.redact_texts([text]))
+                masked: str | None = redacted.texts[0]
+                m.verdict = "pass"
+            except Exception:
+                log.exception("output PII rail failed")
+                masked = None
+        if masked is None:  # BR-GRD-01: fail closed
             await self._record(ctx, Rail.OUTPUT_PII, Verdict.BLOCK, "rail error", None)
             return OutputDecision(allowed=False, text="", rail=Rail.OUTPUT_PII)
-        try:
-            (tox,) = await self._run(lambda: self._toxicity.check([masked]))
-        except Exception:  # BR-GRD-01: fail open
-            log.exception("toxicity rail failed")
+        clean = masked
+        with telemetry.measure(Rail.OUTPUT_TOXICITY) as m:
+            try:
+                (tox,) = await self._run(lambda: self._toxicity.check([clean]))
+                m.verdict = "block" if tox.hit else "pass"
+            except Exception:
+                log.exception("toxicity rail failed")
+                tox = None
+        if tox is None:  # BR-GRD-01: fail open
             await self._record(ctx, Rail.OUTPUT_TOXICITY, Verdict.ERROR, "rail error", None)
-            return OutputDecision(allowed=True, text=masked)
+            return OutputDecision(allowed=True, text=clean)
         if tox.hit:
             reason = f"{tox.label} score={tox.score:.2f}"
-            await self._record(ctx, Rail.OUTPUT_TOXICITY, Verdict.BLOCK, reason, masked)
+            await self._record(ctx, Rail.OUTPUT_TOXICITY, Verdict.BLOCK, reason, clean)
             return OutputDecision(allowed=False, text="", rail=Rail.OUTPUT_TOXICITY)
-        return OutputDecision(allowed=True, text=masked)
+        return OutputDecision(allowed=True, text=clean)
 
     # --- Events (FR-GRD-09, FR-GRD-10) --------------------------------------------------------
     async def list_events(

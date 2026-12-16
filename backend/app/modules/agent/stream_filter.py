@@ -70,3 +70,26 @@ class AnswerFilter:
     def outcome_label(self) -> str | None:
         m = _OUTCOME.search(self.raw)
         return m.group(1) if m else None
+
+
+# NFR-GRD-02: the output rail checks whole sentences so the answer keeps streaming.
+_SENTENCE_END = re.compile(r"[.!?](?:\s+)|\n+")
+
+
+class SentenceBuffer:
+    """Collects streamed text and releases it up to the last finished sentence."""
+
+    def __init__(self) -> None:
+        self._buf = ""
+
+    def feed(self, piece: str) -> str:
+        self._buf += piece
+        end = 0
+        for m in _SENTENCE_END.finditer(self._buf):
+            end = m.end()
+        done, self._buf = self._buf[:end], self._buf[end:]
+        return done
+
+    def flush(self) -> str:
+        rest, self._buf = self._buf, ""
+        return rest

@@ -99,8 +99,19 @@ class Settings(BaseSettings):
     # rules blocks 20/20 of the AC-GRD-02 sample with 0/20 benign questions flagged.
     guardrail_injection_threshold: float = Field(default=0.2, gt=0, lt=1)
     guardrail_toxicity_threshold: float = Field(default=0.5, gt=0, lt=1)
+    # FR-GRD-04, D-0120: NeMo topic denylist, embeddings-only similarity threshold.
+    guardrail_topic_enabled: bool = True
+    guardrail_topic_threshold: float = Field(default=0.6, gt=0, lt=1)
+    # FR-GRD-11, D-0123: NeMo LLM self-check input flow (one LLM call per turn); off by default.
+    guardrail_nemo_self_check: bool = False
     # Per-rail call timeout; a timeout counts as a rail failure (BR-GRD-01).
     guardrail_timeout_s: float = Field(default=2.0, gt=0)
+    # FR-GRD-13, D-0121: input blocks per user that start a chat cooldown.
+    guardrail_cooldown_blocks: int = Field(default=3, gt=0)
+    guardrail_cooldown_window_s: int = Field(default=600, gt=0)
+    guardrail_cooldown_s: int = Field(default=600, gt=0)
+    # FR-GRD-12: ingestion classifier threshold (documents, separate from chat's 0.2).
+    guardrail_document_injection_threshold: float = Field(default=0.5, gt=0, lt=1)
     retrieval_prefetch: int = Field(default=50, gt=0)
     retrieval_candidates: int = Field(default=20, gt=0)
     retrieval_final_k: int = Field(default=8, gt=0)

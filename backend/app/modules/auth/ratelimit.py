@@ -44,3 +44,40 @@ class RateLimiter:
             return
         if count > limit:
             raise RateLimited(max(1, math.ceil(WINDOW_SECONDS - now % WINDOW_SECONDS)))
+
+
+class Cooldown:
+    """FR-GRD-13: strikes in a window start a cooldown. Fails open like `RateLimiter`."""
+
+    def __init__(self, redis: Redis) -> None:
+        self._redis = redis
+
+    async def remaining(self, scope: str, key: str) -> int:
+        """Seconds left in the cooldown; 0 when none."""
+        try:
+            ttl = int(await self._redis.ttl(f"cd:on:{scope}:{key}"))
+        except RedisError:
+            security_logger().warning("cooldown_unavailable", extra={"scope": scope})
+            return 0
+        return max(ttl, 0)
+
+    async def strike(
+        self, scope: str, key: str, limit: int, window_s: int, cooldown_s: int
+    ) -> bool:
+        """Count one strike; True when it starts a cooldown."""
+        strikes = f"cd:strike:{scope}:{key}"
+        try:
+            async with self._redis.pipeline(transaction=True) as pipe:
+                pipe.incr(strikes)
+                pipe.expire(strikes, window_s, nx=True)
+                count, _ = await pipe.execute()
+            if count < limit:
+                return False
+            async with self._redis.pipeline(transaction=True) as pipe:
+                pipe.set(f"cd:on:{scope}:{key}", 1, ex=cooldown_s)
+                pipe.delete(strikes)
+                await pipe.execute()
+        except RedisError:
+            security_logger().warning("cooldown_unavailable", extra={"scope": scope})
+            return False
+        return True

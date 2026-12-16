@@ -33,7 +33,7 @@ class Verdict(StrEnum):
 @dataclass(frozen=True)
 class TurnContext:
     tenant_id: uuid.UUID
-    user_id: uuid.UUID
+    user_id: uuid.UUID | None = None
     conversation_id: uuid.UUID | None = None
 
 

@@ -28,6 +28,7 @@ def model_dir(repo_id: str, subfolder: str = "") -> Path:
 
 _Loaded = tuple[Any, Any, list[str], bool]  # tokenizer, session, labels, multi-label
 # One copy of each model per process, shared by every adapter instance.
+BATCH_WINDOWS = 16
 _CACHE: dict[tuple[str, str], _Loaded] = {}
 _CACHE_LOCK = threading.Lock()
 
@@ -70,12 +71,18 @@ class OnnxTextClassifier:
         out: list[dict[str, float]] = [dict.fromkeys(labels, 0.0) for _ in texts]
         if not windows:
             return out
-        width = max(len(w.ids) for w in windows)
-        ids = np.array([w.ids + [0] * (width - len(w.ids)) for w in windows], dtype=np.int64)
-        mask = np.array(
-            [w.attention_mask + [0] * (width - len(w.ids)) for w in windows], dtype=np.int64
-        )
-        (logits,) = session.run(["logits"], {"input_ids": ids, "attention_mask": mask})
+        # A long document has thousands of windows: run them in fixed batches so memory stays
+        # bounded (one batch of all windows can exhaust the worker).
+        parts = []
+        for start in range(0, len(windows), BATCH_WINDOWS):
+            batch = windows[start : start + BATCH_WINDOWS]
+            width = max(len(w.ids) for w in batch)
+            ids = np.array([w.ids + [0] * (width - len(w.ids)) for w in batch], dtype=np.int64)
+            mask = np.array(
+                [w.attention_mask + [0] * (width - len(w.ids)) for w in batch], dtype=np.int64
+            )
+            parts.append(session.run(["logits"], {"input_ids": ids, "attention_mask": mask})[0])
+        logits = np.concatenate(parts)
         if multi:
             probs = 1.0 / (1.0 + np.exp(-logits))
         else:

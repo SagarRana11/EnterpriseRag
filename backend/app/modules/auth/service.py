@@ -9,6 +9,7 @@ from typing import Annotated
 import jwt
 from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from redis.asyncio import Redis
 from sqlalchemy import exists, func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
@@ -16,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from app.core.config import Settings
 from app.core.logging import security_logger
 from app.modules.auth.models import RefreshToken, Role, Tenant, User
-from app.modules.auth.ratelimit import RateLimited, RateLimiter
+from app.modules.auth.ratelimit import Cooldown, RateLimited, RateLimiter
 from app.modules.auth.repository import AuthRepository, DuplicateEmailError, SqlAuthRepository
 from app.modules.auth.schemas import CurrentUser, TokenPair, UserOut
 from app.modules.auth.security import (
@@ -483,3 +484,37 @@ async def require_admin(user: Annotated[CurrentUser, Depends(require_user)]) -> 
         _event("authorisation_denied", logging.WARNING, user_id=user.id, reason="not_admin")
         raise _forbidden()
     return user
+
+
+# --- Chat cooldown (FR-GRD-13, D-0121) -----------------------------------------------------------
+CHAT_COOLDOWN = "chat"
+
+
+async def require_chat_allowed(
+    request: Request, user: Annotated[CurrentUser, Depends(require_user)]
+) -> CurrentUser:
+    """Sending chat messages only: a user in cooldown gets 429 with Retry-After."""
+    left = await Cooldown(request.app.state.redis).remaining(CHAT_COOLDOWN, str(user.id))
+    if left:
+        _event("chat_cooldown_rejected", logging.WARNING, user_id=user.id)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many blocked messages, retry later",
+            headers={"Retry-After": str(left)},
+        )
+    return user
+
+
+async def record_input_block(redis: Redis, settings: Settings, user_id: uuid.UUID | None) -> None:
+    """One input-rail block by this user; enough of them start the chat cooldown."""
+    if user_id is None:
+        return
+    started = await Cooldown(redis).strike(
+        CHAT_COOLDOWN,
+        str(user_id),
+        settings.guardrail_cooldown_blocks,
+        settings.guardrail_cooldown_window_s,
+        settings.guardrail_cooldown_s,
+    )
+    if started:
+        _event("chat_cooldown_started", logging.WARNING, user_id=user_id)

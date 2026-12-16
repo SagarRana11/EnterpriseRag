@@ -94,6 +94,6 @@ Today only PII redaction (query before Cohere, D-0080; messages to an external L
 
 ## Open questions
 - Classifier threshold: resolved by D-0117 (0.2 plus persona/goal rules, 20/20 blocked, 0/20 false positives on the sample). Window size: 512 tokens, stride 64.
-- Cooldown window and block count for FR-GRD-13: TBD - Requires confirmation (proposal 3 blocks in 10 min → 10 min cooldown).
-- Topic denylist initial content: TBD - Requires confirmation.
+- Cooldown window and block count for FR-GRD-13: TBD - Requires confirmation (proposal 3 blocks in 10 min → 10 min cooldown). Resolved by D-0121 (3 blocks / 10 min → 10 min, chat messages only).
+- Topic denylist initial content: TBD - Requires confirmation. Resolved by D-0120.
 - NeMo version compatible with current Python and LangGraph pins: TBD - checked in task 001.

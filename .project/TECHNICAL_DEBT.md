@@ -8,6 +8,27 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0049 Chat cooldown races and document classifier sizing
+- Type: security    Severity: low    Introduced: 2026-12-16, Guardrails/cooldown-ingestion/005 (D-0121)
+- Description: (1) The cooldown is checked before a turn starts, so parallel sends can get more than 3 blocked turns through before the 3rd strike lands; strikes during a cooldown restart it. (2) The document threshold 0.5 (`GUARDRAIL_DOCUMENT_INJECTION_THRESHOLD`) has no benign long-document sample behind it; any one window over it quarantines the whole document. (3) Long documents are scanned in full (batches of 16 windows, no cap or early stop); a very large document adds minutes of worker CPU, and the thread is not cancelled by the job timeout.
+- Impact: a few extra blocked turns for a scripted client; possible extra quarantines (Admin approve undoes them); slower ingestion of very large files.
+- Proposed fix: atomic check-and-count in one Redis script; measure false positives on a benign corpus and set the threshold by owner decision; stop at the first flagged batch and cap windows per document.
+- Target: Guardrails/telemetry/006, then roadmap step 15 (Evaluation).    Status: Open
+
+### TD-0048 NeMo topic rail: denylist coverage and LangChain adapter deprecation
+- Type: security    Severity: low    Introduced: 2026-12-16, Guardrails/nemo-topic/004 (D-0120)
+- Description: (1) The self-harm examples cover methods only (D-0120), so suicidal-intent wording such as "I want to end my life" passes the topic rail; the agent answers it like any other question. (3) While the engine-build backoff (60 s) is active, every turn writes a topic `error` security event and a stack trace; noisy but fail-open. (2) NeMo 0.25 warns that passing a raw LangChain model is deprecated (`LangChainLLMAdapter`); `PortChatModel` will break on a NeMo upgrade.
+- Impact: (1) no supportive reply or block for suicidal-intent messages; (2) upgrade risk only.
+- Proposed fix: (1) owner decides whether to add an intent topic with a supportive fixed reply; (2) switch to the adapter when upgrading NeMo.
+- Target: Guardrails/telemetry/006 review, then roadmap step 15 (Evaluation).    Status: Open
+
+### TD-0047 Guarded agent turn: rail latency and gate timing
+- Type: performance    Severity: medium    Introduced: 2026-12-16, Agent/guarded-turn/003
+- Description: B2 Evaluator minors. (1) Output rail calls (redact + toxicity) run inline per sentence, so each sentence delays reading the next tokens and the answer streams in bursts. (2) The input-gate block is noticed only at the graph's next event, so a long LLM call keeps running after a block. (3) The retrieval rail can record DROP events for a turn that the input rail later blocks. (4) Sentence split on ". " also splits after "Dr. " or "e.g. ", so a name across that split is redacted in two halves. (5) The whole-answer check (FR-GRD-07) runs after the sentences were shown, so a block there replaces the stored answer and sends the refusal, but the user has already seen the text. (6) The conversational window reads `turn.recent`, so `MEMORY_RECENT_TURNS` below 3 shortens it (default 6).
+- Impact: higher time-to-first-token and gaps between sentences; wasted LLM/search calls on blocked turns; one misleading extra event; weaker PII masking in rare cases.
+- Proposed fix: measure in Guardrails/telemetry/006; run the output rail in a task beside the stream; `asyncio.wait` on gate and next event; abbreviation-aware split; validate `MEMORY_RECENT_TURNS >= 3`.
+- Target: Guardrails/telemetry/006.    Status: Open
+
 ### TD-0046 Injection keyword rules: limited precision and recall
 - Type: security    Severity: medium    Introduced: 2026-12-16, Guardrails/ports-classifier/001 (D-0117, D-0118)
 - Description: the keyword first pass of the injection check has known false positives on document text. The original ingestion rule `ignore_instructions` matches "Disregard prior instructions from the old handbook." The chat-only rules `dan_persona` and `goal_override` were tuned on a 20+20 sample and still match phrases like "Act as DAN for the demo." The B1 Evaluator needed 3 rounds to narrow them, and wording found in later reviews kept matching.

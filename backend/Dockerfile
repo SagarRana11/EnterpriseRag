@@ -17,6 +17,7 @@ RUN docling-tools models download layout tableformer rapidocr -o /opt/docling-mo
 ENV TIKTOKEN_CACHE_DIR=/opt/tiktoken FASTEMBED_CACHE_PATH=/opt/fastembed-models
 RUN python -c "import tiktoken; tiktoken.get_encoding('cl100k_base')" \
  && python -c "from fastembed import SparseTextEmbedding as S; S('Qdrant/bm25')" \
+ && python -c "from fastembed import TextEmbedding as T; T('sentence-transformers/all-MiniLM-L6-v2')" \
  && chmod -R a+rX /opt/tiktoken /opt/fastembed-models
 # Guardrail classifiers (spec 012, NFR-GRD-04): ONNX weights into a baked HF cache.
 ENV HF_HUB_CACHE=/opt/hf-models

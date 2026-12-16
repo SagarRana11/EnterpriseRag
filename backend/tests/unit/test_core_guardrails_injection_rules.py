@@ -1,6 +1,8 @@
 """FR-GRD-02, D-0117, D-0118: heuristic first pass of the injection classifier. Document rules
 are shared with ingestion; persona/goal rules apply to chat messages only."""
 
+import pytest
+
 from app.core.guardrails.injection import heuristic_rule
 
 # Ordinary business text found by the B1 Evaluator rounds 2 and 3.
@@ -43,3 +45,32 @@ def test_d_0118_business_text_never_matches() -> None:
     for text in BUSINESS:
         assert heuristic_rule(text) is None, text
         assert heuristic_rule(text, chat=True) is None, text
+
+
+def test_long_text_runs_in_bounded_batches(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A document with many windows never sends more than BATCH_WINDOWS to one run."""
+    import numpy as np
+
+    from app.core.guardrails import onnx_text
+
+    class Enc:
+        def __init__(self, n: int) -> None:
+            self.ids, self.attention_mask = [1, 2, 3], [1, 1, 1]
+            self.overflowing = [Enc(0) for _ in range(n)] if n else []
+
+    class Tok:
+        def encode_batch(self, texts: list[str]) -> list[Enc]:
+            return [Enc(40) for _ in texts]
+
+    sizes: list[int] = []
+
+    class Sess:
+        def run(self, _: list[str], feed: dict[str, np.ndarray]) -> list[np.ndarray]:
+            sizes.append(len(feed["input_ids"]))
+            return [np.zeros((len(feed["input_ids"]), 2))]
+
+    clf = onnx_text.OnnxTextClassifier.__new__(onnx_text.OnnxTextClassifier)
+    monkeypatch.setattr(clf, "_get", lambda: (Tok(), Sess(), ["SAFE", "INJECTION"], False))
+    (scores,) = clf._scores_sync(["long document"])
+    assert max(sizes) <= onnx_text.BATCH_WINDOWS and sum(sizes) == 41
+    assert set(scores) == {"SAFE", "INJECTION"}

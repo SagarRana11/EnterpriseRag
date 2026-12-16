@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
 
 from app.modules.auth.schemas import CurrentUser
-from app.modules.auth.service import require_admin, require_user
+from app.modules.auth.service import require_admin, require_chat_allowed, require_user
 from app.modules.conversation.schemas import (
     ConversationOut,
     MessageCitationsOut,
@@ -53,7 +53,7 @@ async def send_message(
     conversation_id: uuid.UUID,
     body: MessageIn,
     svc: Svc,
-    user: Annotated[CurrentUser, Depends(require_user)],
+    user: Annotated[CurrentUser, Depends(require_chat_allowed)],  # FR-GRD-13 cooldown
 ) -> StreamingResponse:
     try:
         turn = await svc.start_turn(user, conversation_id, body.content)

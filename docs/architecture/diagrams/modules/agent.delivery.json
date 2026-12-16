@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ab51e17a-4977-4280-b9bd-3e57e2b49f7c",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-012-b2/agent.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/agent.html",
+  "specification": {
+    "sha256": "b73dba044a4efcae8f78e4b676609bfa8fd20eb85198acd74b2bd06292324513",
+    "bytes": 3941
+  },
+  "artifact": {
+    "sha256": "e84e49b096519aa046051de87df77b89468c501edec85d157f8daadbb99a83f6",
+    "bytes": 950054
+  }
+}

@@ -27,6 +27,7 @@ from app.modules.agent.schemas import (
     TurnInput,
 )
 from app.modules.agent.stream_filter import AnswerFilter
+from app.modules.guardrails.schemas import ChunkIn, OutputDecision, RailDecision, TurnContext
 from app.modules.retrieval.schemas import Hit, SearchFilters, SearchResult
 from app.modules.retrieval.service import SearchUnavailable
 
@@ -181,6 +182,31 @@ def _hits_view(hits: Sequence[Hit]) -> list[dict[str, Any]]:
     return [_hit_view(i, h) for i, h in enumerate(hits, start=1)]
 
 
+class Guard(Protocol):
+    """The `guardrails.service.GuardrailsService` calls the agent makes (spec 012)."""
+
+    async def check_input(
+        self, ctx: TurnContext, text: str, previous_user_turns: Sequence[str] = ()
+    ) -> RailDecision: ...
+
+    async def check_chunks(self, ctx: TurnContext, chunks: Sequence[ChunkIn]) -> list[int]: ...
+
+    async def check_output(self, ctx: TurnContext, text: str) -> OutputDecision: ...
+
+
+def turn_context(turn: TurnInput) -> TurnContext:
+    return TurnContext(turn.tenant_id, turn.user_id, turn.conversation_id)
+
+
+async def _screen(guard: Guard | None, turn: TurnInput, hits: list[Hit]) -> list[Hit]:
+    """FR-GRD-05, BR-GRD-03: flagged chunks leave the context; the turn goes on."""
+    if guard is None or not hits:
+        return hits
+    chunks = [ChunkIn(text=h.text, document_id=h.citation.document_id) for h in hits]
+    kept = await guard.check_chunks(turn_context(turn), chunks)
+    return [hits[i] for i in kept]
+
+
 def build_graph(
     llm: LLM,
     search: Search,
@@ -188,6 +214,7 @@ def build_graph(
     l2: L2Params | None = None,
     final_k: int = 8,
     fast_llm: LLM | None = None,
+    guard: Guard | None = None,
 ) -> Any:
     l2 = l2 or L2Params(enabled=False)
     ctl = fast_llm or llm  # control calls (route, plan, enhance, judge); answers use `llm`
@@ -279,16 +306,17 @@ def build_graph(
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
+        hits = await _screen(guard, state["turn"], result.hits)
         _trace(
             "retrieve",
             loop=0,
             queries=[state["query"] or state["turn"].message],
             hyde_count=0,
-            hits=_hits_view(result.hits),
+            hits=_hits_view(hits),
             degraded=list(result.degraded),
-            full_hits=result.hits,
+            full_hits=hits,
         )
-        if not result.hits:
+        if not hits:
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             return {
                 "hits": [],
@@ -296,7 +324,7 @@ def build_graph(
                 "outcome": Outcome.NO_INFO,
                 "answer": prompts.NO_INFO_TEXT,
             }
-        return {"hits": result.hits, "degraded": [*state.get("degraded", []), *result.degraded]}
+        return {"hits": hits, "degraded": [*state.get("degraded", []), *result.degraded]}
 
     async def answer(state: State) -> State:
         _emit(StepEvent(name="answering"))
@@ -431,7 +459,8 @@ def build_graph(
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
-        hits = _merge(state.get("hits", []), result.hits, final_k)
+        fresh = await _screen(guard, state["turn"], result.hits)
+        hits = _merge(state.get("hits", []), fresh, final_k)
         degraded = [*state.get("degraded", []), *result.degraded]
         _trace(
             "retrieve_many",

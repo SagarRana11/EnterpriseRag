@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "af9b6492-ccdb-4a1c-b0ac-cdf0ab6ff359",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-012-b4/snap.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/progress/012-guardrails-B4-cooldown-telemetry.html",
+  "specification": {
+    "sha256": "8455687aa16df54f73a0b9dc3440848bb10c582b8c2cc80b5a7e2ffbe6d54e7d",
+    "bytes": 2978
+  },
+  "artifact": {
+    "sha256": "7044a0f9fc61b6583db5cf0696bb78de99e7e068bc3275d475054dda1d8d0f21",
+    "bytes": 948364
+  }
+}
