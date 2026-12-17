@@ -39,7 +39,7 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
   - Verify: make verify && make verify-integration
   - Evidence:
 - [ ] Access/ingest-tagging/005 Departments + classification on upload and Drive connections, write per department, `retag_document`
-  - Covers: FR-ACC-15, AC-ACC-03, AC-ACC-07
+  - Covers: FR-ACC-15, BR-ACC-03, AC-ACC-03, AC-ACC-07
   - Depends on: Access/scoped-retrieval/004
   - Batch: B2
   - Seams (D-0071):
