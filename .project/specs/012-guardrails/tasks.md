@@ -21,7 +21,7 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - API on real Postgres: catches tenant scope, filters, 403.
   - Output: modules/guardrails/*, alembic migration, tests
   - Verify: make verify && make verify-integration
-  - Evidence: unit test_guardrails_telemetry (labels, error, cancelled), test_guardrails_service (traceback logged); integration test_guardrails_latency_live (50 turns: input rails p50 66 ms, p95 137 ms <= 300 ms, metrics exported; self-check variant p95 2.04 s = timeout -> D-0123 off by default); make verify backend 700 unit pass; verify-integration 106 pass 1 skip; Evaluator round 1 FAIL (lost tracebacks), round 2 PASS. Open: AC-GRD-10 owner manual check (Grafana "Guardrails" panel and Langfuse `guardrail.*` spans in a live run) before [x]. unit test_guardrails_service (8); integration test_guardrails_events_live (AC-GRD-08), test_migrations_live (0008); verify-integration 100 pass; owner closed B1 (D-0119).
+  - Evidence: unit test_guardrails_telemetry (labels, error, cancelled), test_guardrails_service (traceback logged); integration test_guardrails_latency_live (50 turns: input rails p50 66 ms, p95 137 ms <= 300 ms, metrics exported; self-check variant p95 2.04 s = timeout -> D-0123 off by default); make verify backend 700 unit pass; verify-integration 106 pass 1 skip; Evaluator round 1 FAIL (lost tracebacks), round 2 PASS. AC-GRD-10 manual check waived by owner (D-0124). unit test_guardrails_service (8); integration test_guardrails_events_live (AC-GRD-08), test_migrations_live (0008); verify-integration 100 pass; owner closed B1 (D-0119).
 - [x] Agent/guarded-turn/003 Input (+3-turn window), retrieval and streamed output rails in the agent; `blocked` outcome
   - Covers: FR-GRD-03, FR-GRD-05, FR-GRD-06, FR-GRD-07, FR-GRD-08, BR-GRD-03, NFR-GRD-01, NFR-GRD-02, AC-GRD-03, AC-GRD-04, AC-GRD-05
   - Depends on: Guardrails/service-events/002
@@ -50,7 +50,7 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
   - Output: auth/ratelimit.py, ingestion/scanners.py, tests
   - Verify: make verify && make verify-integration
   - Evidence: unit test_guardrails_service (strike on real hits only, before return, failure keeps block), test_ingestion_pipeline (AC-GRD-09 classifier quarantine), test_ingestion_injection, test_core_guardrails_injection_rules (bounded ONNX batches), test_agent_guarded_turn (blocked_by); integration test_guardrails_cooldown_live (3 strikes start 600 s cooldown, window set once, fail open), test_ingestion_pipeline_live; Evaluator round 1 FAIL (disconnect bypass, ONNX OOM), round 2 PASS; D-0121; debt TD-0049.
-- [~] Guardrails/telemetry/006 Metrics, Langfuse spans, Grafana panel, docs, live 50-turn latency + sample run
+- [x] Guardrails/telemetry/006 Metrics, Langfuse spans, Grafana panel, docs, live 50-turn latency + sample run
   - Covers: NFR-GRD-03, AC-GRD-07, AC-GRD-10
   - Depends on: Guardrails/cooldown-ingestion/005
   - Batch: B3
@@ -58,4 +58,4 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Metrics registry test: catches labels; live run catches latency and dashboards.
   - Output: modules/guardrails/telemetry.py, monitoring/grafana/dashboards/guardrails.json, docs/getting-started.md, integration test
   - Verify: make verify && make verify-integration
-  - Evidence:
+  - Evidence: unit test_guardrails_telemetry (labels, error, cancelled), test_guardrails_service (traceback logged); integration test_guardrails_latency_live (50 turns: input rails p50 66 ms, p95 137 ms <= 300 ms, metrics exported); make verify backend 700 unit pass; verify-integration 106 pass 1 skip; Evaluator round 1 FAIL (lost tracebacks), round 2 PASS. AC-GRD-10 manual check waived by owner (D-0124).

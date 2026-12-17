@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "ed8d11f5-2d58-4630-829a-031ca8582dde",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/hld-013-department-access/candidate.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/013-department-access/hld.html",
+  "specification": {
+    "sha256": "214ecff94f82246d84ddf3180a352149ae9bc30ae7ba69bc234df56fa7704105",
+    "bytes": 5584
+  },
+  "artifact": {
+    "sha256": "10bb0feaca5daf43522b558889bf2f997f41580ff01e9ffb942f6ac8abfae848",
+    "bytes": 964160
+  }
+}

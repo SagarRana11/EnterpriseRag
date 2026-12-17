@@ -1,7 +1,7 @@
 # Spec: Guardrails
 
 Feature code: GRD
-Status: Approved (D-0115)
+Status: Implemented (D-0124)
 Approved by: sagar rana      Approved on: 2026-12-16
 Related ADRs: -
 HLD: [hld.md](hld.md) · Diagram: [hld.html](hld.html) · Interview: D-0113, D-0114

@@ -1,13 +1,13 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, roadmap step 9 Guardrails: spec 012 Approved (D-0115); B1 committed 4fac759; tasks 003, 004, 005 done and 006 code done (all uncommitted, owner said no commit yet); 006 waits on owner manual AC-GRD-10 check
+Phase: Phase 1, step 9 Guardrails done (spec 012 Implemented, D-0124); step 9a Department access: spec 013 Approved (D-0127)
 Active spec: [005-retrieval-core](specs/005-retrieval-core/spec.md) Implemented (D-0086); 004 Implemented (D-0078); 003 Implemented; [004-frontend-auth](../../RAG_FRONTEND/.project/specs/004-frontend-auth/spec.md) (frontend records live in RAG_FRONTEND/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task: none; spec 005 Implemented (D-0086).
+Active task: Access/adr-models/001 (spec 013, batch B1) not started.
 Blockers: none. Worker 3g + max_jobs=1, measured (D-0055, TD-0023 resolved).
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: owner checks AC-GRD-10 live (Grafana "Guardrails" dashboard, Langfuse guardrail spans; restart Langfuse/ClickHouse first), then mark 006 [x] and spec 012 Implemented; owner decides commits for 003-006; rebuild backend image to check ONNX + MiniLM bake. Debt: TD-0046..TD-0049. Integration tests use the owner's `enterpriserag` stack (D-0058); no `ragint`. Earlier open items (specs 006/007, TD-0042, TD-0039, TD-0040, RAG_FRONTEND prettier) still stand.
+Next action: implement spec 013 batch B1 (Access/adr-models/001..collections-migrate/003) per workflows/feature.md; rebuild backend image to check ONNX + MiniLM bake. Debt: TD-0046..TD-0049. Integration tests use the owner's `enterpriserag` stack (D-0058); no `ragint`. Earlier open items (specs 006/007, TD-0042, TD-0039, TD-0040, RAG_FRONTEND prettier) still stand.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-13 (session 18, layout structure)

@@ -16,6 +16,7 @@ All milestones are built **tenant-ready** (D-0032): `tenant_id` on every table, 
 7. **Content tracing** (unplanned, D-0097; split back from step 6, D-0099): Langfuse content tracing of ingest and index jobs, dev only ([spec 007](specs/007-content-tracing/spec.md)).
 8. **Agent (L1 + L2), conversation and query enhancement** (old steps merged, D-0098): intent classes, single-pass routing, grounded answers, no/partial/conflicting outcomes, memory (turns + summary), SSE streaming with steps; query rewrite, expand, HyDE, planning, decomposition, evidence evaluation, self-correction (≤2), failure degradation. Specs 008 (L1 + conversation) and 009 (L2), D-0100.
 9. **Guardrails**: input, retrieval, output, conversational, reliability (NeMo, Presidio, Guardrails AI, PI classifier).
+9a. **Department access** (unplanned, D-0126): departments, per-department roles, classification, collection per department, Super Admin cross-department search ([spec 013](specs/013-department-access/spec.md)). Pulls Phase 2's document-level access forward for departments.
 10. *(Merged into step 8, D-0098; number kept so later steps keep theirs.)*
 11. **Chunking phase 2**: semantic + contextual.
 12. **Tables + SQL retrieval; chunking phase 3**: table-aware + parent-child; SQL tool with validators.
@@ -35,6 +36,7 @@ All milestones are built **tenant-ready** (D-0032): `tenant_id` on every table, 
 ## Phase 3: MCP server and integration surfaces (D-0032)
 - MCP server exposing the knowledge base per tenant (search, ask with citations, ingest, document status), authenticated by tenant API key / OAuth.
 - Public versioned REST + streaming API, SDKs, embeddable chat widget, signed outbound webhooks.
+- Embed into host systems (D-0125): trust the host's identity (external OIDC/JWKS or gateway-signed header), pluggable membership source (token claims, host permissions API, SCIM sync) behind the `access` module, group-to-role mapping config.
 
 ## Phase 4: tool layer (D-0032)
 - Tool registry: OpenAPI/REST, webhook and MCP-client tools registered per tenant; built-in tools (incl. the Phase 1 SQL tool).
