@@ -7,6 +7,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.modules.access.schemas import RequestedDepartments
+
 
 class Role(enum.StrEnum):
     USER = "user"
@@ -56,3 +58,15 @@ class MessageCitationsOut(BaseModel):
 
 class MessageIn(BaseModel):
     content: str = Field(min_length=1, max_length=4000)
+    # FR-ACC-12: departments to search (a list, or "all" for a Super Admin); omitted means
+    # every department the caller may search.
+    departments: RequestedDepartments = None
+
+
+class AdminConversationOut(BaseModel):
+    """FR-ACC-14: any user's conversation, as a Super Admin lists it."""
+
+    id: uuid.UUID
+    user_id: uuid.UUID
+    created_at: datetime
+    updated_at: datetime

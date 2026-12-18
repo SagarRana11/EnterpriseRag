@@ -7,6 +7,8 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
+from app.modules.access.schemas import Scope
+
 # Shown on an SSE error when the turn cannot finish (public: conversation relays it).
 LLM_DOWN_TEXT = "The assistant is temporarily unavailable, please retry."
 
@@ -41,6 +43,8 @@ class TurnInput(BaseModel):
     message: str
     summary: str | None = None
     recent: list[HistoryTurn] = Field(default_factory=list)
+    # FR-ACC-12: what this turn may search; empty finds nothing (NFR-ACC-02).
+    scope: Scope = Scope()
 
 
 class AgentCitation(BaseModel):
@@ -48,6 +52,7 @@ class AgentCitation(BaseModel):
 
     n: int
     document_id: uuid.UUID
+    department_id: uuid.UUID | None = None  # FR-ACC-13
     title: str
     filename: str
     version: int

@@ -145,3 +145,17 @@ Date: 2026-12-15    Area: agent
 What happened: For "anatomy of a bike" over a motorcycle corpus, the L2 plan, expand and HyDE prompts (told to use "synonyms" / "different words") rewrote bike as bicycle. Retrieval pulled weak matches (best 0.56), the judge kept reporting the parts missing, and reformulate ("use different words") drifted further, so the answer ended partial after all retries.
 Lesson: rewrite prompts see no corpus, so they must keep the user's key terms and only add related terms alongside them (`prompts.KEEP_TERMS`). Proper fix is grounding rewrites in a first-pass retrieval (domain hints); not done yet.
 Refs: app/modules/agent/prompts.py, Agent/l2-graph
+
+
+### L-0021 A commit chained after a check must be gated on the check's exit code
+Date: 2026-12-17    Area: process
+What happened: `make check-trace ...; git commit ...` ran in one shell call for the spec 013 planning docs. The trace check failed (BR-ACC-03 not covered by a task) but the commit still went in (e09a330), and a follow-up commit (a80ad0e) was needed.
+Lesson: join the check and the commit with `&&`, or run the check alone and read its result before committing. A pipe to `tail` also hides the exit code (`set -o pipefail`).
+Refs: e09a330, a80ad0e
+
+### L-0022 A per-collection store needs every test and fixture to name its department
+Date: 2026-12-17    Area: chunking, retrieval, tests
+What happened: Moving Qdrant to one collection per department (ADR-0009) changed the vector store port (`upsert(department_ids, points)`, `hybrid(tenant, department, ...)`). 31 unit tests and 10 live test files broke in fakes and fixtures, not in the code under test: fakes kept the old signature, fixtures created or dropped the collection by the bare prefix, and an empty scope now returns nothing by design (NFR-ACC-02) so untouched tests silently found no hits.
+Lesson: when a port gains a required key, change the shared fakes first (one `SCOPE`/`DEPT` constant per fakes file) and give live tests one helper for provisioning and cleanup (`tests/integration/access_live.py`). Deny-by-default means "no results" is a test smell to check, not a pass.
+Refs: Access/collections-migrate/003, Access/scoped-retrieval/004
+

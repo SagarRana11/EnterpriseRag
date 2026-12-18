@@ -10,6 +10,7 @@ import pytest
 
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
+from app.modules.access.schemas import Classification, ScopeEntry
 from app.modules.chunking.schemas import ChunkPayload
 from app.modules.chunking.service import QdrantIndexSearch
 from app.modules.chunking.vectorstore import Point, QdrantStore
@@ -18,6 +19,7 @@ from app.modules.retrieval.schemas import IndexHit, SearchFilters
 pytestmark = pytest.mark.integration
 
 T1, T2 = uuid.uuid4(), uuid.uuid4()
+DEPT = ScopeEntry(department_id=uuid.uuid4(), classifications=tuple(Classification))
 DOC_KEYWORD, DOC_MEANING, DOC_DRIVE = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
 # Dense space: axis 0 = "time off" meaning, axis 1 = unrelated.
 TIME_OFF = [1.0, 0.0, 0.0, 0.0]
@@ -57,21 +59,22 @@ def search() -> Iterator[QdrantIndexSearch]:
         )
 
     async def setup() -> None:
-        await store.ensure_collection()
+        await store.ensure_collection(DEPT.department_id)
         await store.upsert(
+            [DEPT.department_id],
             [
                 await point(T1, DOC_KEYWORD, "Form HR-17 must be signed by the manager.", OTHER),
                 await point(T1, DOC_MEANING, "Staff may take vacation days each year.", TIME_OFF),
                 await point(T1, DOC_DRIVE, "Cafeteria opening hours.", OTHER, source="gdrive"),
                 await point(T2, uuid.uuid4(), "Form HR-17 vacation days other tenant.", TIME_OFF),
-            ]
+            ],
         )
 
     asyncio.run(setup())
     yield QdrantIndexSearch(store)
 
     async def drop() -> None:
-        await store._c.delete_collection(settings.qdrant_collection)
+        await store.drop_collection(DEPT.department_id)
         await store.close()
 
     asyncio.run(drop())
@@ -86,7 +89,7 @@ def _run(
 ) -> list[IndexHit]:
     async def go() -> list[IndexHit]:
         sparse = await FastEmbedBm25().encode_query(query)
-        return await search.hybrid(tenant, dense, sparse, filters or SearchFilters(), 50, 20)
+        return await search.hybrid(tenant, DEPT, dense, sparse, filters or SearchFilters(), 50, 20)
 
     return asyncio.run(go())
 

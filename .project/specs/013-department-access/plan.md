@@ -48,3 +48,14 @@ Unit with fakes for scope rules and tag rules (table-driven over the role/classi
 - Duplicate chunks for multi-department documents raise storage.
 - Agent memory summaries may keep revoked content (debt).
 - Migration touches all live vectors; run with backup and count check; old collection kept until owner approves drop.
+
+## As built (2026-12-17)
+Differences from the plan above. The role name and Admin-only citations were confirmed by the owner (D-0129); the rest are recorded in TD-0052 and TD-0053:
+- Document departments are a `department_ids` UUID array column on `documents` and `gdrive_folders`, not a `document_departments` table. One row read per document, no join; multi-department documents are rare (BR-ACC-03).
+- The stored auth role value stays `admin` and is treated as Super Admin (FR-ACC-04 named it `super_admin`). Renaming it changes the login token and the RAG_FRONTEND contract.
+- Citations stay Admin-only (D-0101), so the department on a citation and the `restricted` form are returned by the Admin citations route only.
+- Permission rules are Casbin policies (`modules/access/policy/`, D-0128); `GET /access/me` returns them as CASL-shaped rules.
+- Routes are `PATCH /documents/{id}/access` (not under `/admin`), `GET /departments`, `/admin/departments...`, `/departments/{id}/members`.
+- Existing chunks are copied to Unassigned by `POST /documents/migrate-legacy-chunks` (Super Admin), not by the Alembic migration; until it runs, earlier documents are not searchable.
+- No separate `cache.py`/`sweep.py`: the 30 s cache lives in `access/service.py`, the provisioning sweep in `access/jobs.py`.
+

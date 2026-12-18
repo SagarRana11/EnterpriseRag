@@ -14,6 +14,7 @@ log = logging.getLogger(__name__)
 class IndexNotifier(Protocol):
     async def document_activated(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None: ...
     async def document_deleted(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None: ...
+    async def document_retagged(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None: ...
 
 
 class NullNotifier:
@@ -21,6 +22,9 @@ class NullNotifier:
         return None
 
     async def document_deleted(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        return None
+
+    async def document_retagged(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         return None
 
 

@@ -12,6 +12,7 @@ from typing import BinaryIO, Protocol, cast
 
 from sqlalchemy.exc import IntegrityError
 
+from app.modules.access.schemas import Classification
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion.gdrive import (
     DriveClient,
@@ -34,6 +35,7 @@ from app.modules.ingestion.models import (
 )
 from app.modules.ingestion.repository import GdriveRepository
 from app.modules.ingestion.schemas import (
+    DocumentAccess,
     DriveItemOut,
     GdriveConnectionOut,
     GdriveFolderOut,
@@ -71,7 +73,9 @@ class StateStore(Protocol):
 
 class SyncEnqueuer(Protocol):
     async def enqueue_sync(self, tenant_id: uuid.UUID) -> None: ...
-    async def enqueue_import(self, tenant_id: uuid.UUID, file_ids: list[str]) -> None: ...
+    async def enqueue_import(
+        self, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
+    ) -> None: ...
 
 
 class ConnectorUnavailableError(Exception):
@@ -104,7 +108,12 @@ def _connection_out(c: GdriveConnection) -> GdriveConnectionOut:
 
 def _folder_out(f: GdriveFolder) -> GdriveFolderOut:
     return GdriveFolderOut(
-        id=f.id, folder_id=f.folder_id, name=f.name, last_synced_at=f.last_synced_at
+        id=f.id,
+        folder_id=f.folder_id,
+        name=f.name,
+        department_ids=list(f.department_ids),
+        classification=Classification(f.classification),
+        last_synced_at=f.last_synced_at,
     )
 
 
@@ -189,6 +198,7 @@ async def add_folder(
     drive_factory: DriveClientFactory,
     admin: CurrentUser,
     folder_id: str,
+    access: DocumentAccess,
 ) -> GdriveFolderOut:
     folder_id = folder_id.strip()
     if not valid_drive_id(folder_id):
@@ -212,6 +222,8 @@ async def add_folder(
         connection_id=connection.id,
         folder_id=folder_id,
         name=found.name[:500] or folder_id,
+        department_ids=list(dict.fromkeys(access.department_ids)),
+        classification=access.classification.value,
     )
     try:
         await repo.add_folder(folder)
@@ -298,14 +310,18 @@ async def browse(
 
 
 async def request_import(
-    repo: GdriveRepository, enqueuer: SyncEnqueuer, admin: CurrentUser, file_ids: list[str]
+    repo: GdriveRepository,
+    enqueuer: SyncEnqueuer,
+    admin: CurrentUser,
+    file_ids: list[str],
+    access: DocumentAccess,
 ) -> None:
     ids = list(dict.fromkeys(f.strip() for f in file_ids))
     if not ids or any(not valid_drive_id(f) for f in ids):
         raise NotFoundError("drive file")
     await _active(repo, admin.tenant_id)
     await repo.rollback()  # read-only
-    await enqueuer.enqueue_import(admin.tenant_id, ids)
+    await enqueuer.enqueue_import(admin.tenant_id, ids, access)
     event("gdrive_import_requested", user_id=admin.id, tenant_id=admin.tenant_id, files=len(ids))
 
 
@@ -368,7 +384,10 @@ async def _sync_file(
     owner_id: uuid.UUID,
     file: DriveFile,
     result: SyncResult,
+    access: DocumentAccess,
 ) -> None:
+    """`access` applies to a new document only; an existing one keeps its own (FR-ACC-15
+    is the way to change it)."""
     filename = file.filename
     if filename is None or (file.size is not None and file.size > deps.max_bytes):
         result.skipped += 1
@@ -409,6 +428,8 @@ async def _sync_file(
                 title=file.name[:500] or filename,
                 source=Source.GDRIVE,
                 source_ref=file.id,
+                department_ids=list(access.department_ids),
+                classification=access.classification.value,
                 created_by=owner_id,
             )
             await repo.add_document(document)
@@ -454,6 +475,13 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
     folders = await repo.folders(tenant_id)
     # Copy before rollback: rollback expires ORM rows (L-0014).
     folder_ids = [(f.id, f.folder_id) for f in folders]
+    folder_access = {
+        f.id: DocumentAccess(
+            department_ids=list(f.department_ids),
+            classification=Classification(f.classification),
+        )
+        for f in folders
+    }
     token, owner_id = connection.encrypted_refresh_token, connection.created_by
     await repo.rollback()  # no transaction held across Drive calls
     result = SyncResult()
@@ -487,7 +515,9 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
                     if not alive:
                         break
                 try:
-                    await _sync_file(deps, drive, tenant_id, owner_id, file, result)
+                    await _sync_file(
+                        deps, drive, tenant_id, owner_id, file, result, folder_access[row_id]
+                    )
                 except TokenRevokedError:
                     raise
                 except Exception as exc:
@@ -519,7 +549,7 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
 
 
 async def import_files(
-    deps: SyncDeps, tenant_id: uuid.UUID, file_ids: list[str]
+    deps: SyncDeps, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
 ) -> SyncResult | None:
     """D-0060: import files picked in the browser through the sync path (FR-ING-14).
     None when the tenant has no active connection."""
@@ -543,7 +573,7 @@ async def import_files(
                 if file.is_folder:
                     result.skipped += 1
                     continue
-                await _sync_file(deps, drive, tenant_id, owner_id, file, result)
+                await _sync_file(deps, drive, tenant_id, owner_id, file, result, access)
             except TokenRevokedError:
                 raise
             except Exception as exc:

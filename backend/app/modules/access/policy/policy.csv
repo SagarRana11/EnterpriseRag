@@ -1,0 +1,14 @@
+# BR-ACC-01 (D-0126): role, object, action. Roles apply inside one department.
+# org_reader is what every user holds on the Org-wide department.
+p, org_reader, document:public, read
+p, viewer, document:public, read
+p, viewer, document:internal, read
+p, contributor, document:public, read
+p, contributor, document:internal, read
+p, contributor, document:public, tag
+p, contributor, document:internal, tag
+p, dept_admin, document:*, read
+p, dept_admin, document:*, tag
+p, dept_admin, document, manage
+p, dept_admin, membership, manage
+p, super_admin, *, *

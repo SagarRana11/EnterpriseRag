@@ -2,7 +2,7 @@
 
 Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked.
 
-- [ ] Access/adr-models/001 ADR-0009, `access` module skeleton, tables, auth role migration, finance seed
+- [x] Access/adr-models/001 ADR-0009, `access` module skeleton, tables, auth role migration, finance seed
   - Covers: FR-ACC-01, FR-ACC-02, FR-ACC-03, FR-ACC-04, FR-ACC-07, AC-ACC-01, AC-ACC-12
   - Depends on: -
   - Batch: B1
@@ -10,17 +10,17 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Migration live test: catches role mapping and seed; misses runtime scope rules.
   - Output: docs/adr/0009, modules/access/{models,repository,schemas}.py, modules/auth/models.py, alembic migration, config seed, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
-- [ ] Access/scope-service/002 `resolve_scope`, `can_tag`, ≤30 s cache, department and membership admin API
-  - Covers: FR-ACC-05, FR-ACC-06, FR-ACC-08, FR-ACC-19, BR-ACC-01, BR-ACC-02, NFR-ACC-02, NFR-ACC-03, AC-ACC-05
+  - Evidence: tests/unit/test_access_service.py, tests/integration/test_migrations_live.py (0009 data), test_ingestion_upload_live.py (AC-ACC-01 seeded + active). ADR-0009 Accepted and role name ruled (D-0129). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/scope-service/002 `resolve_scope`, `can_tag`, ≤30 s cache, department and membership admin API
+  - Covers: FR-ACC-05, FR-ACC-06, FR-ACC-08, FR-ACC-19, FR-ACC-20, FR-ACC-21, BR-ACC-01, BR-ACC-02, NFR-ACC-02, NFR-ACC-03, AC-ACC-05
   - Depends on: Access/adr-models/001
   - Batch: B1
   - Seams (D-0071):
     - Table-driven unit over role × classification × department: catches rule gaps; misses cache timing under load.
   - Output: modules/access/{service,api,cache}.py, tests
   - Verify: make verify
-  - Evidence:
-- [ ] Access/collections-migrate/003 Collection-aware vector store, `provision_department`, migration to Unassigned
+  - Evidence: tests/unit/test_access_service.py (role x classification table, cache, tag rules), test_ingestion_api.py (AC-ACC-05). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/collections-migrate/003 Collection-aware vector store, `provision_department`, migration to Unassigned
   - Covers: FR-ACC-09, FR-ACC-10, FR-ACC-17, AC-ACC-08
   - Depends on: Access/scope-service/002
   - Batch: B1
@@ -28,8 +28,8 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Live Qdrant test: catches collection create, point copy counts; misses latency.
   - Output: modules/chunking/{vectorstore,indexer,service}.py, modules/access/jobs.py, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
-- [ ] Access/scoped-retrieval/004 Scope in retrieval, parallel per-collection search, RRF merge, `department_id` on hits
+  - Evidence: tests/integration/test_chunking_qdrant_live.py (per-department collections, legacy migration routing, repeat-safe), test_chunking_e2e_live.py (migration job). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/scoped-retrieval/004 Scope in retrieval, parallel per-collection search, RRF merge, `department_id` on hits
   - Covers: FR-ACC-11, BR-ACC-04, AC-ACC-02, AC-ACC-04
   - Depends on: Access/collections-migrate/003
   - Batch: B2
@@ -37,8 +37,8 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Leak test over seeded departments: catches cross-department hits; misses agent paths.
   - Output: modules/retrieval/{service,api,schemas}.py, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
-- [ ] Access/ingest-tagging/005 Departments + classification on upload and Drive connections, write per department, `retag_document`
+  - Evidence: tests/unit/test_retrieval_search.py (fan-out, empty scope, degraded), tests/integration/test_retrieval_api_live.py (AC-ACC-02, 04, 06). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/ingest-tagging/005 Departments + classification on upload and Drive connections, write per department, `retag_document`
   - Covers: FR-ACC-15, BR-ACC-03, AC-ACC-03, AC-ACC-07
   - Depends on: Access/scoped-retrieval/004
   - Batch: B2
@@ -46,8 +46,8 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Live ingest of a two-department document: catches duplicate writes and re-tag move; misses Drive sync timing.
   - Output: modules/ingestion/{api,service,models,gdrive}.py, alembic migration, modules/chunking/jobs.py, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
-- [ ] Access/agent-conversation/006 Chat departments, scope through agent L1/L2, restricted citations, Super Admin chat read
+  - Evidence: tests/unit/test_chunking_indexer.py (multi-department write, re-tag, change during indexing), test_ingestion_api.py (AC-ACC-07), tests/integration/test_chunking_e2e_live.py (PATCH -> job -> Qdrant), test_chunking_qdrant_live.py (reconcile after a raced or half-finished write, one writer per document). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/agent-conversation/006 Chat departments, scope through agent L1/L2, restricted citations, Super Admin chat read
   - Covers: FR-ACC-12, FR-ACC-13, FR-ACC-14, BR-ACC-05, AC-ACC-06, AC-ACC-11
   - Depends on: Access/ingest-tagging/005
   - Batch: B2
@@ -55,8 +55,8 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Agent with fake retrieval: catches scope passing and citation rendering; live revocation test catches 30 s window.
   - Output: modules/agent/*, modules/conversation/{api,service,schemas}.py, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
-- [ ] Access/lifecycle/007 Archive, two-step purge, provisioning sweep
+  - Evidence: tests/unit/test_agent_turn.py, test_agent_l2.py (scope on L1/L2), tests/integration/test_conversation_api_live.py (AC-ACC-11, restricted citation). Open: citations Admin-only, FR-ACC-13 for regular users (TD-0052). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/lifecycle/007 Archive, two-step purge, provisioning sweep
   - Covers: FR-ACC-16, AC-ACC-09
   - Depends on: Access/agent-conversation/006
   - Batch: B3
@@ -64,8 +64,8 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Live test: catches archive hiding and purge token; misses large-collection purge time.
   - Output: modules/access/{service,api,jobs,sweep}.py, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
-- [ ] Access/perf-audit/008 Audit events, metrics, Grafana panel, 50-query latency run, Qdrant memory measure, docs
+  - Evidence: tests/integration/test_ingestion_upload_live.py (archive, two-step purge, collection dropped), tests/unit/test_access_service.py. Open: purge soft-deletes documents (TD-0053). make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).
+- [x] Access/perf-audit/008 Audit events, metrics, Grafana panel, 50-query latency run, Qdrant memory measure, docs
   - Covers: FR-ACC-18, NFR-ACC-01, NFR-ACC-04, AC-ACC-10
   - Depends on: Access/lifecycle/007
   - Batch: B3
@@ -73,4 +73,4 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
     - Live latency run: catches fan-out overhead; metrics registry test catches labels.
   - Output: modules/access/telemetry.py, monitoring/grafana/dashboards/access.json, docs/getting-started.md, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
+  - Evidence: tests/unit/test_access_telemetry.py; AC-ACC-10 over 50 alternating queries: p95 all-departments 103-106 ms vs one department 116-139 ms (test data, fake embedder); NFR-ACC-04: Qdrant 536 MiB of 1 GiB limit with 6 department collections. make verify backend steps pass (unit 739 passed; ruff, mypy, pip-audit, boundaries 0 violations; check-frontend fails on RAG_FRONTEND prettier, not this spec); make verify-integration 118 passed, 1 skipped (2026-12-18). Evaluator round 1 FAIL, round 2 FAIL (task 005), round 3 PASS with 7 minors (TD-0051, TD-0053).

@@ -8,6 +8,34 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0053 Department access: Evaluator round 1 items left open
+- Type: security    Severity: medium    Introduced: 2026-12-18, spec 013 Evaluator round 1
+- Description: (1) Resolved 2026-12-19 (D-0130): purge keeps soft delete; FR-ACC-16 amended. (2) Resolved 2026-12-18 (D-0129): original download and quarantine decisions need Dept Admin or Super Admin. (3) Resolved 2026-12-19 (D-0130): a Super Admin with no departments named searches own departments plus Org-wide (tests/unit/test_access_service.py `test_fr_acc_05_super_admin_default_is_own_departments_and_org_wide`); RAG_FRONTEND must send `all` for a firm-wide chat. (4) Audit writes log and continue on failure, so BR-ACC-04 is best effort. (5) `set_member` does not check that the user exists in the tenant. (6) The AC-ACC-10 run compares 6 collections with 2 on test data, not 10 with 1 on real data. (7) A department member can read the parsed (PII-redacted) text of a quarantined version that no Admin has decided yet; its original needs Dept Admin. (8) A Drive import queued before a purge still carries the purged department and creates documents tagged to it: indexing fails and no list shows them. (9) The Drive-folder branch of the purge has no test.
+- Impact: an audit row can be lost when Postgres is down; a queued Drive import can create documents nobody can list.
+- Proposed fix: fail closed on audit for Super Admin searches; validate the user through the auth service; latency run with production-size data.
+- Target: (4)-(9) in a follow-up access task; owner rulings (1)-(3) done.    Status: Open
+
+### TD-0052 Department access: role name, user-visible citations and plan differences
+- Type: architecture    Severity: medium    Introduced: 2026-12-17, Access/adr-models/001, Access/agent-conversation/006
+- Description: (1) Resolved 2026-12-18 (D-0129): the role stays `admin`. (2) Owner kept citations Admin-only (D-0129), so department badges and `restricted` citations reach the Super Admin only; opening them to users is a later spec. (3) Document departments are an array column, not the planned `document_departments` table. See "As built" in the [plan](specs/013-department-access/plan.md).
+- Impact: spec and code disagree until the owner rules; the frontend cannot show department badges to regular users.
+- Proposed fix: owner decision on each; if citations open to users, apply the same scope masking on the user route; rename the role together with the RAG_FRONTEND change.
+- Target: owner ruling before spec 013 is marked Implemented.    Status: Open
+
+### TD-0051 Department access: chunk moves and the legacy collection
+- Type: security    Severity: low    Introduced: 2026-12-17, Access/ingest-tagging/005, Access/collections-migrate/003
+- Description: (1) A re-tag job that fails all its tries on a Qdrant outage is not re-run by any sweep; the Admin must send the change again (a failed queueing answers 503). Index, unindex and re-tag of one document are serialised by a Postgres advisory lock and each ends with a full reconcile (2026-12-18, Evaluator rounds 1 and 2). (2) Documents from before spec 013 stay in the old `chunks` collection until a Super Admin runs `POST /documents/migrate-legacy-chunks`; the old collection is then kept (dropping it needs owner approval). (3) The scope cache is per process (30 s TTL) and never evicts old keys. (4) Evaluator round 3 minors: a re-tag that waits out all 20 tries behind an index run is applied when that run finishes or fails, but not when the run is killed by its 600 s timeout; losing the lock's database connection mid-job lets a second writer in and replaces the job result; the reconcile scrolls payloads and loads all vectors of a document per source collection; the legacy migration does not take the document lock; a target department without a collection blocks the whole reconcile; a re-tag during pending cleanup copies old-version chunks to the new department until cleanup runs.
+- Impact: after a Qdrant outage longer than the retries, a re-tagged document can stay visible to a department it left; old documents are unsearchable until the migration runs; duplicate storage until the old collection is dropped.
+- Proposed fix: a sweep that compares each document's tags with the collections holding it; owner approval to drop `chunks` after the count check; bounded cache.
+- Target: follow-up task in spec 013 or the next access spec.    Status: Open
+
+### TD-0050 Conversation memory can keep text from departments a user later loses
+- Type: security    Severity: low    Introduced: 2026-12-17, Access/agent-conversation/006 (D-0126, Q31 accepted by owner)
+- Description: Conversation summaries and stored answers are built from what the user could read at the time. When a membership is removed, later turns search only the new scope, but the summary and old answers still carry text from the lost department and are fed back into the prompt.
+- Impact: a user can still read, and the model can still repeat, content from a department they left, limited to what they had already been shown.
+- Proposed fix: stamp each summary with the departments it drew from and drop or rebuild it when the user's scope no longer covers them.
+- Target: next access or memory spec.    Status: Open
+
 ### TD-0049 Chat cooldown races and document classifier sizing
 - Type: security    Severity: low    Introduced: 2026-12-16, Guardrails/cooldown-ingestion/005 (D-0121)
 - Description: (1) The cooldown is checked before a turn starts, so parallel sends can get more than 3 blocked turns through before the 3rd strike lands; strikes during a cooldown restart it. (2) The document threshold 0.5 (`GUARDRAIL_DOCUMENT_INJECTION_THRESHOLD`) has no benign long-document sample behind it; any one window over it quarantines the whole document. (3) Long documents are scanned in full (batches of 16 windows, no cap or early stop); a very large document adds minutes of worker CPU, and the thread is not cancelled by the job timeout.

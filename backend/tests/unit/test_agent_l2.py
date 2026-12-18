@@ -4,6 +4,7 @@
 import json
 import uuid
 
+from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.agent.schemas import (
     AgentEvent,
     DoneEvent,
@@ -37,9 +38,14 @@ EXP1 = j(queries=["a", "b"], passage="Full-time hyde.")
 EXP2 = j(queries=["a", "b"], passage="Part-time hyde.")
 
 
+SCOPE = Scope(
+    entries=(ScopeEntry(department_id=uuid.uuid4(), classifications=(Classification.INTERNAL,)),)
+)
+
+
 async def _run(llm: FakeLLM, search: FakeSearch, l2: L2Params = L2) -> list[AgentEvent]:
     svc = AgentService(llm, search, l2=l2)
-    return [e async for e in svc.run_turn(TurnInput(tenant_id=T, message=Q))]
+    return [e async for e in svc.run_turn(TurnInput(tenant_id=T, message=Q, scope=SCOPE))]
 
 
 def _steps(events: list[AgentEvent]) -> list[str]:
@@ -76,6 +82,8 @@ async def test_ac_agl_01_complex_turn_full_l2_path() -> None:
     assert done.level == "l2" and done.loops == 0 and done.outcome == Outcome.ANSWERED
     assert [c.n for c in done.citations] == [1, 2]
     assert "[" not in "".join(e.text for e in events if isinstance(e, TokenEvent))
+    # FR-ACC-12: every L2 search (first pass and retries) stays inside the turn's scope.
+    assert search.filters and all(f.scope == SCOPE for f in search.filters)
 
 
 @sync

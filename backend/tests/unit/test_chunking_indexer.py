@@ -6,15 +6,20 @@ import uuid
 import pytest
 import tiktoken
 
+from app.modules.access.schemas import Classification
 from app.modules.chunking.indexer import (
+    NO_DEPARTMENT,
     PARSED_UNAVAILABLE,
     IndexDeps,
     RetryLater,
     backoff_s,
     index_document,
+    retag_document,
+    settle_after_failed_index,
     unindex_document,
 )
 from app.modules.chunking.schemas import IndexStatus
+from app.modules.chunking.service import retag_job_id
 from app.modules.ingestion.schemas import ActiveParsed
 from tests.unit.auth_fakes import sync
 from tests.unit.chunking_fakes import FakeChunkRepo, FakeEmbedder, FakeReader, FakeSparse, FakeStore
@@ -90,8 +95,8 @@ async def test_ac_chk_02_new_version_replaces_old_without_gap() -> None:
     orig_upsert = env.store.upsert
     seen: list[set[uuid.UUID]] = []
 
-    async def spy(points):  # type: ignore[no-untyped-def]
-        await orig_upsert(points)
+    async def spy(department_ids, points):  # type: ignore[no-untyped-def]
+        await orig_upsert(department_ids, points)
         seen.append(env.versions(doc))  # right after write: both present, never empty
 
     env.store.upsert = spy  # type: ignore[method-assign]
@@ -331,3 +336,123 @@ async def test_fr_chk_08_new_trigger_after_failed_gets_fresh_budget() -> None:
     with pytest.raises(RetryLater) as r:  # re-trigger: backoff again, not instant failure
         await env.index(doc)
     assert r.value.defer_s == 10.0
+
+
+# --- Spec 013: departments (FR-ACC-09, FR-ACC-15) ------------------------------------------------
+D1, D2, D3 = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+
+
+def _holding(env: Env, doc: uuid.UUID) -> set[uuid.UUID]:
+    return {
+        d
+        for d, points in env.store.by_dept.items()
+        if any(p.payload.document_id == doc for p in points.values())
+    }
+
+
+@sync
+async def test_ac_acc_03_document_is_written_to_each_of_its_departments_embedded_once() -> None:
+    env, doc = Env(), uuid.uuid4()
+    ap = env.reader.put(T, doc, LONG)
+    ap.department_ids[:] = [D1, D2]
+    ap.classification = Classification.CONFIDENTIAL
+    assert await env.index(doc) == "indexed"
+    assert _holding(env, doc) == {D1, D2}
+    assert env.store.by_dept[D1].keys() == env.store.by_dept[D2].keys()
+    assert {p.payload.classification for p in env.store.points.values()} == {"confidential"}
+    assert len(env.embedder.calls) == 1  # one embedding run, however many departments
+
+
+@sync
+async def test_fr_acc_09_document_without_a_department_is_not_indexed() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.reader.put(T, doc, LONG).department_ids.clear()
+    assert await env.index(doc) == "failed"
+    assert env.repo.rows[doc].error == NO_DEPARTMENT and not env.store.points
+
+
+@sync
+async def test_ac_acc_07_retag_moves_chunks_without_re_embedding() -> None:
+    env, doc = Env(), uuid.uuid4()
+    ap = env.reader.put(T, doc, LONG)
+    ap.department_ids[:] = [D1, D2]
+    assert await retag_document(env.deps, T, doc) == "not_indexed"  # nothing stored yet
+    await env.index(doc)
+    count, embeds = len(env.store.by_dept[D1]), len(env.embedder.calls)
+    ap.department_ids[:] = [D2, D3]
+    ap.classification = Classification.PUBLIC
+    assert await retag_document(env.deps, T, doc) == "retagged"
+    assert _holding(env, doc) == {D2, D3}
+    assert len(env.store.by_dept[D3]) == count
+    assert {p.payload.classification for p in env.store.points.values()} == {"public"}
+    assert len(env.embedder.calls) == embeds
+    env.store.fail = True
+    with pytest.raises(RetryLater):
+        await retag_document(env.deps, T, doc)
+    env.reader.delete(T, doc)
+    assert await retag_document(env.deps, T, doc) == "gone"
+
+
+@sync
+async def test_br_acc_01_access_changed_while_indexing_ends_under_the_new_tags() -> None:
+    """A change made between reading the tags and writing the chunks found nothing to move;
+    indexing must apply it, or the chunks stay searchable where the document no longer is."""
+    env, doc = Env(), uuid.uuid4()
+    ap = env.reader.put(T, doc, LONG)
+    ap.department_ids[:] = [D1]
+    orig = env.store.upsert
+
+    async def retag_then_write(department_ids, points):  # type: ignore[no-untyped-def]
+        assert await retag_document(env.deps, T, doc) == "not_indexed"  # the lost change
+        env.reader.active[(T, doc)] = ap.model_copy(
+            update={"department_ids": [D2], "classification": Classification.CONFIDENTIAL}
+        )
+        await orig(department_ids, points)
+
+    env.store.upsert = retag_then_write  # type: ignore[method-assign]
+    assert await env.index(doc) == "indexed"
+    assert _holding(env, doc) == {D2}
+    assert {p.payload.classification for p in env.store.points.values()} == {"confidential"}
+
+
+@sync
+async def test_fr_acc_15_retag_follows_a_second_change_and_each_change_gets_its_own_job() -> None:
+    env, doc = Env(), uuid.uuid4()
+    ap = env.reader.put(T, doc, LONG)
+    ap.department_ids[:] = [D1]
+    await env.index(doc)
+    env.reader.active[(T, doc)] = ap.model_copy(update={"department_ids": [D2]})
+    orig = env.store.sync_document
+    calls = 0
+
+    async def change_again(*a, **k):  # type: ignore[no-untyped-def]
+        nonlocal calls
+        calls += 1
+        out = await orig(*a, **k)
+        if calls == 1:  # a second change lands while the first move runs
+            env.reader.active[(T, doc)] = ap.model_copy(update={"department_ids": [D3]})
+        return out
+
+    env.store.sync_document = change_again  # type: ignore[method-assign]
+    assert await retag_document(env.deps, T, doc) == "retagged"
+    assert _holding(env, doc) == {D3} and calls == 2
+    # Arq drops a job whose id is already running: ids must differ per change.
+    assert retag_job_id(doc) != retag_job_id(doc) and str(doc) in retag_job_id(doc)
+
+
+@sync
+async def test_br_acc_01_failed_index_run_still_applies_a_change_made_while_it_ran() -> None:
+    """Evaluator round 3, M1: the re-tag waited for the index run's lock and gave up; the
+    run then failed. The chunks of the version already stored must still move."""
+    env, doc = Env(), uuid.uuid4()
+    ap = env.reader.put(T, doc, LONG)
+    ap.department_ids[:] = [D1]
+    await env.index(doc)
+    env.reader.active[(T, doc)] = ap.model_copy(
+        update={"department_ids": [D2], "classification": Classification.CONFIDENTIAL}
+    )
+    await settle_after_failed_index(env.deps, T, doc)
+    assert _holding(env, doc) == {D2}
+    assert {p.payload.classification for p in env.store.points.values()} == {"confidential"}
+    env.store.fail = True  # a store outage here must not replace the job's own outcome
+    await settle_after_failed_index(env.deps, T, doc)

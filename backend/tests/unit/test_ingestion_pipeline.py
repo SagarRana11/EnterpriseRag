@@ -32,6 +32,7 @@ from app.modules.ingestion.storage import original_key, parsed_key
 from app.modules.ingestion.validation import validate_upload
 from tests.unit.auth_fakes import TENANT, sync
 from tests.unit.ingestion_fakes import (
+    ACCESS,
     FakeEnqueuer,
     FakeObjectStore,
     FakeParser,
@@ -69,7 +70,14 @@ class Env:
     async def upload(self, data: bytes = b"v1") -> tuple[uuid.UUID, uuid.UUID]:
         f = io.BytesIO(data)
         r = await service.upload_document(
-            self.repo, self.store, self.queue, ADMIN, "T", validate_upload("d.txt", f, 10_000), f
+            self.repo,
+            self.store,
+            self.queue,
+            ADMIN,
+            "T",
+            validate_upload("d.txt", f, 10_000),
+            f,
+            ACCESS,
         )
         return r.document_id, r.version_id
 

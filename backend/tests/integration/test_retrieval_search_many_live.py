@@ -6,10 +6,11 @@ import asyncio
 import pytest
 
 from app.core.ai.sparse import FastEmbedBm25
+from app.modules.access.schemas import Scope
 from app.modules.chunking.service import QdrantIndexSearch
 from app.modules.retrieval.schemas import SearchFilters
 from app.modules.retrieval.service import SearchParams, SearchService
-from tests.integration.test_retrieval_hybrid_live import OTHER, T1, TIME_OFF, search  # noqa: F401
+from tests.integration.test_retrieval_hybrid_live import DEPT, OTHER, T1, TIME_OFF, search  # noqa: F401
 from tests.unit.ai_fakes import FakeReranker
 from tests.unit.retrieval_fakes import FakeTextRedactor
 
@@ -44,7 +45,7 @@ def test_ac_agl_05_multi_query_fuses_and_stays_in_tenant(search: QdrantIndexSear
             "Who signs form HR-17 and how much time off do staff get?",
             ["Form HR-17 signature", "staff time off"],
             ["Employees receive holiday allowance every year."],
-            SearchFilters(),
+            SearchFilters(scope=Scope(entries=(DEPT,))),
         )
         return [h.text for h in res.hits]
 

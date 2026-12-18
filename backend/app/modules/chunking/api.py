@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, status
 from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.queue import get_queue
 from app.modules.auth.schemas import CurrentUser
 from app.modules.auth.service import require_admin
 from app.modules.chunking import service
@@ -36,6 +37,17 @@ def get_notifier(request: Request) -> service.ReindexNotifier:
 def get_store(request: Request) -> VectorStore:
     store: VectorStore = request.app.state.chunk_store  # set by main.py
     return store
+
+
+@router.post("/migrate-legacy-chunks", status_code=status.HTTP_202_ACCEPTED)
+async def migrate_legacy_chunks(request: Request) -> dict[str, str]:
+    """FR-ACC-17: one-off, safe to repeat. Copies chunks indexed before departments existed
+    to each document's current departments (Super Admin only, as the whole router)."""
+    try:
+        queued = await service.request_legacy_migration(await get_queue(request))
+    except (RedisError, OSError) as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Job queue unavailable") from exc
+    return {"status": "queued" if queued else "already_running"}
 
 
 @router.get("/{document_id}/chunks")

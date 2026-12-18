@@ -12,6 +12,7 @@ from app.modules.chunking.schemas import ChunkPayload
 from app.modules.chunking.vectorstore import Point, VectorStoreUnavailable
 from app.modules.ingestion.schemas import (
     ActiveParsed,
+    DocumentAccess,
     ParsedDocument,
     ParsedElement,
     ReadyVersionRef,
@@ -44,27 +45,45 @@ class FakeSparse:
         return SparseVector(ids, [1.0] * len(ids))
 
 
+# Spec 013: the department every test document belongs to unless a test says otherwise.
+DEPT = uuid.UUID("00000000-0000-0000-0000-0000000000d1")
+
+
 class FakeStore:
+    """In-memory `VectorStore`: one point map per department collection (FR-ACC-09)."""
+
     def __init__(self) -> None:
-        self.points: dict[uuid.UUID, Point] = {}
+        self.by_dept: dict[uuid.UUID, dict[uuid.UUID, Point]] = {}
         self.fail = False
         self.log: list[str] = []
+
+    @property
+    def points(self) -> dict[uuid.UUID, Point]:
+        """Every stored point once, whichever departments hold it."""
+        out: dict[uuid.UUID, Point] = {}
+        for points in self.by_dept.values():
+            out.update(points)
+        return out
 
     def _check(self, op: str) -> None:
         self.log.append(op)
         if self.fail:
             raise VectorStoreUnavailable
 
-    async def ensure_collection(self) -> None:
+    async def ensure_collection(self, department_id: uuid.UUID) -> None:
         self._check("ensure")
+        self.by_dept.setdefault(department_id, {})
 
-    async def upsert(self, points: Sequence[Point]) -> None:
+    async def upsert(self, department_ids: Sequence[uuid.UUID], points: Sequence[Point]) -> None:
         self._check("upsert")
-        for p in points:
-            self.points[p.id] = p
+        for department_id in department_ids:
+            for p in points:
+                self.by_dept.setdefault(department_id, {})[p.id] = p
 
     def _drop(self, keep: Callable[[Point], bool]) -> None:
-        self.points = {k: p for k, p in self.points.items() if keep(p)}
+        self.by_dept = {
+            d: {k: p for k, p in points.items() if keep(p)} for d, points in self.by_dept.items()
+        }
 
     async def delete_document(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         self._check("delete_document")
@@ -118,6 +137,32 @@ class FakeStore:
             ),
             key=lambda c: c.chunk_index,
         )
+
+    async def sync_document(
+        self,
+        tenant_id: uuid.UUID,
+        document_id: uuid.UUID,
+        department_ids: Sequence[uuid.UUID],
+        classification: str,
+    ) -> bool:
+        self._check("sync_document")
+
+        def mine(p: Point) -> bool:
+            return (p.payload.tenant_id, p.payload.document_id) == (tenant_id, document_id)
+
+        found = [p for p in self.points.values() if mine(p)]
+        if not found:
+            return False
+        self._drop(lambda p: not mine(p))
+        for department_id in department_ids:
+            for p in found:
+                moved = Point(
+                    dense=p.dense,
+                    sparse=p.sparse,
+                    payload=p.payload.model_copy(update={"classification": classification}),
+                )
+                self.by_dept.setdefault(department_id, {})[moved.id] = moved
+        return True
 
 
 class FakeChunkRepo:
@@ -187,6 +232,7 @@ class FakeReader:
                 page_count=1,
                 elements=[ParsedElement(kind="text", text=text, page=1, section=["S"])],
             ),
+            department_ids=[DEPT],
         )
         self.active[(tenant_id, document_id)] = ap
         return ap
@@ -209,6 +255,14 @@ class FakeReader:
             version=ap.version,
             changed_at=datetime(2026, 1, 1, tzinfo=UTC),
         )
+
+    async def get_document_access(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DocumentAccess | None:
+        ap = self.active.get((tenant_id, document_id))
+        if ap is None:
+            return None
+        return DocumentAccess(department_ids=ap.department_ids, classification=ap.classification)
 
     async def get_active_parsed(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID
@@ -236,3 +290,8 @@ class FakeNotifier:
         if self.fail:
             raise ConnectionError("redis down")
         self.events.append(("deleted", tenant_id, document_id))
+
+    async def document_retagged(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        if self.fail:
+            raise ConnectionError("redis down")
+        self.events.append(("retagged", tenant_id, document_id))

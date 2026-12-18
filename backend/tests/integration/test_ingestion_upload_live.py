@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from alembic import command
 from app import main
 from app.modules.ingestion import api
+from tests.integration.access_live import tag_uploads
 from tests.integration.test_auth_schema_live import CFG, _run
 from tests.unit.ingestion_fakes import FakeEnqueuer
 
@@ -31,6 +32,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         with TestClient(main.app) as c:
             token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
             c.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
+            tag_uploads(c)
             yield c
     finally:
         main.app.dependency_overrides.clear()
@@ -97,3 +99,57 @@ def test_br_ing_02_concurrent_new_versions_get_distinct_numbers(client: TestClie
         {"d": uuid.UUID(doc)},
     )
     assert [r[0] for r in rows] == [1, 2, 3, 4, 5]
+
+
+# --- Spec 013: department lifecycle (AC-ACC-01, AC-ACC-09) -------------------------------------
+def test_ac_acc_09_archive_then_two_step_purge_removes_collection_and_documents(
+    client: TestClient,
+) -> None:
+    c = client
+    listed = c.get("/departments").json()
+    assert {d["slug"] for d in listed} >= {
+        "retail-banking",
+        "loans-credit",
+        "payments",
+        "hr",
+        "org-wide",
+        "unassigned",
+    }
+    assert {d["status"] for d in listed} == {"active"}  # AC-ACC-01: each has its collection
+    hr = next(d["id"] for d in listed if d["slug"] == "hr")
+
+    # A throwaway department: purging it drops only its own collection.
+    made = c.post("/admin/departments", json={"slug": f"tmp-{uuid.uuid4().hex[:8]}", "name": "Tmp"})
+    assert made.status_code == 201 and made.json()["status"] == "active", made.text
+    tmp = made.json()["id"]
+    store = main.app.state.chunk_store
+    name = store.collection(uuid.UUID(tmp))
+    assert c.portal is not None
+    assert c.portal.call(store._c.collection_exists, name) is True
+
+    only = c.post("/documents", files={"file": ("a.txt", b"only tmp")}, data={"departments": tmp})
+    both = c.post(
+        "/documents", files={"file": ("b.txt", b"tmp and hr")}, data={"departments": [tmp, hr]}
+    )
+    assert only.status_code == both.status_code == 202, (only.text, both.text)
+
+    url = f"/admin/departments/{tmp}"
+    assert c.post(f"{url}/purge").status_code == 409  # not archived yet
+    assert c.post(f"{url}/archive").json()["status"] == "archived"
+    assert tmp not in {d["id"] for d in c.get("/access/me").json()["departments"]}
+    token = c.post(f"{url}/purge").json()["confirm_token"]
+    wrong = c.post(f"{url}/purge/confirm", json={"confirm_token": "not-the-token"})
+    assert wrong.status_code == 409
+    assert c.portal.call(store._c.collection_exists, name) is True  # nothing dropped yet
+    assert c.post(f"{url}/purge/confirm", json={"confirm_token": token}).status_code == 204
+
+    assert tmp not in {d["id"] for d in c.get("/departments").json()}
+    assert c.portal.call(store._c.collection_exists, name) is False
+    assert c.get(f"/documents/{only.json()['document_id']}").status_code == 404
+    kept = c.get(f"/documents/{both.json()['document_id']}")
+    assert kept.status_code == 200 and kept.json()["department_ids"] == [hr]
+    kinds = [
+        e["refs"]["kind"]
+        for e in c.get("/admin/security-events", params={"rail": "access"}).json()["items"]
+    ]
+    assert {"department_created", "department_archived", "department_purged"} <= set(kinds)

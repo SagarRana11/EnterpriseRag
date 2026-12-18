@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "56b7dd05-6533-48f4-8ccd-7f0551fa421b",
+  "receiptId": "594a5c38-80a9-45f3-9643-6a981effe83d",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/arch-005-20261212-120000/chunking.json",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-013/chunking.json",
   "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/chunking.html",
   "specification": {
-    "sha256": "82c48d1125be012efac6c06968e981c32b9666ec9630b9529ecd01465163bda5",
-    "bytes": 5691
+    "sha256": "2b50d52d7c8d7ab6d7e6b6ad3b436829533eaa3ab228124deb5ea6fee431aa8a",
+    "bytes": 6590
   },
   "artifact": {
-    "sha256": "dff40f1a31b5143cda31a61047e8ba8cdd1b706cdd44ccc87671a9a25d7ee45f",
-    "bytes": 968513
+    "sha256": "05d281ea5171643bb75ab677d4a9c34ab277b5299c6415debd0418a6effa407f",
+    "bytes": 968541
   }
 }

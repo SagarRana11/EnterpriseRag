@@ -51,6 +51,8 @@ class ChunkPayload(BaseModel):
     source: Literal["upload", "gdrive"]
     title: str
     filename: str
+    # FR-ACC-09. Points written before spec 013 carry none and read as `internal`.
+    classification: Literal["public", "internal", "confidential"] = "internal"
 
 
 class ChunkView(BaseModel):

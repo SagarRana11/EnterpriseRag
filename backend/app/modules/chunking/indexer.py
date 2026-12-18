@@ -14,9 +14,11 @@ from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository
 from app.modules.chunking.schemas import ChunkPayload, IndexStatus
 from app.modules.chunking.vectorstore import Point, VectorStore, VectorStoreUnavailable
-from app.modules.ingestion.schemas import ActiveParsed, ReadyVersionRef
+from app.modules.ingestion.schemas import ActiveParsed, DocumentAccess, ReadyVersionRef
 
 PARSED_UNAVAILABLE = "parsed output unavailable"
+# FR-ACC-09: chunks are written per department; a document without one is not searchable.
+NO_DEPARTMENT = "document has no department"
 # New version indexed, but deleting older versions' chunks failed: the state stays
 # `indexed` with this marker and the sweep re-runs the cleanup (FR-CHK-06, BR-CHK-01).
 CLEANUP_PENDING = "old chunks cleanup pending"
@@ -41,6 +43,9 @@ class ParsedReader(Protocol):
     async def get_active_parsed(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID
     ) -> ActiveParsed | None: ...
+    async def get_document_access(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DocumentAccess | None: ...
 
 
 @dataclass
@@ -114,6 +119,8 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
         if await deps.reader.get_active_version(tenant_id, document_id) != active:
             raise RetryLater(0)  # changed underneath us: re-read
         return await _fail(deps, tenant_id, document_id, PARSED_UNAVAILABLE)
+    if not parsed.department_ids:
+        return await _fail(deps, tenant_id, document_id, NO_DEPARTMENT)
 
     try:
         # FR-TRC-03: own trace, same Langfuse session as the ingest run.
@@ -125,9 +132,13 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
         ) as root:
             points = await _points(deps, tenant_id, parsed)
             with tracing.step("qdrant.upsert") as span:
-                await deps.store.upsert(points)
+                await deps.store.upsert(parsed.department_ids, points)
                 span.update(output={"points": len(points)})
             root.update(output={"chunks": len(points)})
+            # The tags were read before embedding, and an earlier failed run may have written
+            # elsewhere. Reconcile with the tags as they are now, or the chunks stay searchable
+            # where the document no longer is (BR-ACC-01).
+            await _settle_tags(deps, tenant_id, document_id)
     except (EmbeddingUnavailable, VectorStoreUnavailable) as exc:
         return await _retry_or_fail(deps, tenant_id, document_id, str(exc))
 
@@ -204,6 +215,7 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
                 source=parsed.source,
                 title=parsed.title,
                 filename=parsed.filename,
+                classification=parsed.classification.value,
             ),
         )
         for i, c in enumerate(chunks)
@@ -292,3 +304,57 @@ async def _fail(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uuid.UUID, m
     await deps.repo.commit()
     log.warning("index_failed", extra={"document_id": str(document_id), "error": message})
     return "failed"
+
+
+async def retag_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uuid.UUID) -> str:
+    """FR-ACC-15: after a department or classification change, make the stored chunks match:
+    copy to new department collections, remove from dropped ones, update the payload. No
+    re-embedding. A document not indexed yet needs nothing: indexing writes it correctly."""
+    access = await deps.reader.get_document_access(tenant_id, document_id)
+    if access is None:
+        return "gone"
+    if not access.department_ids:
+        return "no_department"
+    try:
+        found = await _settle_tags(deps, tenant_id, document_id)
+    except VectorStoreUnavailable:
+        raise RetryLater(BACKOFF_BASE_S) from None
+    log.info("document_retagged", extra={"document_id": str(document_id), "moved": found})
+    return "retagged" if found else "not_indexed"
+
+
+SETTLE_ROUNDS = 5
+
+
+async def settle_after_failed_index(
+    deps: IndexDeps, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> None:
+    """BR-ACC-01: an index run that did not finish still has to apply a department or
+    classification change made while it ran (the re-tag job waited for this run's lock and
+    may have given up), or the chunks already stored stay where the document no longer is.
+    Best effort: a store outage here is logged, and the retried index run reconciles again."""
+    try:
+        await _settle_tags(deps, tenant_id, document_id)
+    except (VectorStoreUnavailable, RetryLater):
+        log.warning("settle_after_failed_index", extra={"document_id": str(document_id)})
+
+
+async def _settle_tags(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uuid.UUID) -> bool:
+    """BR-ACC-01: chunks must end where the document is now. Reconcile the stored chunks with
+    the document's departments and classification, then re-read: a change made meanwhile is
+    applied too. Still changing after `SETTLE_ROUNDS`: the job is retried. False when the
+    document has no stored chunks (or is gone: the unindex path removes them)."""
+    applied: tuple[set[uuid.UUID], str] | None = None
+    found = False
+    for _ in range(SETTLE_ROUNDS):
+        access = await deps.reader.get_document_access(tenant_id, document_id)
+        if access is None or not access.department_ids:
+            return found
+        now = (set(access.department_ids), access.classification.value)
+        if now == applied:
+            return found
+        found = await deps.store.sync_document(
+            tenant_id, document_id, access.department_ids, access.classification.value
+        )
+        applied = now
+    raise RetryLater(BACKOFF_BASE_S)

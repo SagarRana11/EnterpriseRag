@@ -42,6 +42,7 @@ class FakeSearch:
         self.hits = hits or []
         self.down = down
         self.queries: list[str] = []
+        self.filters: list[SearchFilters] = []  # FR-ACC-12: what each search was scoped to
         # `search_many` results per call (last one repeats); default: `hits`.
         self.many = many
         self.many_calls: list[tuple[str, list[str], list[str]]] = []
@@ -53,6 +54,7 @@ class FakeSearch:
         self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
     ) -> SearchResult:
         self.queries.append(query)
+        self.filters.append(filters)
         if self.down:
             raise SearchUnavailable
         return SearchResult(hits=self.hits)
@@ -67,6 +69,7 @@ class FakeSearch:
     ) -> SearchResult:
         n = len(self.many_calls)
         self.many_calls.append((query, list(queries), list(hyde)))
+        self.filters.append(filters)
         if self.down:
             raise SearchUnavailable
         if self.many is None:

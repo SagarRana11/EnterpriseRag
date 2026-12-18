@@ -40,6 +40,7 @@ from app.modules.ingestion.repository import (
     SqlIngestionRepository,
 )
 from app.modules.ingestion.scanners import ClamdScanner, ClassifierInjectionDetector
+from app.modules.ingestion.schemas import DocumentAccess
 from app.modules.ingestion.service import INGEST_JOB
 from app.modules.ingestion.storage import ObjectStore, S3ObjectStore
 
@@ -197,6 +198,7 @@ async def gdrive_import(
     ctx: dict[str, Any],
     tenant_id: str,
     file_ids: list[str],
+    access: dict[str, Any],
     repo: GdriveRepository | None = None,
 ) -> dict[str, int] | str:
     """D-0060: import Drive files an Admin picked in the browser."""
@@ -205,7 +207,9 @@ async def gdrive_import(
         return "disabled"
     if repo is None:
         async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
-            return await gdrive_import(ctx, tenant_id, file_ids, SqlIngestionRepository(session))
+            return await gdrive_import(
+                ctx, tenant_id, file_ids, access, SqlIngestionRepository(session)
+            )
     deps = SyncDeps(
         repo=repo,
         store=ctx["object_store"],
@@ -214,7 +218,9 @@ async def gdrive_import(
         drive_factory=ctx.get("drive_factory") or google_drive_factory(settings),
         max_bytes=settings.ingest_max_bytes,
     )
-    result = await import_files(deps, uuid.UUID(tenant_id), file_ids)
+    result = await import_files(
+        deps, uuid.UUID(tenant_id), file_ids, DocumentAccess.model_validate(access)
+    )
     return result.model_dump() if result is not None else "not_connected"
 
 

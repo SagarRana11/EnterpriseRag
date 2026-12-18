@@ -9,9 +9,11 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import load_settings
+from app.modules.access.schemas import Classification
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion import jobs, service
 from app.modules.ingestion.repository import SqlIngestionRepository
+from app.modules.ingestion.schemas import DocumentAccess
 from app.modules.ingestion.validation import validate_upload
 from tests.integration.test_ingestion_pipeline_live import FIXTURES, _ctx, migrated, pytestmark
 
@@ -28,6 +30,10 @@ FORMATS = [
     "sample.md",
     "sample.txt",
 ]
+
+
+# FR-ACC-08: every document names its departments; any id does for the ingestion path.
+ACCESS = DocumentAccess(department_ids=[uuid.uuid4()], classification=Classification.INTERNAL)
 
 
 class _Queue:
@@ -59,7 +65,7 @@ def test_ac_ing_01_each_format_reaches_ready_and_reads_back(migrated: None) -> N
                     with (FIXTURES / name).open("rb") as f:
                         up = validate_upload(name, f, 50 * 1024 * 1024)
                         accepted = await service.upload_document(
-                            repo, store, queue, admin, None, up, f
+                            repo, store, queue, admin, None, up, f, ACCESS
                         )
                     docs[name] = accepted.document_id
 

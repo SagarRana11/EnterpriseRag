@@ -4,12 +4,14 @@ per-user rate limit) is applied by main.py; the citations route also needs Admin
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
+from app.modules.access.service import AccessDenied, AccessService, get_access
 from app.modules.auth.schemas import CurrentUser
 from app.modules.auth.service import require_admin, require_chat_allowed, require_user
 from app.modules.conversation.schemas import (
+    AdminConversationOut,
     ConversationOut,
     MessageCitationsOut,
     MessageIn,
@@ -29,6 +31,9 @@ def get_conversations(request: Request) -> ConversationService:
 
 
 Svc = Annotated[ConversationService, Depends(get_conversations)]
+
+
+Access = Annotated[AccessService, Depends(get_access)]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
@@ -53,10 +58,17 @@ async def send_message(
     conversation_id: uuid.UUID,
     body: MessageIn,
     svc: Svc,
+    access: Access,
     user: Annotated[CurrentUser, Depends(require_chat_allowed)],  # FR-GRD-13 cooldown
 ) -> StreamingResponse:
     try:
-        turn = await svc.start_turn(user, conversation_id, body.content)
+        # FR-ACC-12: resolved before the message is saved; a department outside the caller's
+        # access is a 403, never silently dropped.
+        scope = await access.resolve_scope(user, body.departments)
+    except AccessDenied:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Forbidden") from None
+    try:
+        turn = await svc.start_turn(user, conversation_id, body.content, scope)
     except ConversationNotFound:
         raise _NOT_FOUND from None
     return StreamingResponse(
@@ -71,9 +83,39 @@ async def message_citations(
     conversation_id: uuid.UUID,
     message_id: uuid.UUID,
     svc: Svc,
+    access: Access,
     admin: Annotated[CurrentUser, Depends(require_admin)],
 ) -> MessageCitationsOut:
     try:
-        return await svc.citations(admin, conversation_id, message_id)
+        scope = await access.reach(admin)
+        out = await svc.citations(admin, conversation_id, message_id, scope)
     except ConversationNotFound:
         raise _NOT_FOUND from None
+    await access.audit_chat_read(admin, conversation_id)  # FR-ACC-18: citations carry text
+    return out
+
+
+@admin_router.get("")
+async def admin_list_conversations(
+    svc: Svc,
+    admin: Annotated[CurrentUser, Depends(require_admin)],
+    user_id: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+) -> list[AdminConversationOut]:
+    """FR-ACC-14: Super Admin only (BR-ACC-05: a Dept Admin gets 403 from `require_admin`)."""
+    return await svc.admin_list(admin, user_id, limit)
+
+
+@admin_router.get("/{conversation_id}/messages")
+async def admin_list_messages(
+    conversation_id: uuid.UUID,
+    svc: Svc,
+    access: Access,
+    admin: Annotated[CurrentUser, Depends(require_admin)],
+) -> list[MessageOut]:
+    try:
+        messages = await svc.admin_history(admin, conversation_id)
+    except ConversationNotFound:
+        raise _NOT_FOUND from None
+    await access.audit_chat_read(admin, conversation_id)  # FR-ACC-18
+    return messages

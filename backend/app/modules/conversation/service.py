@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai.llm import LLM
 from app.core.config import Settings
+from app.modules.access.schemas import Scope
 from app.modules.agent.schemas import (
     LLM_DOWN_TEXT,
     AgentEvent,
@@ -34,6 +35,7 @@ from app.modules.conversation.memory import MemoryMessage, build_memory, refresh
 from app.modules.conversation.models import Conversation, Message
 from app.modules.conversation.repository import SqlConversationRepository
 from app.modules.conversation.schemas import (
+    AdminConversationOut,
     ConversationOut,
     MessageCitationsOut,
     MessageOut,
@@ -60,6 +62,16 @@ def sse(event: str, data: dict[str, object]) -> str:
 
 def _mem(messages: list[Message]) -> list[MemoryMessage]:
     return [MemoryMessage(m.seq, Role(m.role), m.content) for m in messages]
+
+
+def _message_out(m: Message) -> MessageOut:
+    return MessageOut(
+        id=m.id,
+        role=Role(m.role),
+        content=m.content,
+        status=MessageStatus(m.status),
+        created_at=m.created_at,
+    )
 
 
 class ConversationService:
@@ -89,33 +101,64 @@ class ConversationService:
             conv = await repo.get(user.tenant_id, user.id, conversation_id)
             if conv is None:
                 raise ConversationNotFound
-            return [
-                MessageOut(
-                    id=m.id,
-                    role=Role(m.role),
-                    content=m.content,
-                    status=MessageStatus(m.status),
-                    created_at=m.created_at,
-                )
-                for m in await repo.messages(conv)
-            ]
+            return [_message_out(m) for m in await repo.messages(conv)]
 
     async def citations(
-        self, admin: CurrentUser, conversation_id: uuid.UUID, message_id: uuid.UUID
+        self,
+        admin: CurrentUser,
+        conversation_id: uuid.UUID,
+        message_id: uuid.UUID,
+        scope: Scope,
     ) -> MessageCitationsOut:
-        """FR-AGT-12: Admin, own tenant, any user's conversation."""
+        """FR-AGT-12: Admin, own tenant, any user's conversation. FR-ACC-13: a citation from
+        a department outside the reader's current `scope` is returned as `restricted`, with
+        no title or text. Citations saved before spec 013 carry no department and stay
+        readable to the Admin."""
         async with self._sessions() as s:
             msg = await SqlConversationRepository(s).message(
                 admin.tenant_id, conversation_id, message_id
             )
             if msg is None:
                 raise ConversationNotFound
+            allowed = {str(d) for d in scope.department_ids}
             return MessageCitationsOut(
-                message_id=msg.id, intent=msg.intent, outcome=msg.outcome, citations=msg.citations
+                message_id=msg.id,
+                intent=msg.intent,
+                outcome=msg.outcome,
+                citations=[
+                    c
+                    if c.get("department_id") is None or c["department_id"] in allowed
+                    else {"n": c.get("n"), "department_id": c["department_id"], "restricted": True}
+                    for c in msg.citations
+                ],
             )
 
+    async def admin_list(
+        self, admin: CurrentUser, user_id: uuid.UUID | None, limit: int
+    ) -> list[AdminConversationOut]:
+        """FR-ACC-14: Super Admin lists any user's conversations in the tenant."""
+        async with self._sessions() as s:
+            rows = await SqlConversationRepository(s).list_all(admin.tenant_id, user_id, limit)
+            return [
+                AdminConversationOut(
+                    id=c.id, user_id=c.user_id, created_at=c.created_at, updated_at=c.updated_at
+                )
+                for c in rows
+            ]
+
+    async def admin_history(
+        self, admin: CurrentUser, conversation_id: uuid.UUID
+    ) -> list[MessageOut]:
+        """FR-ACC-14: Super Admin reads any conversation in the tenant (read-only)."""
+        async with self._sessions() as s:
+            repo = SqlConversationRepository(s)
+            conv = await repo.get_any(admin.tenant_id, conversation_id)
+            if conv is None:
+                raise ConversationNotFound
+            return [_message_out(m) for m in await repo.messages(conv)]
+
     async def start_turn(
-        self, user: CurrentUser, conversation_id: uuid.UUID, content: str
+        self, user: CurrentUser, conversation_id: uuid.UUID, content: str, scope: Scope
     ) -> TurnInput:
         """Saves the user message and builds the agent input. Raises `ConversationNotFound`
         before any streaming starts (404, AC-AGT-07)."""
@@ -136,6 +179,7 @@ class ConversationService:
             message=content,
             summary=mem.summary,
             recent=[HistoryTurn(role=t.role.value, content=t.content) for t in mem.recent],
+            scope=scope,
         )
 
     async def stream_turn(

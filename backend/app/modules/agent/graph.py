@@ -297,7 +297,9 @@ def build_graph(
         _emit(StepEvent(name="searching"))
         try:
             result = await search.search(
-                state["turn"].tenant_id, state["query"] or state["turn"].message, SearchFilters()
+                state["turn"].tenant_id,
+                state["query"] or state["turn"].message,
+                SearchFilters(scope=state["turn"].scope),
             )
         except SearchUnavailable:
             _trace("retrieve", error="retrieval_unavailable")
@@ -450,7 +452,7 @@ def build_graph(
                 _question(state),
                 state.get("queries", []),
                 state.get("hyde", []),
-                SearchFilters(),
+                SearchFilters(scope=state["turn"].scope),
             )
         except SearchUnavailable:
             _trace("retrieve_many", loop=state.get("loops", 0), error="retrieval_unavailable")
@@ -627,6 +629,7 @@ def _cite(n: int, hit: Hit) -> AgentCitation:
     return AgentCitation(
         n=n,
         document_id=c.document_id,
+        department_id=c.department_id,
         title=c.title,
         filename=c.filename,
         version=c.version,

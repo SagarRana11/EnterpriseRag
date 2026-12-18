@@ -17,6 +17,7 @@ from app.core import queue as queue_mod
 from app.core.config import load_settings
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.service import INDEX_JOB, index_job_id
+from tests.integration.access_live import tag_uploads
 from tests.integration.test_auth_schema_live import CFG, _run
 
 pytestmark = pytest.mark.integration
@@ -44,6 +45,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClient]:
         with TestClient(main.app) as c:
             token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
             c.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
+            tag_uploads(c)
             yield c
     finally:
         _drop_queue()

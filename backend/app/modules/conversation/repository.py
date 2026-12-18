@@ -22,6 +22,12 @@ class ConversationRepository(Protocol):
     async def message(
         self, tenant_id: uuid.UUID, conversation_id: uuid.UUID, message_id: uuid.UUID
     ) -> Message | None: ...
+    async def list_all(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID | None, limit: int
+    ) -> list[Conversation]: ...
+    async def get_any(
+        self, tenant_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> Conversation | None: ...
     async def commit(self) -> None: ...
 
 
@@ -101,6 +107,26 @@ class SqlConversationRepository:
             )
         )
         return msg
+
+    async def list_all(
+        self, tenant_id: uuid.UUID, user_id: uuid.UUID | None, limit: int
+    ) -> list[Conversation]:
+        """FR-ACC-14: every user's conversations in the tenant, newest activity first."""
+        q = select(Conversation).where(Conversation.tenant_id == tenant_id)
+        if user_id is not None:
+            q = q.where(Conversation.user_id == user_id)
+        q = q.order_by(Conversation.updated_at.desc(), Conversation.id).limit(limit)
+        return list(await self._session.scalars(q))
+
+    async def get_any(
+        self, tenant_id: uuid.UUID, conversation_id: uuid.UUID
+    ) -> Conversation | None:
+        conv: Conversation | None = await self._session.scalar(
+            select(Conversation).where(
+                Conversation.tenant_id == tenant_id, Conversation.id == conversation_id
+            )
+        )
+        return conv
 
     async def commit(self) -> None:
         await self._session.commit()

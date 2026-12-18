@@ -5,8 +5,25 @@ from collections.abc import Sequence
 
 from app.core.ai.sparse import SparseVector
 from app.core.guardrails.pii import RedactedTexts
+from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.retrieval.schemas import IndexedChunk, IndexHit, SearchFilters
 from app.modules.retrieval.service import SearchUnavailable
+
+# Spec 013: one department, every classification; what tests search unless they say otherwise.
+DEPT = uuid.UUID("00000000-0000-0000-0000-0000000000d1")
+DEPT_2 = uuid.UUID("00000000-0000-0000-0000-0000000000d2")
+
+
+def scope(*departments: uuid.UUID) -> Scope:
+    return Scope(
+        entries=tuple(
+            ScopeEntry(department_id=d, classifications=tuple(Classification))
+            for d in departments or (DEPT,)
+        )
+    )
+
+
+SCOPE = scope()
 
 
 def hit(
@@ -33,14 +50,22 @@ def hit(
 
 
 class FakeIndexSearch:
-    def __init__(self, hits: list[IndexHit]) -> None:
+    """`hits` answer every department; `by_dept` (when set) answers per department, and a
+    department in `down` raises `SearchUnavailable`."""
+
+    def __init__(
+        self, hits: list[IndexHit], by_dept: dict[uuid.UUID, list[IndexHit]] | None = None
+    ) -> None:
         self.hits = hits
+        self.by_dept = by_dept
+        self.down: set[uuid.UUID] = set()
         self.calls: list[dict[str, object]] = []
         self.fail = False
 
     async def hybrid(
         self,
         tenant_id: uuid.UUID,
+        department: ScopeEntry,
         dense: list[float] | None,
         sparse: SparseVector | None,
         filters: SearchFilters,
@@ -50,6 +75,7 @@ class FakeIndexSearch:
         self.calls.append(
             {
                 "tenant_id": tenant_id,
+                "department": department,
                 "dense": dense,
                 "sparse": sparse,
                 "filters": filters,
@@ -57,13 +83,20 @@ class FakeIndexSearch:
                 "limit": limit,
             }
         )
-        if self.fail:
+        if self.fail or department.department_id in self.down:
             raise SearchUnavailable
-        hits = (
-            self.hits
-            if dense is not None
-            else [h.model_copy(update={"dense": None}) for h in self.hits]
+        found = (
+            self.hits if self.by_dept is None else self.by_dept.get(department.department_id, [])
         )
+        hits = [
+            h.model_copy(
+                update={
+                    "department_id": department.department_id,
+                    **({} if dense is not None else {"dense": None}),
+                }
+            )
+            for h in found
+        ]
         return hits[:limit]
 
 

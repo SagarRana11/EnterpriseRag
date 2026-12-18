@@ -5,6 +5,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+import pytest
+
+from app.modules.access.schemas import Classification
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.schemas import IndexStatus
 from app.modules.chunking.service import (
@@ -18,7 +21,7 @@ from app.modules.chunking.sweep import plan_sweep
 from app.modules.ingestion import service
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.pipeline import process_version
-from app.modules.ingestion.schemas import ReadyVersionRef
+from app.modules.ingestion.schemas import DocumentAccess, ReadyVersionRef
 from tests.unit.auth_fakes import TENANT, sync
 from tests.unit.chunking_fakes import FakeChunkRepo, FakeNotifier
 from tests.unit.test_ingestion_pipeline import ADMIN, INJECTION, Env
@@ -194,3 +197,20 @@ async def test_fr_chk_11_sweep_pages_through_ready_versions() -> None:
     docs = {uuid.uuid4(): uuid.uuid4() for _ in range(1203)}
     plan = await plan_sweep(FakeChunkRepo(), _Lister({TENANT: docs}), TENANT, now=NOW)
     assert len(plan.index) == 1203
+
+
+@sync
+async def test_fr_acc_15_access_change_sends_retag_and_a_failed_send_is_reported() -> None:
+    env, n = _env()
+    doc, _ = await env.upload(b"one")
+    other = uuid.uuid4()
+    new = DocumentAccess(department_ids=[other, other], classification=Classification.CONFIDENTIAL)
+    out = await service.update_access(env.repo, ADMIN, doc, new, n)
+    assert out == new and n.events[-1] == ("retagged", TENANT, doc)
+    stored = env.repo.documents[doc]
+    assert (stored.department_ids, stored.classification) == ([other], "confidential")
+    # The chunks have not moved: the caller must hear about it, the saved tags stay.
+    with pytest.raises(service.RetagNotQueued):
+        await service.update_access(env.repo, ADMIN, doc, new, FakeNotifier(fail=True))
+    with pytest.raises(service.NotFoundError):
+        await service.update_access(env.repo, ADMIN, uuid.uuid4(), new, n)

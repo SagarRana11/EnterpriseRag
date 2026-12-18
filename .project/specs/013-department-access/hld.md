@@ -32,7 +32,7 @@ Org-wide documents are Public only. Unassigned is Super Admin only (Q17).
 - `provision_department`: create collection + payload indexes on department create (Q13).
 - `retag_document`: on department change, delete chunks from old collections and copy to new ones; classification change is an in-place payload update (Q28).
 - `migrate_chunks_to_unassigned`: one-off scroll-and-upsert copy of the `chunks` collection into Unassigned, no re-embedding (Q27). Dropping the old collection needs separate owner approval.
-- `purge_department`: hard delete after double confirmation; archive (soft delete) only hides it from scope (Q13).
+- `purge_department`: deletes the collection and memberships and soft-deletes the department's own documents (D-0130) after double confirmation; archive (soft delete) only hides it from scope (Q13).
 
 ## Data flow
 1. Upload → access check → document row (departments, classification) → parse → chunk → embed once → upsert to each department collection.

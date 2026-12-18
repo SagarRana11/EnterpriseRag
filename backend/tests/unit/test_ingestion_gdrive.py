@@ -27,6 +27,7 @@ from app.modules.ingestion.models import (
 from app.modules.ingestion.service import ConflictError, NotFoundError
 from tests.unit.auth_fakes import sync
 from tests.unit.ingestion_fakes import (
+    ACCESS,
     FakeDrive,
     FakeEnqueuer,
     FakeGdriveRepo,
@@ -39,6 +40,7 @@ from tests.unit.ingestion_fakes import (
 
 KEY = Fernet.generate_key().decode()
 TENANT = uuid.uuid4()
+ACCESS_JSON = ACCESS.model_dump(mode="json")
 ADMIN = CurrentUser(
     id=uuid.uuid4(),
     tenant_id=TENANT,
@@ -79,7 +81,13 @@ class World:
         )
         self.repo.connections[tenant] = c
         f = GdriveFolder(
-            id=uuid.uuid4(), tenant_id=tenant, connection_id=c.id, folder_id=ROOT, name="Root"
+            id=uuid.uuid4(),
+            tenant_id=tenant,
+            connection_id=c.id,
+            folder_id=ROOT,
+            name="Root",
+            department_ids=list(ACCESS.department_ids),
+            classification="internal",
         )
         self.repo.folder_rows[f.id] = f
         return c
@@ -350,21 +358,21 @@ async def test_fr_ing_13_add_folder_verifies_in_drive(w: World) -> None:
     w.connect()
     w.drive.folder_node("newFolder")
 
-    out = await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, " newFolder ")
+    out = await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, " newFolder ", ACCESS)
 
     assert (out.folder_id, out.name) == ("newFolder", "name-newFolder")
     with pytest.raises(ConflictError):
-        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, "newFolder")
+        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, "newFolder", ACCESS)
     with pytest.raises(NotFoundError):
-        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, "absent")
+        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, "absent", ACCESS)
     with pytest.raises(NotFoundError):
-        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, "x' or '1'='1")
+        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, "x' or '1'='1", ACCESS)
 
 
 @sync
 async def test_fr_ing_13_add_folder_needs_active_connection(w: World) -> None:
     with pytest.raises(connectors.ConnectorUnavailableError):
-        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, ROOT)
+        await connectors.add_folder(w.repo, w.cipher, w.factory, ADMIN, ROOT, ACCESS)
 
 
 @sync
@@ -508,7 +516,13 @@ async def test_fr_ing_15_disconnect_mid_sync_stops_next_folders(w: World) -> Non
     w.connect()
     c = w.repo.connections[TENANT]
     second = GdriveFolder(
-        id=uuid.uuid4(), tenant_id=TENANT, connection_id=c.id, folder_id="second", name="S"
+        id=uuid.uuid4(),
+        tenant_id=TENANT,
+        connection_id=c.id,
+        folder_id="second",
+        name="S",
+        department_ids=list(ACCESS.department_ids),
+        classification="internal",
     )
     w.repo.folder_rows[second.id] = second
     drive = _DisconnectingDrive(w)
@@ -602,11 +616,11 @@ async def test_d_0060_browse_errors(w: World) -> None:
 async def test_d_0060_request_import_enqueues_deduped_ids(w: World) -> None:
     q = FakeSyncEnqueuer()
     with pytest.raises(connectors.ConnectorUnavailableError):
-        await connectors.request_import(w.repo, q, ADMIN, ["f1"])
+        await connectors.request_import(w.repo, q, ADMIN, ["f1"], ACCESS)
     w.connect()
     with pytest.raises(NotFoundError):
-        await connectors.request_import(w.repo, q, ADMIN, ["bad id'"])
-    await connectors.request_import(w.repo, q, ADMIN, ["f1", "f2", "f1"])
+        await connectors.request_import(w.repo, q, ADMIN, ["bad id'"], ACCESS)
+    await connectors.request_import(w.repo, q, ADMIN, ["f1", "f2", "f1"], ACCESS)
     assert q.imports == [(TENANT, ["f1", "f2"])]
 
 
@@ -617,13 +631,13 @@ async def test_d_0060_import_files_through_sync_path(w: World) -> None:
     w.add("elsewhere", drive_file("p1", "a.png", b"x", mime="image/png"), b"x")
     w.add("elsewhere", w.drive.folder_node("sub1"), b"")
 
-    result = await connectors.import_files(w.deps(), TENANT, ["f1", "p1", "sub1", "nope"])
+    result = await connectors.import_files(w.deps(), TENANT, ["f1", "p1", "sub1", "nope"], ACCESS)
 
     assert result is not None
     assert (result.created, result.skipped, result.failed) == (1, 2, 1)
     assert {d.source_ref for d in w.repo.documents.values()} == {"f1"}
     assert len(w.queue.jobs) == 1
-    again = await connectors.import_files(w.deps(), TENANT, ["f1"])
+    again = await connectors.import_files(w.deps(), TENANT, ["f1"], ACCESS)
     assert again is not None and again.unchanged == 1
 
 
@@ -638,8 +652,13 @@ async def test_d_0060_import_job(w: World) -> None:
         "gdrive_cipher": w.cipher,
         "drive_factory": w.factory,
     }
-    out = await jobs.gdrive_import(ctx, str(TENANT), ["f1"], repo=w.repo)
+    out = await jobs.gdrive_import(ctx, str(TENANT), ["f1"], ACCESS_JSON, repo=w.repo)
     assert isinstance(out, dict) and out["created"] == 1
-    assert await jobs.gdrive_import(ctx, str(uuid.uuid4()), ["f1"], repo=w.repo) == "not_connected"
+    assert (
+        await jobs.gdrive_import(ctx, str(uuid.uuid4()), ["f1"], ACCESS_JSON, repo=w.repo)
+        == "not_connected"
+    )
     ctx["settings"] = _settings(enabled=False)
-    assert await jobs.gdrive_import(ctx, str(TENANT), ["f1"], repo=w.repo) == "disabled"
+    assert (
+        await jobs.gdrive_import(ctx, str(TENANT), ["f1"], ACCESS_JSON, repo=w.repo) == "disabled"
+    )

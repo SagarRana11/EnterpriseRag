@@ -15,6 +15,7 @@ from app import main
 from app.core.config import load_settings
 from app.modules.agent.service import AgentService
 from app.modules.conversation.service import ConversationService
+from tests.integration.access_live import departments
 from tests.integration.test_auth_schema_live import CFG
 from tests.integration.test_retrieval_api_live import _portal, _reset_login_limit
 from tests.unit.agent_fakes import FakeSearch, make_hit
@@ -147,3 +148,71 @@ def test_ac_agt_06_llm_down_stream_has_error_and_stored_outcome(client: TestClie
     assert c.get(f"/admin/conversations/{cid}/messages/{mid}/citations").json()["outcome"] == (
         "llm_unavailable"
     )
+
+
+# --- Spec 013: department scope on chat (AC-ACC-06, AC-ACC-09, AC-ACC-11) ----------------------
+def test_ac_acc_11_turn_is_scoped_and_only_super_admin_reads_others_chats(
+    client: TestClient,
+) -> None:
+    c = client
+    hit = make_hit("24 days")
+    search = FakeSearch([hit])
+    _wire(FakeLLM(json_replies=['{"intent":"knowledge"}'], replies=[ANSWER]), search)
+    depts = departments(c)
+    hit.citation.department_id = depts["hr"]
+    user = _user(c, "lead@example.com")
+    me = c.get("/auth/me", headers=user).json()["id"]
+    put = c.put(f"/departments/{depts['hr']}/members", json={"user_id": me, "role": "dept_admin"})
+    assert put.status_code == 200, put.text
+    cid = c.post("/conversations", headers=user).json()["id"]
+    url = f"/conversations/{cid}/messages"
+
+    # A department the user is not in: refused, nothing searched (BR-ACC-01).
+    outside = c.post(
+        url, json={"content": "q", "departments": [str(depts["payments"])]}, headers=user
+    )
+    assert outside.status_code == 403 and search.filters == []
+
+    res = c.post(url, json={"content": "How much leave?"}, headers=user)
+    assert res.status_code == 200, res.text
+    (filters,) = search.filters
+    assert set(filters.scope.department_ids) == {depts["hr"], depts["org-wide"]}  # Q15 default
+    mid = _events(res.text)[-1][1]["message_id"]
+
+    # BR-ACC-05: a Dept Admin cannot read other users' chats; the Super Admin can, audited.
+    assert c.get("/admin/conversations", headers=user).status_code == 403
+    assert c.get(f"/admin/conversations/{cid}/messages", headers=user).status_code == 403
+    listed = c.get("/admin/conversations")
+    assert listed.status_code == 200 and cid in listed.text
+    read = c.get(f"/admin/conversations/{cid}/messages")
+    assert read.status_code == 200 and "How much leave?" in read.text
+    cites = c.get(f"/admin/conversations/{cid}/messages/{mid}/citations").json()["citations"]
+    assert cites[0]["department_id"] == str(depts["hr"]) and cites[0]["text"] == "24 days"
+
+    events = c.get("/admin/security-events", params={"rail": "access"}).json()["items"]
+    kinds = {(e["refs"]["kind"], e["verdict"]) for e in events}
+    assert {("admin_chat_read", "audit"), ("access_denied", "deny")} <= kinds
+
+    # FR-ACC-05 (D-0130): a Super Admin turn with no departments named stays in own
+    # departments plus Org-wide; the whole firm needs "all".
+    own = c.post("/conversations").json()["id"]
+    _wire(FakeLLM(json_replies=['{"intent":"knowledge"}'], replies=[ANSWER]), search)
+    assert c.post(f"/conversations/{own}/messages", json={"content": "Leave?"}).status_code == 200
+    assert set(search.filters[-1].scope.department_ids) == {depts["org-wide"]}
+    _wire(FakeLLM(json_replies=['{"intent":"knowledge"}'], replies=[ANSWER]), search)
+    wide = c.post(
+        f"/conversations/{own}/messages", json={"content": "Leave?", "departments": "all"}
+    )
+    assert wide.status_code == 200
+    assert set(search.filters[-1].scope.department_ids) == set(depts.values())
+
+    # AC-ACC-06 / AC-ACC-09: once HR is archived it is in nobody's scope, so the saved
+    # citation comes back restricted (no text), and the user's next turn searches Org-wide only.
+    archived = c.post(f"/admin/departments/{depts['hr']}/archive")
+    assert archived.status_code == 200 and archived.json()["status"] == "archived", archived.text
+    cites = c.get(f"/admin/conversations/{cid}/messages/{mid}/citations").json()["citations"]
+    assert cites == [{"n": 1, "department_id": str(depts["hr"]), "restricted": True}]
+    _wire(FakeLLM(json_replies=['{"intent":"knowledge"}'], replies=[ANSWER]), search)
+    again = c.post(url, json={"content": "And sick leave?"}, headers=user)
+    assert again.status_code == 200
+    assert set(search.filters[-1].scope.department_ids) == {depts["org-wide"]}

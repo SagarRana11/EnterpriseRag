@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from app.modules.access.schemas import Classification
+
 SourceName = Literal["upload", "gdrive"]
 StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", "rejected"]
 
@@ -46,6 +48,8 @@ class DocumentOut(BaseModel):
     id: uuid.UUID
     title: str
     source: SourceName
+    department_ids: list[uuid.UUID]
+    classification: Classification
     active_version_id: uuid.UUID | None
     latest_version: VersionOut | None
     created_by: uuid.UUID
@@ -125,8 +129,26 @@ class ReadyVersionRef(BaseModel):
     changed_at: datetime
 
 
+class DocumentAccess(BaseModel):
+    """FR-ACC-07: where a live document belongs and how it is classified."""
+
+    department_ids: list[uuid.UUID]
+    classification: Classification
+
+
+class DocumentAccessIn(BaseModel):
+    """Body of `PATCH /documents/{id}/access` (FR-ACC-15)."""
+
+    department_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+    classification: Classification
+
+
 class ActiveParsed(BaseModel):
     """Parsed output of a document's active version, for chunking (FR-ING-16)."""
+
+    # FR-ACC-09: chunking writes the chunks to these departments' collections.
+    department_ids: list[uuid.UUID] = Field(default_factory=list)
+    classification: Classification = Classification.INTERNAL
 
     document_id: uuid.UUID
     version_id: uuid.UUID
@@ -151,12 +173,16 @@ class GdriveConnectionOut(BaseModel):
 
 class GdriveFolderIn(BaseModel):
     folder_id: str
+    department_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+    classification: Classification = Classification.INTERNAL
 
 
 class GdriveFolderOut(BaseModel):
     id: uuid.UUID
     folder_id: str
     name: str
+    department_ids: list[uuid.UUID]
+    classification: Classification
     last_synced_at: datetime | None
 
 
@@ -177,6 +203,8 @@ class GdriveImportIn(BaseModel):
     file_ids: list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{1,200}$")]] = Field(
         min_length=1, max_length=50
     )
+    department_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+    classification: Classification = Classification.INTERNAL
 
 
 class SyncAccepted(BaseModel):

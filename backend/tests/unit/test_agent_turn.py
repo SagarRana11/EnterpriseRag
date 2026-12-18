@@ -3,6 +3,7 @@
 
 import uuid
 
+from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.agent import prompts
 from app.modules.agent.schemas import (
     AgentEvent,
@@ -184,3 +185,29 @@ async def test_control_calls_use_fast_llm_answer_uses_main() -> None:
     assert len(fast.calls) == 1 and fast.calls[0][0] == "json"
     assert len(main.calls) == 1 and main.calls[0][0] == "stream"
     assert _done(events).outcome == Outcome.ANSWERED
+
+
+@sync
+async def test_fr_acc_12_l1_search_runs_inside_the_turn_scope_and_cites_the_department() -> None:
+    dept = uuid.uuid4()
+    scope = Scope(
+        entries=(ScopeEntry(department_id=dept, classifications=(Classification.PUBLIC,)),)
+    )
+    hit = make_hit("Staff get 24 days of leave.")
+    hit.citation.department_id = dept
+    llm = FakeLLM(
+        json_replies=[_intent("knowledge")],
+        replies=["Staff get 24 days [1].\n<<OUTCOME: answered>>"],
+    )
+    search = FakeSearch([hit])
+    events = await _run(llm, search, TurnInput(tenant_id=T, message="How much leave?", scope=scope))
+    assert [f.scope for f in search.filters] == [scope]
+    assert [c.department_id for c in _done(events).citations] == [dept]  # FR-ACC-13
+    # No scope on the turn: the search is still made with an empty one (NFR-ACC-02).
+    bare = FakeSearch([])
+    await _run(
+        FakeLLM(json_replies=[_intent("knowledge")], replies=["x"]),
+        bare,
+        TurnInput(tenant_id=T, message="q"),
+    )
+    assert [f.scope for f in bare.filters] == [Scope()]

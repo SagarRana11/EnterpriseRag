@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
 from typing import BinaryIO
 
+from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.ingestion.gdrive import (
     FOLDER_MIME,
     DriveFile,
@@ -24,7 +25,7 @@ from app.modules.ingestion.models import (
 )
 from app.modules.ingestion.redaction import Redacted
 from app.modules.ingestion.scanners import ScannerUnavailableError, ScanResult
-from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
+from app.modules.ingestion.schemas import DocumentAccess, ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import CHUNK, ObjectNotFoundError
 
 
@@ -59,6 +60,12 @@ class FakeObjectStore:
         return key in self.objects
 
 
+# Spec 013: the department every test document belongs to unless a test says otherwise.
+DEPT = uuid.UUID("00000000-0000-0000-0000-0000000000d1")
+ACCESS = DocumentAccess(department_ids=[DEPT], classification=Classification.INTERNAL)
+SCOPE = Scope(entries=(ScopeEntry(department_id=DEPT, classifications=tuple(Classification)),))
+
+
 class FakeIngestionRepo:
     """In-memory IngestionRepository; enforces tenant filtering and soft delete like SQL."""
 
@@ -75,6 +82,11 @@ class FakeIngestionRepo:
 
     async def add_document(self, document: Document) -> None:
         self._stamp(document)
+        # Server defaults of the real table.
+        if document.department_ids is None:
+            document.department_ids = []
+        if document.classification is None:
+            document.classification = "internal"
         self.documents[document.id] = document
 
     async def add_version(self, version: DocumentVersion) -> None:
@@ -272,6 +284,10 @@ class FakeGdriveRepo(FakeIngestionRepo):
         return [f for f in self.folder_rows.values() if f.tenant_id == tenant_id]
 
     async def add_folder(self, folder: GdriveFolder) -> None:
+        if folder.department_ids is None:
+            folder.department_ids = [DEPT]
+        if folder.classification is None:
+            folder.classification = "internal"
         self.folder_rows[folder.id] = folder
 
     async def folder(self, tenant_id: uuid.UUID, folder_row_id: uuid.UUID) -> GdriveFolder | None:
@@ -428,5 +444,8 @@ class FakeSyncEnqueuer:
     async def enqueue_sync(self, tenant_id: uuid.UUID) -> None:
         self.tenants.append(tenant_id)
 
-    async def enqueue_import(self, tenant_id: uuid.UUID, file_ids: list[str]) -> None:
+    async def enqueue_import(
+        self, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
+    ) -> None:
         self.imports.append((tenant_id, file_ids))
+        self.import_access = access

@@ -6092,52 +6092,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       .focus-chip[data-explaining="true"] { overflow: hidden; }
     }
   </style>
-  <style id="code-analysis-entry-style">
-    /* The Code Analysis entry in the diagram toolbar: the static information
-       button, the live launcher before a run and the layer toggle after it
-       (#btn-bauify, overlay.js). It sits before Export, drawn as its own capsule
-       like the tool group, so Export stays the one primary action at the end. */
-    .toolbar .analysis-entry { padding-inline: 0.75rem 0.8rem; color: var(--text); }
-    .toolbar .analysis-entry::before {
-      inset: 0.25rem 0;
-      border: 1px solid color-mix(in srgb, var(--panel-border) 85%, transparent);
-      border-radius: 0.6875rem;
-      background: color-mix(in srgb, var(--panel) 78%, transparent);
-      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 8px 20px -14px rgba(15, 23, 42, 0.22);
-      backdrop-filter: blur(12px);
-    }
-    .toolbar .analysis-entry:hover::before,
-    .toolbar .analysis-entry[aria-expanded="true"]::before { background: color-mix(in srgb, var(--text) 6%, var(--panel)); }
-    .toolbar .analysis-entry[aria-pressed="true"]::before {
-      border-color: color-mix(in srgb, var(--backend-stroke, #34D399) 55%, transparent);
-      background: color-mix(in srgb, var(--backend-stroke, #34D399) 14%, var(--panel));
-    }
-    .toolbar .analysis-entry:disabled { cursor: default; color: var(--text-muted); }
-    .toolbar .analysis-entry[aria-busy="true"] { cursor: progress; }
-    .analysis-entry-icon {
-      width: 0.95rem; height: 0.95rem; flex: 0 0 auto; background: currentColor;
-      -webkit-mask: var(--analysis-entry-icon) center / contain no-repeat;
-      mask: var(--analysis-entry-icon) center / contain no-repeat;
-      --analysis-entry-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 12h4l3-8 4 16 3-8h4'/%3E%3C/svg%3E");
-    }
-    .analysis-entry[aria-pressed="true"] .analysis-entry-icon { color: var(--backend-stroke, #34D399); }
-    .analysis-entry[aria-busy="true"] .analysis-entry-icon {
-      --analysis-entry-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M12 3a9 9 0 1 0 9 9'/%3E%3C/svg%3E");
-      animation: analysis-entry-spin 0.9s linear infinite;
-    }
-    @keyframes analysis-entry-spin { to { transform: rotate(360deg); } }
-    @media (prefers-reduced-motion: reduce) { .analysis-entry[aria-busy="true"] .analysis-entry-icon { animation: none; } }
-    /* The finding count is generated content, so the button's text stays its label. */
-    .analysis-entry[data-count]::after {
-      content: attr(data-count);
-      min-width: 1.25rem; padding: 0.0625rem 0.375rem; box-sizing: border-box;
-      border-radius: 999px; text-align: center;
-      font-size: 0.6875rem; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1rem;
-      color: var(--text-muted); background: color-mix(in srgb, var(--text) 9%, transparent);
-    }
-    .analysis-entry[aria-pressed="true"][data-count]::after { color: var(--text); background: color-mix(in srgb, var(--backend-stroke, #34D399) 22%, transparent); }
-    .analysis-entry[data-tone="error"][data-count]::after { color: #fff; background: #E11D48; }
-  </style>
 <script type="application/json" id="archify-software-notices">"NOTICE\nArchify\nCopyright (c) 2026 tt-a1i (Archify)\nCopyright (c) 2025 Cocoon AI\n\nArchify is distributed under the Apache License, Version 2.0 (LICENSE),\nexcept where a file, package manifest, or third-party notice specifies otherwise.\nThe separately versioned DeepSeek Harness adapter remains MIT; its bundled\nSkill retains the license of the immutable source selected in release.json.\n\nCode and contributions received under the MIT License through pre-transition\ncommit 82c7e0f089a02a4d514714adf37dc2061682da5f remain available under their\noriginal terms. Previously published releases keep their existing licenses. The complete historical MIT\ncopyright and permission notice is preserved in LICENSE-MIT. This transition\ndoes not revoke existing MIT grants or assert a new patent grant on behalf\nof historical contributors.\n\nArchify originated from Cocoon-AI/architecture-diagram-generator:\nhttps://github.com/Cocoon-AI/architecture-diagram-generator\n\nThird-party components retain their own licenses; see THIRD_PARTY_NOTICES.md\nand the license files beside those components. Names and logos do not imply\nofficial endorsement, and the software license grants no general trademark\npermission.\n\nThese software licenses cover Archify's embedded runtime and templates, not\nownership of a user's authored content, business data, or source repository.\n\nLICENSE\n\n                                 Apache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n   1. Definitions.\n\n      \"License\" shall mean the terms and conditions for use, reproduction,\n      and distribution as defined by Sections 1 through 9 of this document.\n\n      \"Licensor\" shall mean the copyright owner or entity authorized by\n      the copyright owner that is granting the License.\n\n      \"Legal Entity\" shall mean the union of the acting entity and all\n      other entities that control, are controlled by, or are under common\n      control with that entity. For the purposes of this definition,\n      \"control\" means (i) the power, direct or indirect, to cause the\n      direction or management of such entity, whether by contract or\n      otherwise, or (ii) ownership of fifty percent (50%) or more of the\n      outstanding shares, or (iii) beneficial ownership of such entity.\n\n      \"You\" (or \"Your\") shall mean an individual or Legal Entity\n      exercising permissions granted by this License.\n\n      \"Source\" form shall mean the preferred form for making modifications,\n      including but not limited to software source code, documentation\n      source, and configuration files.\n\n      \"Object\" form shall mean any form resulting from mechanical\n      transformation or translation of a Source form, including but\n      not limited to compiled object code, generated documentation,\n      and conversions to other media types.\n\n      \"Work\" shall mean the work of authorship, whether in Source or\n      Object form, made available under the License, as indicated by a\n      copyright notice that is included in or attached to the work\n      (an example is provided in the Appendix below).\n\n      \"Derivative Works\" shall mean any work, whether in Source or Object\n      form, that is based on (or derived from) the Work and for which the\n      editorial revisions, annotations, elaborations, or other modifications\n      represent, as a whole, an original work of authorship. For the purposes\n      of this License, Derivative Works shall not include works that remain\n      separable from, or merely link (or bind by name) to the interfaces of,\n      the Work and Derivative Works thereof.\n\n      \"Contribution\" shall mean any work of authorship, including\n      the original version of the Work and any modifications or additions\n      to that Work or Derivative Works thereof, that is intentionally\n      submitted to Licensor for inclusion in the Work by the copyright owner\n      or by an individual or Legal Entity authorized to submit on behalf of\n      the copyright owner. For the purposes of this definition, \"submitted\"\n      means any form of electronic, verbal, or written communication sent\n      to the Licensor or its representatives, including but not limited to\n      communication on electronic mailing lists, source code control systems,\n      and issue tracking systems that are managed by, or on behalf of, the\n      Licensor for the purpose of discussing and improving the Work, but\n      excluding communication that is conspicuously marked or otherwise\n      designated in writing by the copyright owner as \"Not a Contribution.\"\n\n      \"Contributor\" shall mean Licensor and any individual or Legal Entity\n      on behalf of whom a Contribution has been received by Licensor and\n      subsequently incorporated within the Work.\n\n   2. Grant of Copyright License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      copyright license to reproduce, prepare Derivative Works of,\n      publicly display, publicly perform, sublicense, and distribute the\n      Work and such Derivative Works in Source or Object form.\n\n   3. Grant of Patent License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      (except as stated in this section) patent license to make, have made,\n      use, offer to sell, sell, import, and otherwise transfer the Work,\n      where such license applies only to those patent claims licensable\n      by such Contributor that are necessarily infringed by their\n      Contribution(s) alone or by combination of their Contribution(s)\n      with the Work to which such Contribution(s) was submitted. If You\n      institute patent litigation against any entity (including a\n      cross-claim or counterclaim in a lawsuit) alleging that the Work\n      or a Contribution incorporated within the Work constitutes direct\n      or contributory patent infringement, then any patent licenses\n      granted to You under this License for that Work shall terminate\n      as of the date such litigation is filed.\n\n   4. Redistribution. You may reproduce and distribute copies of the\n      Work or Derivative Works thereof in any medium, with or without\n      modifications, and in Source or Object form, provided that You\n      meet the following conditions:\n\n      (a) You must give any other recipients of the Work or\n          Derivative Works a copy of this License; and\n\n      (b) You must cause any modified files to carry prominent notices\n          stating that You changed the files; and\n\n      (c) You must retain, in the Source form of any Derivative Works\n          that You distribute, all copyright, patent, trademark, and\n          attribution notices from the Source form of the Work,\n          excluding those notices that do not pertain to any part of\n          the Derivative Works; and\n\n      (d) If the Work includes a \"NOTICE\" text file as part of its\n          distribution, then any Derivative Works that You distribute must\n          include a readable copy of the attribution notices contained\n          within such NOTICE file, excluding those notices that do not\n          pertain to any part of the Derivative Works, in at least one\n          of the following places: within a NOTICE text file distributed\n          as part of the Derivative Works; within the Source form or\n          documentation, if provided along with the Derivative Works; or,\n          within a display generated by the Derivative Works, if and\n          wherever such third-party notices normally appear. The contents\n          of the NOTICE file are for informational purposes only and\n          do not modify the License. You may add Your own attribution\n          notices within Derivative Works that You distribute, alongside\n          or as an addendum to the NOTICE text from the Work, provided\n          that such additional attribution notices cannot be construed\n          as modifying the License.\n\n      You may add Your own copyright statement to Your modifications and\n      may provide additional or different license terms and conditions\n      for use, reproduction, or distribution of Your modifications, or\n      for any such Derivative Works as a whole, provided Your use,\n      reproduction, and distribution of the Work otherwise complies with\n      the conditions stated in this License.\n\n   5. Submission of Contributions. Unless You explicitly state otherwise,\n      any Contribution intentionally submitted for inclusion in the Work\n      by You to the Licensor shall be under the terms and conditions of\n      this License, without any additional terms or conditions.\n      Notwithstanding the above, nothing herein shall supersede or modify\n      the terms of any separate license agreement you may have executed\n      with Licensor regarding such Contributions.\n\n   6. Trademarks. This License does not grant permission to use the trade\n      names, trademarks, service marks, or product names of the Licensor,\n      except as required for reasonable and customary use in describing the\n      origin of the Work and reproducing the content of the NOTICE file.\n\n   7. Disclaimer of Warranty. Unless required by applicable law or\n      agreed to in writing, Licensor provides the Work (and each\n      Contributor provides its Contributions) on an \"AS IS\" BASIS,\n      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n      implied, including, without limitation, any warranties or conditions\n      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n      PARTICULAR PURPOSE. You are solely responsible for determining the\n      appropriateness of using or redistributing the Work and assume any\n      risks associated with Your exercise of permissions under this License.\n\n   8. Limitation of Liability. In no event and under no legal theory,\n      whether in tort (including negligence), contract, or otherwise,\n      unless required by applicable law (such as deliberate and grossly\n      negligent acts) or agreed to in writing, shall any Contributor be\n      liable to You for damages, including any direct, indirect, special,\n      incidental, or consequential damages of any character arising as a\n      result of this License or out of the use or inability to use the\n      Work (including but not limited to damages for loss of goodwill,\n      work stoppage, computer failure or malfunction, or any and all\n      other commercial damages or losses), even if such Contributor\n      has been advised of the possibility of such damages.\n\n   9. Accepting Warranty or Additional Liability. While redistributing\n      the Work or Derivative Works thereof, You may choose to offer,\n      and charge a fee for, acceptance of support, warranty, indemnity,\n      or other liability obligations and/or rights consistent with this\n      License. However, in accepting such obligations, You may act only\n      on Your own behalf and on Your sole responsibility, not on behalf\n      of any other Contributor, and only if You agree to indemnify,\n      defend, and hold each Contributor harmless for any liability\n      incurred by, or claims asserted against, such Contributor by reason\n      of your accepting any such warranty or additional liability.\n\n   END OF TERMS AND CONDITIONS\n\n   APPENDIX: How to apply the Apache License to your work.\n\n      To apply the Apache License to your work, attach the following\n      boilerplate notice, with the fields enclosed by brackets \"[]\"\n      replaced with your own identifying information. (Don't include\n      the brackets!)  The text should be enclosed in the appropriate\n      comment syntax for the file format. We also recommend that a\n      file or class name and description of purpose be included on the\n      same \"printed page\" as the copyright notice for easier\n      identification within third-party archives.\n\n   Copyright [yyyy] [name of copyright owner]\n\n   Licensed under the Apache License, Version 2.0 (the \"License\");\n   you may not use this file except in compliance with the License.\n   You may obtain a copy of the License at\n\n       http://www.apache.org/licenses/LICENSE-2.0\n\n   Unless required by applicable law or agreed to in writing, software\n   distributed under the License is distributed on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\n   See the License for the specific language governing permissions and\n   limitations under the License.\n\nLICENSE-MIT\nMIT License\n\nCopyright (c) 2026 tt-a1i (Archify)\nCopyright (c) 2025 Cocoon AI\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.\n\nTHIRD_PARTY_NOTICES.md\n# Third-party notices\n\nArchify includes optional vector data for third-party brand marks. These marks\nare provided only to identify technologies and services in user-authored\ndiagrams. Their inclusion does not imply sponsorship, endorsement, partnership,\nor affiliation with Archify.\n\nArchify's license and historical MIT grants are described in LICENSE, NOTICE,\nand LICENSE-MIT. The software license does not\nreplace the copyright licenses, trademark policies, or brand guidelines that\napply to third-party marks. Users are responsible for confirming that their\nparticular use is permitted.\n\n## Simple Icons\n\nMost of the built-in vector paths and their metadata were generated from\n[Simple Icons 16.28.0](https://github.com/simple-icons/simple-icons/tree/16.28.0).\nSimple Icons makes its collection work available under\n[CC0 1.0 Universal](https://github.com/simple-icons/simple-icons/blob/16.28.0/LICENSE.md).\n\nAs Simple Icons explains in its\n[disclaimer](https://github.com/simple-icons/simple-icons/blob/16.28.0/DISCLAIMER.md),\nCC0 for the collection does not mean that every underlying icon is CC0. License\nand brand-guideline metadata may be incomplete or change over time. The absence\nof an individual license entry is not a grant of permission.\n\nArchify embeds the selected icons as vector-path data and may render them in a\nuser-selected color. The following individual licenses were recorded in the\npinned Simple Icons 16.28.0 metadata:\n\n| Mark | Recorded source | Recorded license | Archify treatment |\n|---|---|---|---|\n| Angular | [Angular press kit](https://angular.dev/press-kit) | [`CC-BY-4.0`](https://creativecommons.org/licenses/by/4.0/) | Embedded as vector-path data; color may be changed by the authored diagram. |\n| Apache Airflow | [Apache logos](https://apache.org/logos) | [`Apache-2.0`](https://www.apache.org/licenses/LICENSE-2.0) | Embedded as vector-path data; Apache trademarks remain subject to the [ASF trademark policy](https://www.apache.org/foundation/marks/). |\n| Apache Kafka | [Apache logos](https://apache.org/logos) | [`Apache-2.0`](https://www.apache.org/licenses/LICENSE-2.0) | Embedded as vector-path data; Apache trademarks remain subject to the [ASF trademark policy](https://www.apache.org/foundation/marks/). |\n| .NET | [.NET brand repository](https://github.com/dotnet/brand/blob/c7d0f51b8ec59531332d05fb27a5b758a7a3d689/logo/dotnet-logo.svg) | [`CC0-1.0`](https://creativecommons.org/publicdomain/zero/1.0/) | Embedded as vector-path data; color may be changed by the authored diagram. |\n| JavaScript | [JS community logo](https://github.com/voodootikigod/logo.js/blob/1544bdeed6d618a6cfe4f0650d04ab8d9cfa76d9/js.svg) | [`MIT`](https://github.com/voodootikigod/logo.js/blob/1544bdeed6d618a6cfe4f0650d04ab8d9cfa76d9/LICENSE) | Embedded as vector-path data; color may be changed by the authored diagram. |\n| Jenkins | [Jenkins artwork source](https://get.jenkins.io/art/) | [`CC-BY-SA-3.0`](https://creativecommons.org/licenses/by-sa/3.0/) | Embedded as vector-path data; color may be changed by the authored diagram. Jenkins retains its trademark rights. |\n| Rust | [Rust project](https://www.rust-lang.org) | [`CC-BY-SA-4.0`](https://creativecommons.org/licenses/by-sa/4.0/) | Embedded as vector-path data; color may be changed by the authored diagram. See the [Rust media guide](https://www.rust-lang.org/policies/media-guide). |\n| Vue.js | [Vue logo source](https://github.com/vuejs/art/blob/a1c78b74569b70a25300925b4eacfefcc143b8f6/logo.svg) | [`CC-BY-NC-SA-4.0`](https://creativecommons.org/licenses/by-nc-sa/4.0/) | Embedded as vector-path data; color may be changed by the authored diagram. The non-commercial and share-alike conditions remain applicable; see the [Vue artwork terms](https://github.com/vuejs/art/blob/a1c78b74569b70a25300925b4eacfefcc143b8f6/README.md). |\n\nThe source, guideline, and known license fields for every packaged mark are\npreserved in `renderers/shared/generated-brand-marks.mjs`.\n\n## OpenAI mark\n\nThe OpenAI vector path is recorded from the\n[OpenAI brand guidelines](https://openai.com/brand/), not from Simple Icons.\nUse remains subject to those current guidelines and any applicable trademark\nrights. Its inclusion does not state or imply endorsement by OpenAI.\n\n## JetBrains Mono\n\nDelivered Archify viewer artifacts embed the JetBrains Mono variable font\nsubsets served by Google Fonts. For characters covered by these subsets, font\nselection does not depend on a network request or a locally installed copy.\nUncovered characters (including CJK) still use the system fallback stack;\nbrowser and operating-system rasterization can differ.\nJetBrains Mono is maintained at\n[github.com/JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono)\nand is distributed under the SIL Open Font License 1.1. The complete license\ntext is preserved in `assets/JetBrainsMono-OFL.txt` in the packaged Skill and\nin the font CSS carried by standalone HTML and SVG exports.\n\n## Pele\n\nThe explainer renders Mermaid chart fences with an unmodified subset of\n[Pele 1.3.0](https://github.com/obsidianmd/pele), copyright (c) 2026 kepano,\ndistributed under the MIT License. The subset and its license text are in\n`explainer/vendor/pele/` in the packaged Skill. Charts are rendered to static\nSVG when a page is built; delivered pages contain no Pele code.\n\n## No additional rights granted\n\nBrand names, logos, and trademarks remain the property of their respective\nowners. This notice records provenance and known terms; it does not grant rights\nthat Archify does not hold, and it does not state that every packaged mark has\nbeen cleared for every commercial, promotional, or redistributive use.\n\n## Story HTML parser\n\nThe Node story scanner and builder include parse5 7.3.0 (MIT) and entities\n6.0.1 (BSD-2-Clause), bundled into `story/vendor/html-parser.mjs`. The parser is\nnot embedded in generated HTML. Pinned sources, rebuild instructions and the\ncomplete licenses are in `story/vendor/`.\n\n## Code Analysis external diagnostics\n\nThe Code Analysis module includes the unmodified\n[OASIS SARIF 2.1.0 schema](https://github.com/oasis-tcs/sarif-spec/blob/1742a253eb654bf8a4ed7c60eaef7412b2c23553/sarif-2.1/schema/sarif-schema-2.1.0.json)\nfrom revision `1742a253`. Its repository content is governed by the\n[OASIS license terms and policies](https://github.com/oasis-tcs/sarif-spec/blob/1742a253eb654bf8a4ed7c60eaef7412b2c23553/LICENSE.md),\nincluding RF on RAND Terms Mode. The original terms are preserved in\n`modules/code-analysis/import/vendor/OASIS-LICENSE.md` in the packaged Skill.\n\nThe line-context fingerprint algorithm is adapted from\n[github/codeql-action](https://github.com/github/codeql-action/blob/592d162ba3b2f5a3411d2cbf01df9f82c492f269/src/fingerprints.ts),\nrevision `592d162b`, copyright (c) 2020 GitHub, under the MIT License.\nThe complete license is preserved in\n`modules/code-analysis/import/vendor/CODEQL-LICENSE.txt` in the packaged Skill.\n\n## Code Analysis Atlas 3D\n\nThe Atlas 3D view includes the unmodified minified build of\n[three.js](https://github.com/mrdoob/three.js) r128 (`three@0.128.0` on npm,\n`build/three.min.js`), copyright 2010-2021 three.js authors, under the MIT\nLicense. It is embedded in the analysis page and runs only when Atlas 3D is\nopened. The complete license is preserved in\n`modules/code-analysis/overlay/vendor/THREE-LICENSE.txt` in the packaged Skill."</script>
 </head>
 <body>
@@ -6204,11 +6158,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       <span id="present-label">Present</span>
     </button>
     </div>
-    <button id="code-analysis-info" class="analysis-entry" type="button"
-            aria-haspopup="dialog" aria-expanded="false" aria-controls="code-analysis-dialog">
-      <span class="analysis-entry-icon" aria-hidden="true"></span>
-      <span>Code Analysis</span>
-    </button>
     <div class="export-wrap">
       <button id="btn-export" type="button"
               title="Export diagram (E)"
@@ -6266,12 +6215,12 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
 
 
 
-    <script id="archify-source-evidence-data" type="application/json">{"schemaVersion":1,"verified":true,"repository":{"url":"git@github-personal:SagarRana11/EnterpriseRag.git","revision":"ff1a006c282989a3160c38249361e1afb124c15a","shortRevision":"ff1a006","label":"github-personal:SagarRana11/EnterpriseRag.git","linkMode":"local-only"},"referenceCount":14,"nodes":{"admin":[{"path":"backend/app/main.py"}],"api":[{"path":"backend/app/modules/chunking/api.py"}],"svc":[{"path":"backend/app/modules/chunking/service.py"}],"ingr":[{"path":"backend/app/modules/ingestion/service.py"}],"redis":[{"path":"backend/app/modules/chunking/jobs.py"}],"jobs":[{"path":"backend/app/modules/chunking/jobs.py"}],"idx":[{"path":"backend/app/modules/chunking/indexer.py"}],"chunker":[{"path":"backend/app/modules/chunking/chunker.py"}],"emb":[{"path":"backend/app/core","kind":"directory"}],"sparse":[{"path":"backend/app/core","kind":"directory"}],"vs":[{"path":"backend/app/modules/chunking/vectorstore.py"}],"pg":[{"path":"backend/app/modules/chunking/repository.py"}],"sweep":[{"path":"backend/app/modules/chunking/sweep.py"}],"ret":[{"path":"backend/app/modules/retrieval/service.py"}]}}</script>
+
     <script id="archify-i18n-data" type="application/json">{"locale":"en","messages":{"viewer.kind.frontend":"Frontend","viewer.kind.backend":"Backend","viewer.kind.database":"Database","viewer.kind.cloud":"Cloud","viewer.kind.security":"Security","viewer.kind.messagebus":"Message bus","viewer.kind.external":"External","viewer.kind.neutral":"Neutral","viewer.kind.node":"Node","viewer.kind.start":"Start","viewer.kind.active":"Active","viewer.kind.waiting":"Waiting","viewer.kind.decision":"Decision","viewer.kind.success":"Success","viewer.kind.failure":"Failure","viewer.toolbar.actions":"Diagram actions","viewer.diagnosis.button":"Code Analysis","viewer.diagnosis.title":"Architecture Diagnosis","viewer.diagnosis.local":"Built into Archify, runs locally","viewer.diagnosis.starMapTitle":"Radial star map","viewer.diagnosis.starMap":"Explore dependencies across files and functions in a radial star map.","viewer.diagnosis.modelTitle":"Rotatable 3D model","viewer.diagnosis.model":"Rotate a 3D model to see how modules connect.","viewer.diagnosis.countsTitle":"Issues per component","viewer.diagnosis.counts":"See issue counts on each component in this diagram, including the most crowded areas, dependency cycles, and dependencies the diagram doesn’t show.","viewer.diagnosis.findingsTitle":"Source and AI fixes","viewer.diagnosis.findings":"Open the source behind each finding and hand it to an AI as a fix task.","viewer.diagnosis.ask":"Ask your AI assistant:","viewer.diagnosis.prompt":"Use Archify to create an architecture diagram for this project and start Architecture Diagnosis.","viewer.diagnosis.copy":"Copy prompt","viewer.theme.toggle.title":"Toggle theme (T)","viewer.theme.toggle":"Toggle color theme","viewer.theme.dark":"Dark","viewer.theme.light":"Light","viewer.preset.choose.title":"Choose visual style (S cycles)","viewer.preset.choose":"Choose visual style","viewer.preset.style":"Style","viewer.preset.menu":"Visual style","viewer.preset.identity":"Visual identity","viewer.preset.cycles":"to cycle","viewer.preset.classic":"Classic","viewer.preset.classic.short":"Classic","viewer.preset.classic.hint":"Stable technical default","viewer.preset.flow":"Signal Flow","viewer.preset.flow.short":"Flow","viewer.preset.flow.hint":"Motion-forward presentation","viewer.preset.blueprint":"Blueprint","viewer.preset.blueprint.hint":"Engineering review","viewer.preset.editorial":"Editorial","viewer.preset.editorial.hint":"Publication and launch notes","viewer.preset.badge.signalFlow":"SIGNAL FLOW","viewer.preset.badge.blueprint":"BLUEPRINT / REV 01","viewer.preset.badge.editorial":"EDITORIAL / FIELD NOTE","viewer.preset.badge.editorialPlate":"ARCHIFY / PLATE 04","viewer.preset.current":"Visual style: {style}. Choose visual style","viewer.motion.live":"Live","viewer.motion.still":"Still","viewer.motion.pause":"Pause motion","viewer.motion.resume":"Resume motion","viewer.motion.reduced":"Motion paused by reduced-motion preference","viewer.motion.hidden":"Motion paused while this page is hidden","viewer.motion.yielding":"Pause motion; currently yielding to {owner}","viewer.motion.yielding.title":"Live preview enabled · yielding to {owner}","viewer.owner.route":"Route Probe","viewer.owner.lens":"Semantic Lens","viewer.owner.relationship":"Relationship Preview","viewer.owner.intent":"Intent Trace","viewer.owner.focus":"semantic focus","viewer.owner.legend":"legend preview","viewer.owner.reader":"reader interaction","viewer.present.enter":"Enter presentation stage","viewer.present.enter.title":"Presentation stage (F)","viewer.present.exit":"Exit presentation stage","viewer.present.exit.title":"Exit presentation stage (F or Escape)","viewer.present.present":"Present","viewer.present.exit.label":"Exit","viewer.export.button":"Export","viewer.export.button.title":"Export diagram (E)","viewer.export.diagram":"Export diagram","viewer.export.menu":"Export","viewer.export.subtitle":"Portable, clean outputs","viewer.export.share":"Share","viewer.export.shareCard":"Share Card","viewer.export.routeShareCard":"Route Share Card","viewer.export.reachShareCard":"Reach Share Card","viewer.export.copyDiagram":"Copy diagram","viewer.export.clipboardPng":"PNG to clipboard","viewer.export.raster":"Raster images","viewer.export.image":"Image","viewer.export.lossless":"Lossless image","viewer.export.compact":"Compact image","viewer.export.modern":"Modern image","viewer.export.vectorMotion":"Vector and motion","viewer.export.vectorMotion.heading":"Vector \u0026 motion","viewer.export.editable":"Editable vector","viewer.export.svg.auto":"SVG · Auto","viewer.export.svg.auto.hint":"Matches host theme","viewer.export.svg.light":"SVG · Light","viewer.export.svg.light.hint":"Always light","viewer.export.svg.dark":"SVG · Dark","viewer.export.svg.dark.hint":"Always dark","viewer.export.motion6s":"6s motion","viewer.export.unsupported":"Not supported by this browser","viewer.export.clipboardUnsupported":"Clipboard image write not supported by this browser","viewer.export.clipboardUnsupported.short":"Clipboard image write not supported in this browser.","viewer.export.motionUnavailable":"Motion capture unavailable in this browser","viewer.export.webmUnavailable":"WebM unavailable in this browser","viewer.export.failed":"Export failed: {message}","viewer.export.unknownVariant":"Unknown Share Card variant: {variant}","viewer.export.routeRequired":"Trace a route before exporting a Route Share Card","viewer.export.reachRequired":"Trace authored reach before exporting a Reach Share Card","viewer.export.unknown":"unknown","viewer.export.routeFailed":"Route Share Card export failed: {message}","viewer.export.reachFailed":"Reach Share Card export failed: {message}","viewer.export.copyFailed":"Copy failed: {message}","viewer.export.copiedPng":"Copied PNG to clipboard","viewer.export.downloadedRoute":"Downloaded Route Share Card","viewer.export.downloadedReach":"Downloaded Reach Share Card","viewer.export.downloadedWebm":"Downloaded WebM","viewer.export.recording":"Recording 6 seconds of motion…","viewer.export.card.routeSummary.one":"Path: {source} → {target} · {count} step","viewer.export.card.routeSummary.other":"Path: {source} → {target} · {count} steps","viewer.export.card.reachSummary":"Authored {direction} from {origin} · {nodes} · {links} · max {hops}","viewer.export.card.node.one":"{count} node","viewer.export.card.node.other":"{count} nodes","viewer.export.card.link.one":"{count} link","viewer.export.card.link.other":"{count} links","viewer.export.card.hop.one":"{count} hop","viewer.export.card.hop.other":"{count} hops","viewer.export.card.routeBadge":"ARCHIFY · ROUTE · {hops}","viewer.export.card.reachBadge":"ARCHIFY · {direction} REACH","viewer.export.direction.upstream":"Upstream","viewer.export.direction.downstream":"Downstream","viewer.export.error.canvasUnavailable":"Canvas unavailable for {label}","viewer.export.error.contextUnavailable":"2D canvas context unavailable for {label}","viewer.export.error.toBlobUnavailable":"canvas.toBlob unavailable for {label}","viewer.export.error.toBlobNull":"canvas.toBlob returned no data for {label}","viewer.export.error.variantsCombined":"Share Card variants cannot be combined","viewer.export.error.viewerState":"Share Card export could not remove temporary viewer state","viewer.export.error.routeState":"Route Card export could not preserve the resolved route safely","viewer.export.error.reachState":"Reach Card export could not preserve authored reach safely","viewer.export.error.webmRequirements":"WebM motion export requires a trace animation and browser MediaRecorder support","viewer.export.error.mediaRecorder":"MediaRecorder failed","viewer.export.error.emptyWebm":"MediaRecorder produced an empty WebM","viewer.export.error.webmBackground":"SVG background could not be loaded for WebM export","viewer.guide.title":"Explore this system","viewer.focus.selectedNodes":"{count} selected nodes","viewer.guide.eyebrow":"Diagram guide","viewer.guide.close":"Close diagram guide","viewer.guide.inspecting":"Inspecting compiled semantics","viewer.guide.actions":"Diagram exploration actions","viewer.guide.find":"Find any node","viewer.guide.find.hint":"Search labels, responsibilities, kinds, and stable IDs.","viewer.guide.route":"Trace a route","viewer.guide.route.aria":"Trace a directed route","viewer.guide.route.hint":"Ask how two semantic nodes connect in authored direction.","viewer.guide.map":"See the whole system","viewer.guide.map.hint":"Open Semantic Radar with a live viewport and stable nodes.","viewer.guide.lens":"Compare semantic kinds","viewer.guide.lens.hint":"Count roles, reveal their traffic, and compare direct authored links.","viewer.guide.present":"Enter Presentation Stage","viewer.guide.present.hint":"Give the live diagram the viewport without changing export.","viewer.guide.shortcuts":"Additional keyboard shortcuts","viewer.guide.shortcut.export":"Export","viewer.guide.shortcut.theme":"Theme","viewer.guide.shortcut.style":"Style","viewer.guide.shortcut.reset":"Reset","viewer.guide.shortcut.zoomIn":"Zoom in","viewer.guide.shortcut.zoomOut":"Zoom out","viewer.guide.shortcut.close":"Close","viewer.guide.credit":"Find Archify useful? A star on GitHub helps","viewer.guide.star":"Star","viewer.feedback.label":"Feedback and support","viewer.feedback.tagline":"Turn anything you want to understand, plan, or share into an interactive visual.","viewer.feedback.trigger":"Feedback","viewer.feedback.issue":"Open an issue","viewer.feedback.issueHint":"Bug report or suggestion","viewer.feedback.email":"Send email","viewer.feedback.copyEmail":"Copy email address","viewer.feedback.starPrompt":"If Archify helped you","viewer.feedback.star":"Star","viewer.feedback.starLabel":"Star Archify on GitHub","viewer.feedback.starTitle":"Support Archify on GitHub","viewer.feedback.starBody":"Every star helps us keep building and sharing it openly.","viewer.guide.facts":"{nodes} · {relationships}","viewer.guide.fact.node.one":"{count} semantic node","viewer.guide.fact.node.other":"{count} semantic nodes","viewer.guide.fact.relationship.one":"{count} relationship","viewer.guide.fact.relationship.other":"{count} relationships","viewer.guide.open":"Open diagram guide","viewer.finder.title":"Find a node","viewer.finder.close":"Close node finder","viewer.finder.placeholder":"Search labels or IDs","viewer.finder.search":"Search diagram nodes","viewer.finder.results":"Diagram nodes","viewer.finder.empty":"No matching nodes","viewer.finder.result.focus":"Focus {label}","viewer.finder.result.routeStart":"Choose {label} as route start","viewer.finder.result.routeTarget":"Choose {label} as route destination, {links}","viewer.finder.status.empty":"No matching nodes","viewer.finder.status.count.one":"{count} matching node","viewer.finder.status.count.other":"{count} matching nodes","viewer.finder.noun.nodes":"nodes","viewer.finder.link.one":"{count} link","viewer.finder.link.other":"{count} links","viewer.finder.result.focus.one":"Focus {label}, {count} related connection","viewer.finder.result.focus.other":"Focus {label}, {count} related connections","viewer.finder.status.filtered":"{visible} of {available} {noun}","viewer.finder.status.all":"{available} {noun}","viewer.passport.eyebrow":"Semantic passport","viewer.passport.metadata":"Node metadata","viewer.passport.evidence":"Verified source evidence","viewer.passport.verified":"Verified source","viewer.passport.verificationScope":"Verified against local Git at the pinned revision. Remote access has not been checked.","viewer.passport.payload":"Payload","viewer.passport.payload.role.request":"Request","viewer.passport.payload.role.response":"Response","viewer.passport.payload.role.flow":"Flow","viewer.passport.payload.diff":"{added} added · {removed} removed · {modified} changed · {unchanged} unchanged","viewer.passport.payload.unchanged":"{count} unchanged fields","viewer.passport.payload.sample":"Sample payload (read-only)","viewer.passport.payload.after":"Payload after this change (read-only)","viewer.passport.payload.before":"Payload before this change (read-only)","viewer.passport.payload.field.added":"Added {path}: {after}","viewer.passport.payload.field.removed":"Removed {path}: {before}","viewer.passport.payload.field.modified":"Changed {path}: {before} → {after}","viewer.passport.payload.field.unchanged":"{path}: {after}","viewer.passport.reach":"Authored reach","viewer.passport.reach.trace":"Trace authored reachability","viewer.passport.upstream":"Upstream","viewer.passport.downstream":"Downstream","viewer.passport.upstream.trace":"Trace upstream authored reachability","viewer.passport.downstream.trace":"Trace downstream authored reachability","viewer.passport.close":"Close semantic passport","viewer.passport.move":"Move semantic passport. Drag, use arrow keys, or press Home to reset.","viewer.passport.copy":"Copy link","viewer.passport.copy.focus":"Copy link to focused node","viewer.passport.relations":"Relations","viewer.passport.relations.show":"Show connected relationships","viewer.passport.relations.hide":"Hide connected relationships","viewer.passport.relations.list":"Connected relationships","viewer.passport.copyRelation":"Copy relation","viewer.passport.copyNode":"Copy node","viewer.passport.copyPinned":"Copy link to pinned relationship","viewer.passport.copySource":"Copy link to source node","viewer.passport.copy.focused.success":"Focused node link copied","viewer.passport.copy.pinned.success":"Pinned relationship link copied","viewer.passport.copy.focused.failed":"Could not copy focused node link","viewer.passport.copy.pinned.failed":"Could not copy pinned relationship link","viewer.passport.relationship.none":"No connected relationships","viewer.passport.relationship.count.one":"{count} relation","viewer.passport.relationship.count.other":"{count} relations","viewer.passport.relationship.show.one":"Show {count} connected relationship","viewer.passport.relationship.show.other":"Show {count} connected relationships","viewer.passport.relationship.summary":"{out} outgoing · {in} incoming{loops}","viewer.passport.relationship.loops":" · {count} loop","viewer.passport.relationship.explorer":"Direct relationship explorer","viewer.passport.relationship.help":"Use arrow keys to explore relationships. Press Enter or Space to pin details; Escape clears.","viewer.passport.relationship.loopsBack":"loops back","viewer.passport.relationship.connectsTo":"connects to","viewer.passport.relationship.connectsFrom":"connects from","viewer.passport.relationship.pinned":"Pinned relationship · {from} → {to} · {label}","viewer.passport.relationship.inspect":"Inspect relationship {index} of {total}: {from} to {to}, {label}. Press Enter for details.","viewer.passport.relationship.group.out":"Outgoing","viewer.passport.relationship.group.in":"Incoming","viewer.passport.relationship.group.loop":"Self loops","viewer.passport.relationship.row":"{group}: {relationship}, {neighbor}","viewer.passport.relationship.direction.out":"OUT →","viewer.passport.relationship.direction.in":"← IN","viewer.passport.relationship.direction.loop":"LOOP","viewer.passport.sourceCount.one":"{count} verified source reference","viewer.passport.sourceCount.other":"{count} verified source references","viewer.passport.repository.open":"Open verified repository revision {revision}","viewer.passport.source.open":"Open verified source {path} at revision {revision}","viewer.passport.source.openLink":"Open ↗","viewer.passport.reach.upstream.one":"Trace {count} upstream authored node","viewer.passport.reach.upstream.other":"Trace {count} upstream authored nodes","viewer.passport.reach.downstream.one":"Trace {count} downstream authored node","viewer.passport.reach.downstream.other":"Trace {count} downstream authored nodes","viewer.passport.reach.noUpstream":"No upstream authored nodes","viewer.passport.reach.noDownstream":"No downstream authored nodes","viewer.passport.reach.status":"{direction} · {nodes} nodes · {links} links · max {hops} hops","viewer.route.eyebrow":"Path","viewer.route.start":"Click where the path starts","viewer.route.start.find":"Find start","viewer.route.start.find.aria":"Find a route start","viewer.route.copy":"Copy link","viewer.route.copy.aria":"Copy link to traced route","viewer.route.clear":"Clear","viewer.route.clear.aria":"Clear route probe","viewer.route.traced":"Path","viewer.route.pickTwo":"Click two nodes on the diagram","viewer.route.pickOne":"Click a node on the diagram","viewer.route.controls":"Route journey controls","viewer.route.previous":"Previous route position","viewer.route.play":"Play route journey","viewer.route.pause":"Pause route journey","viewer.route.replay":"Replay route journey","viewer.route.next":"Next route position","viewer.route.journey":"Journey","viewer.route.pause.label":"Pause","viewer.route.replay.label":"Replay","viewer.route.overview":"Overview","viewer.route.overview.aria":"Show complete route overview","viewer.route.instructions":"Click a start, then an end. Paths follow the arrows.","viewer.route.destination":"Where does the path from {label} end?","viewer.route.destination.find":"Find target","viewer.route.destination.find.aria":"Find a reachable route destination","viewer.route.differentDestination":"Choose a different destination","viewer.route.distinct":"Pick two different nodes.","viewer.route.unreachable":"Cannot reach {label} from here","viewer.route.unreachable.detail":"{target} cannot be reached from {source} along the arrows. Pick a highlighted node.","viewer.route.start.instructions":"Next, pick the end. Only nodes you can reach will light up.","viewer.route.copy.success":"Traced route link copied","viewer.route.copy.failed":"Could not copy traced route link","viewer.route.position":"Route position {index} of {total}: {label}","viewer.route.step":"Step {index} of {total} · {phase} · {label}","viewer.route.motionRequired":"Automatic journey requires Live motion","viewer.route.trigger.clear":"Clear traced route","viewer.route.overview.status":"{nodes} · {hops} · shortest path","viewer.route.overview.node.one":"{count} node","viewer.route.overview.node.other":"{count} nodes","viewer.route.overview.hop.one":"{count} step","viewer.route.overview.hop.other":"{count} steps","viewer.route.phase.playing":"Playing","viewer.route.phase.complete":"Complete","viewer.route.phase.inspecting":"Inspecting","viewer.route.destination.count.one":"{count} reachable node is highlighted. Click it.","viewer.route.destination.count.other":"{count} reachable nodes are highlighted. Click one.","viewer.route.noOutgoing":"No arrows lead out of this node. Clear it and pick another start.","viewer.route.result.title":"{source} to {target}","viewer.route.finder.source.title":"Choose route start","viewer.route.finder.source.placeholder":"Search route sources","viewer.route.finder.source.empty":"No matching route sources","viewer.route.finder.source.results":"Nodes that can start a route","viewer.route.finder.source.noun":"route sources","viewer.route.finder.source.badge":"start","viewer.route.finder.target.title":"Destination from {label}","viewer.route.finder.target.placeholder":"Search reachable destinations","viewer.route.finder.target.empty":"No matching reachable destinations","viewer.route.finder.target.results":"Reachable route destinations","viewer.route.finder.target.noun":"reachable destinations","viewer.route.hop.one":"{count} hop","viewer.route.hop.other":"{count} hops","viewer.lens.eyebrow":"Semantic lens","viewer.lens.title":"Compare system roles","viewer.lens.close":"Close semantic lens","viewer.lens.instruction":"Choose up to two semantic kinds. One reveals its real traffic; two compare only direct authored relationships.","viewer.lens.kinds":"Semantic kinds","viewer.lens.choose":"Choose a kind to inspect its nodes and touching relationships.","viewer.lens.copy":"Copy link to semantic lens","viewer.lens.clear":"Clear semantic lens","viewer.lens.open":"Open semantic lens","viewer.lens.openActive":"Open active semantic lens","viewer.lens.legend":"Semantic legend","viewer.lens.legend.inspect.one":"Inspect {label}, {count} node","viewer.lens.legend.inspect.other":"Inspect {label}, {count} nodes","viewer.lens.kind.count.one":"{label}, {count} node","viewer.lens.kind.count.other":"{label}, {count} nodes","viewer.lens.compare.one":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationship","viewer.lens.compare.other":"{first} → {second}: {forward} · {second} → {first}: {reverse} · {count} direct relationships","viewer.lens.single":"{nodes} · {relationships} · connected peers remain visible","viewer.lens.node.one":"{count} {label} node","viewer.lens.node.other":"{count} {label} nodes","viewer.lens.relationship.one":"{count} touching relationship","viewer.lens.relationship.other":"{count} touching relationships","viewer.radar.title":"Semantic radar","viewer.radar.building":"Building overview","viewer.radar.openFull":"Open full semantic radar","viewer.radar.open":"Open radar","viewer.radar.close":"Close semantic radar","viewer.radar.surface":"Diagram overview. Click a node to focus it, or use arrow keys to pan.","viewer.radar.click":"Click node","viewer.radar.drag":"Drag to pan","viewer.radar.space":"Semantic radar needs more MAP space.","viewer.radar.nodes":"Semantic diagram radar nodes","viewer.radar.focus":"Focus {label} from Semantic Radar","viewer.radar.status":"{count} nodes · {viewport}","viewer.radar.fullMap":"{count} nodes · full map","viewer.radar.compacted":"Radar compacted to avoid covering the Semantic Passport or MAP controls.","viewer.radar.cancelWaiting":"Cancel semantic radar waiting for more MAP space","viewer.radar.needsSpace":"Semantic radar needs more visible MAP space","viewer.radar.viewport.full":"full map","viewer.radar.viewport.width":"{percent}% width","viewer.radar.viewport.scale":"{percent}% viewport","viewer.nav.controls":"Diagram view controls","viewer.nav.route":"Trace a directed route","viewer.nav.route.title":"Trace route (R)","viewer.nav.route.short":"ROUTE","viewer.nav.radar":"Open semantic radar","viewer.nav.radar.title":"Semantic radar (M)","viewer.nav.radar.short":"MAP","viewer.nav.lens":"Open semantic lens","viewer.nav.lens.title":"Semantic lens (L)","viewer.nav.lens.short":"LENS","viewer.nav.find":"Find a node","viewer.nav.find.title":"Find a node (/)","viewer.outline.title":"Node index","viewer.rail.show":"Notes \u0026 index","viewer.rail.controls":"Side panel","viewer.rail.collapse":"Collapse side panel","viewer.rail.bottom":"Move panel below the diagram","viewer.rail.right":"Move panel beside the diagram","viewer.nav.guide":"Open diagram guide","viewer.nav.guide.title":"Diagram guide (?)","viewer.nav.zoomOut":"Zoom out","viewer.nav.zoomOut.title":"Zoom out (-)","viewer.nav.reset":"Reset diagram view","viewer.nav.reset.title":"Reset view (0)","viewer.nav.read":"READ","viewer.nav.zoomIn":"Zoom in","viewer.nav.zoomIn.title":"Zoom in (+)","viewer.nav.camera":"{hint}. Reset diagram view","viewer.nav.camera.title":"{semantic}{hint} · reset view (0)","viewer.nav.camera.semantic":"Semantic camera active · ","viewer.nav.level.map":"MAP","viewer.nav.level.read":"READ","viewer.nav.level.full":"FULL","viewer.nav.level.auto":"AUTO","viewer.nav.detail.map":"Zoom in to reveal relationship labels and node context","viewer.nav.detail.read":"Zoom in again to reveal tags and annotations","viewer.nav.detail.full":"Full diagram detail","viewer.intent.summary":"{label}. {out} outgoing, {in} incoming{loops}. {total} connections. Press Enter for details.","viewer.intent.loops":", {count} self loop","viewer.common.copied":"Copied","viewer.common.copyFailed":"Copy failed","viewer.common.copyLink":"Copy link","viewer.common.clear":"Clear","viewer.common.close":"Close","viewer.passport.explain":"Explain","viewer.passport.explain.show":"Show the explanation for this node","viewer.passport.explanation":"Explanation","viewer.passport.explanation.back":"{label} explanation. Activate to return to the passport","viewer.passport.explanation.backLink":"Back to passport","viewer.passport.drilldowns":"Child diagrams","viewer.passport.drilldowns.list":"Open a child diagram","viewer.passport.drilldowns.hint":"Ctrl+click or double-click opens the first entry","viewer.passport.drilldowns.open":"Open {label}","viewer.passport.back":"Back to parent","viewer.passport.back.aria":"Return to the parent diagram","viewer.nav.back":"Back","viewer.nav.back.title":"Return to the parent diagram"}}</script>
     <!-- Main Diagram -->
     <div class="diagram-container" data-detail-level="read"
          data-preset-badge-editorial-plate="ARCHIFY / PLATE 04">
-      <svg viewBox="0 0 1321 792" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
+      <svg viewBox="0 0 1370 708" role="img" lang="en" aria-labelledby="archify-diagram-title archify-diagram-description" data-animation="trace" data-preset="classic" data-quality-profile="showcase" data-node-ui="" data-reader-fit="intrinsic-height" data-reader-min-text="7.5" data-reader-primary-text="14">
         <title id="archify-diagram-title">Module: chunking (current state)</title>
         <desc id="archify-diagram-description">An architecture diagram generated by Archify.</desc>
         <!-- Definitions -->
@@ -6318,337 +6267,397 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         <rect width="100%" height="100%" fill="url(#grid)" />
 
         <!-- Boundaries (behind everything) -->
-        <rect data-graph-role="structural-frame" data-composition-frame-kind="region" data-composition-frame-id="0" data-composition-frame-label="chunking module" x="336.5" y="168" width="744.5" height="398" rx="12" class="c-region" stroke-width="1"/>
+
 
         <!-- Connection paths (before components for correct z-order) -->
         <g data-graph-role="automatic-crossover" style="--step:0">
-          <path data-graph-role="automatic-crossover-underlay" d="M 614.5 70 L 356.5 70 Q 348.5 70 348.5 78 L 348.5 508 Q 348.5 516 356.5 516 L 366.5 516" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="admin" data-edge-to="api" data-edge-label="reindex (admin)" data-edge-key="0" data-edge-id="a1" data-composition-points="614.5,70;348.5,70;348.5,516;366.5,516" data-composition-crossover="halo" data-composition-independent="true" d="M 614.5 70 L 356.5 70 Q 348.5 70 348.5 78 L 348.5 508 Q 348.5 516 356.5 516 L 366.5 516" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 210 236 L 320 236" fill="none" stroke="var(--mask)" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="admin" data-edge-to="api" data-edge-label="HTTP" data-edge-key="0" data-edge-id="c1" data-composition-points="210,236;320,236" data-composition-crossover="halo" data-composition-independent="true" d="M 210 236 L 320 236" class="a-emphasis" data-animate="edge" style="--step:0" stroke-width="1.8" marker-end="url(#arrowhead-emphasis)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:1">
-          <path data-graph-role="automatic-crossover-underlay" d="M 566.5 523 L 669 523" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="api" data-edge-to="svc" data-edge-label="service.reindex" data-edge-key="1" data-edge-id="a2" data-composition-points="566.5,523;669,523" data-composition-crossover="halo" data-composition-independent="true" d="M 566.5 523 L 669 523" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 490 236 L 600 236" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="api" data-edge-to="svc" data-edge-label="service calls" data-edge-key="1" data-edge-id="c2" data-composition-points="490,236;600,236" data-composition-crossover="halo" data-composition-independent="true" d="M 490 236 L 600 236" class="a-default" data-animate="edge" style="--step:1" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:2">
-          <path data-graph-role="automatic-crossover-underlay" d="M 685 486 L 685 478 Q 685 470 677 470 L 64 470 Q 56 470 56 462 L 56 134" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="svc" data-edge-to="ingr" data-edge-label="document_exists / active version" data-edge-key="2" data-edge-id="a3" data-composition-points="685,486;685,470;56,470;56,134" data-composition-crossover="halo" data-composition-independent="true" d="M 685 486 L 685 478 Q 685 470 677 470 L 64 470 Q 56 470 56 462 L 56 134" class="a-default" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 490 112 L 506 112 Q 514 112 514 120 L 514 172 Q 514 180 522 180 L 663 180 Q 671 180 671 188 L 671 204" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ing" data-edge-to="svc" data-edge-label="notify (injected)" data-edge-key="2" data-edge-id="c3" data-composition-points="490,112;514,112;514,180;671,180;671,204" data-composition-crossover="halo" data-composition-independent="true" d="M 490 112 L 506 112 Q 514 112 514 120 L 514 172 Q 514 180 522 180 L 663 180 Q 671 180 671 188 L 671 204" class="a-dashed" data-animate="edge" style="--step:2" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:3">
-          <path data-graph-role="automatic-crossover-underlay" d="M 899.5 546 L 899.5 664" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="svc" data-edge-to="pg" data-edge-label="state -&gt; pending" data-edge-key="3" data-edge-id="a4" data-composition-points="899.5,546;899.5,664" data-composition-crossover="halo" data-composition-independent="true" d="M 899.5 546 L 899.5 664" class="a-default" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 685 144 L 685 204" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="acc" data-edge-to="svc" data-edge-label="ensure / drop" data-edge-key="3" data-edge-id="c4" data-composition-points="685,144;685,204" data-composition-crossover="halo" data-composition-independent="true" d="M 685 144 L 685 204" class="a-dashed" data-animate="edge" style="--step:3" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:4">
-          <path data-graph-role="automatic-crossover-underlay" d="M 909 486 L 909 406 Q 909 398 917 398 L 1126.2 398" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="svc" data-edge-to="redis" data-edge-label="ReindexNotifier.document_activated" data-edge-key="4" data-edge-id="a5" data-composition-points="909,486;909,398;1126.2,398" data-composition-crossover="halo" data-composition-independent="true" d="M 909 486 L 909 406 Q 909 398 917 398 L 1126.2 398" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 896 144 L 896 152 Q 896 160 888 160 L 748 160 Q 740 160 740 168 L 740 204" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="ret" data-edge-to="svc" data-edge-label="hybrid (injected)" data-edge-key="4" data-edge-id="c5" data-composition-points="896,144;896,160;740,160;740,204" data-composition-crossover="halo" data-composition-independent="true" d="M 896 144 L 896 152 Q 896 160 888 160 L 748 160 Q 740 160 740 168 L 740 204" class="a-dashed" data-animate="edge" style="--step:4" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:5">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1142.2 354 L 1142.2 190 Q 1142.2 182 1134.2 182 L 538 182 Q 530 182 530 190 L 530 198" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="redis" data-edge-to="jobs" data-edge-label="run" data-edge-key="5" data-edge-id="a6" data-composition-points="1142.2,354;1142.2,182;530,182;530,198" data-composition-crossover="halo" data-composition-independent="true" d="M 1142.2 354 L 1142.2 190 Q 1142.2 182 1134.2 182 L 538 182 Q 530 182 530 190 L 530 198" class="a-default" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 600 250 L 522 250 Q 514 250 514 258 L 514 345 Q 514 353 506 353 L 490 353" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="svc" data-edge-to="redis" data-edge-label="enqueue" data-edge-key="5" data-edge-id="c6" data-composition-points="600,250;514,250;514,353;490,353" data-composition-crossover="halo" data-composition-independent="true" d="M 600 250 L 522 250 Q 514 250 514 258 L 514 345 Q 514 353 506 353 L 490 353" class="a-dashed" data-animate="edge" style="--step:5" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:6">
-          <path data-graph-role="automatic-crossover-underlay" d="M 546 214 L 656 214" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="jobs" data-edge-to="idx" data-edge-label="index / unindex" data-edge-key="6" data-edge-id="a7" data-composition-points="546,214;656,214" data-composition-crossover="halo" data-composition-independent="true" d="M 546 214 L 656 214" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 770 250 L 848 250 Q 856 250 856 258 L 856 469 Q 856 477 864 477 L 880 477" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="svc" data-edge-to="pg" data-edge-label="pending" data-edge-key="6" data-edge-id="c7" data-composition-points="770,250;856,250;856,477;880,477" data-composition-crossover="halo" data-composition-independent="true" d="M 770 250 L 848 250 Q 856 250 856 258 L 856 469 Q 856 477 864 477 L 880 477" class="a-default" data-animate="edge" style="--step:6" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:7">
-          <path data-graph-role="automatic-crossover-underlay" d="M 672 198 L 672 126 Q 672 118 664 118 L 296 118" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="idx" data-edge-to="ingr" data-edge-label="get_active_parsed" data-edge-key="7" data-edge-id="a8" data-composition-points="672,198;672,118;296,118" data-composition-crossover="halo" data-composition-independent="true" d="M 672 198 L 672 126 Q 672 118 664 118 L 296 118" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 754 204 L 754 196 Q 754 188 762 188 L 888 188 Q 896 188 896 196 L 896 204" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="svc" data-edge-to="vs" data-edge-label="store calls" data-edge-key="7" data-edge-id="c8" data-composition-points="754,204;754,188;896,188;896,204" data-composition-crossover="halo" data-composition-independent="true" d="M 754 204 L 754 196 Q 754 188 762 188 L 888 188 Q 896 188 896 196 L 896 204" class="a-default" data-animate="edge" style="--step:7" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:8">
-          <path data-graph-role="automatic-crossover-underlay" d="M 835 228 L 923 228" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="idx" data-edge-to="chunker" data-edge-label="split" data-edge-key="8" data-edge-id="a9" data-composition-points="835,228;923,228" data-composition-crossover="halo" data-composition-independent="true" d="M 835 228 L 923 228" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 490 367 L 600 367" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="redis" data-edge-to="jobs" data-edge-label="run" data-edge-key="8" data-edge-id="c9" data-composition-points="490,367;600,367" data-composition-crossover="halo" data-composition-independent="true" d="M 490 367 L 600 367" class="a-default" data-animate="edge" style="--step:8" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:9">
-          <path data-graph-role="automatic-crossover-underlay" d="M 672 258 L 672 266 Q 672 274 664 274 L 252 274 Q 244 274 244 266 L 244 258" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="idx" data-edge-to="emb" data-edge-label="dense" data-edge-key="9" data-edge-id="a10" data-composition-points="672,258;672,274;244,274;244,258" data-composition-crossover="halo" data-composition-independent="true" d="M 672 258 L 672 266 Q 672 274 664 274 L 252 274 Q 244 274 244 266 L 244 258" class="a-default" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 770 367 L 880 367" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="jobs" data-edge-to="lock" data-edge-label="try lock" data-edge-key="9" data-edge-id="c10" data-composition-points="770,367;880,367" data-composition-crossover="halo" data-composition-independent="true" d="M 770 367 L 880 367" class="a-security" data-animate="edge" style="--step:9" stroke-width="1.5" marker-end="url(#arrowhead-security)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:10">
-          <path data-graph-role="automatic-crossover-underlay" d="M 690 258 L 690 310 Q 690 318 682 318 L 352.5 318 Q 344.5 318 344.5 326 L 344.5 664" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="idx" data-edge-to="sparse" data-edge-label="sparse" data-edge-key="10" data-edge-id="a11" data-composition-points="690,258;690,318;344.5,318;344.5,664" data-composition-crossover="halo" data-composition-independent="true" d="M 690 258 L 690 310 Q 690 318 682 318 L 352.5 318 Q 344.5 318 344.5 326 L 344.5 664" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 685 392 L 685 452" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="jobs" data-edge-to="idx" data-edge-label="run" data-edge-key="10" data-edge-id="c11" data-composition-points="685,392;685,452" data-composition-crossover="halo" data-composition-independent="true" d="M 685 392 L 685 452" class="a-default" data-animate="edge" style="--step:10" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:11">
-          <path data-graph-role="automatic-crossover-underlay" d="M 713.25 258 L 713.25 343 Q 713.25 351 705.25 351 L 661 351 Q 653 351 653 359 L 653 664" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="idx" data-edge-to="vs" data-edge-label="upsert / delete" data-edge-key="11" data-edge-id="a12" data-composition-points="713.25,258;713.25,351;653,351;653,664" data-composition-crossover="halo" data-composition-independent="true" d="M 713.25 258 L 713.25 343 Q 713.25 351 705.25 351 L 661 351 Q 653 351 653 359 L 653 664" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 770 353 L 786 353 Q 794 353 794 345 L 794 333 Q 794 325 802 325 L 839 325 Q 847 325 847 317 L 847 244 Q 847 236 855 236 L 880 236" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="jobs" data-edge-to="vs" data-edge-label="migrate" data-edge-key="11" data-edge-id="c12" data-composition-points="770,353;794,353;794,325;847,325;847,236;880,236" data-composition-crossover="halo" data-composition-independent="true" d="M 770 353 L 786 353 Q 794 353 794 345 L 794 333 Q 794 325 802 325 L 839 325 Q 847 325 847 317 L 847 244 Q 847 236 855 236 L 880 236" class="a-default" data-animate="edge" style="--step:11" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:12">
-          <path data-graph-role="automatic-crossover-underlay" d="M 819 258 L 819 266 Q 819 274 827 274 L 1035.5 274 Q 1043.5 274 1043.5 282 L 1043.5 664" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="idx" data-edge-to="pg" data-edge-label="status, version, count" data-edge-key="12" data-edge-id="a13" data-composition-points="819,258;819,274;1043.5,274;1043.5,664" data-composition-crossover="halo" data-composition-independent="true" d="M 819 258 L 819 266 Q 819 274 827 274 L 1035.5 274 Q 1043.5 274 1043.5 282 L 1043.5 664" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 600 484 L 553 484 Q 545 484 545 492 L 545 600 Q 545 608 537 608 L 490 608" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="idx" data-edge-to="ingr" data-edge-label="parsed, access" data-edge-key="12" data-edge-id="c13" data-composition-points="600,484;545,484;545,608;490,608" data-composition-crossover="halo" data-composition-independent="true" d="M 600 484 L 553 484 Q 545 484 545 492 L 545 600 Q 545 608 537 608 L 490 608" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:13">
-          <path data-graph-role="automatic-crossover-underlay" d="M 530 258 L 530 362 Q 530 370 538 370 L 657.5 370" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="jobs" data-edge-to="sweep" data-edge-label="cron" data-edge-key="13" data-edge-id="a14" data-composition-points="530,258;530,370;657.5,370" data-composition-crossover="halo" data-composition-independent="true" d="M 530 258 L 530 362 Q 530 370 538 370 L 657.5 370" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 754 516 L 754 538 Q 754 546 762 546 L 888 546 Q 896 546 896 554 L 896 576" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="idx" data-edge-to="chunker" data-edge-label="split" data-edge-key="13" data-edge-id="c14" data-composition-points="754,516;754,546;896,546;896,576" data-composition-crossover="halo" data-composition-independent="true" d="M 754 516 L 754 538 Q 754 546 762 546 L 888 546 Q 896 546 896 554 L 896 576" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:14">
-          <path data-graph-role="automatic-crossover-underlay" d="M 833.5 384 L 1126.2 384" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="sweep" data-edge-to="redis" data-edge-label="re-enqueue" data-edge-key="14" data-edge-id="a15" data-composition-points="833.5,384;1126.2,384" data-composition-crossover="halo" data-composition-independent="true" d="M 833.5 384 L 1126.2 384" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 685 516 L 685 576" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="idx" data-edge-to="emb" data-edge-label="dense + sparse" data-edge-key="14" data-edge-id="c15" data-composition-points="685,516;685,576" data-composition-crossover="halo" data-composition-independent="true" d="M 685 516 L 685 576" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:15">
-          <path data-graph-role="automatic-crossover-underlay" d="M 1264.5 100 L 1264.5 494 Q 1264.5 502 1256.5 502 L 925 502" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="ret" data-edge-to="svc" data-edge-label="IndexSearch.hybrid (injected)" data-edge-key="15" data-edge-id="a16" data-composition-points="1264.5,100;1264.5,502;925,502" data-composition-crossover="halo" data-composition-independent="true" d="M 1264.5 100 L 1264.5 494 Q 1264.5 502 1256.5 502 L 925 502" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 699 452 L 699 436 Q 699 428 707 428 L 1066 428 Q 1074 428 1074 420 L 1074 258 Q 1074 250 1066 250 L 1050 250" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="idx" data-edge-to="vs" data-edge-label="upsert, sync" data-edge-key="15" data-edge-id="c16" data-composition-points="699,452;699,428;1074,428;1074,250;1050,250" data-composition-crossover="halo" data-composition-independent="true" d="M 699 452 L 699 436 Q 699 428 707 428 L 1066 428 Q 1074 428 1074 420 L 1074 258 Q 1074 250 1066 250 L 1050 250" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
         </g>
         <g data-graph-role="automatic-crossover" style="--step:16">
-          <path data-graph-role="automatic-crossover-underlay" d="M 721.5 546 L 721.5 664" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
-          <path data-edge-from="svc" data-edge-to="vs" data-edge-label="QdrantIndexSearch -&gt; store.hybrid" data-edge-key="16" data-edge-id="a17" data-composition-points="721.5,546;721.5,664" data-composition-crossover="halo" data-composition-independent="true" d="M 721.5 546 L 721.5 664" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+          <path data-graph-role="automatic-crossover-underlay" d="M 770 491 L 880 491" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="idx" data-edge-to="pg" data-edge-label="state" data-edge-key="16" data-edge-id="c17" data-composition-points="770,491;880,491" data-composition-crossover="halo" data-composition-independent="true" d="M 770 491 L 880 491" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:17">
+          <path data-graph-role="automatic-crossover-underlay" d="M 1050 236 L 1160 236" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="vs" data-edge-to="qd" data-edge-label="by department" data-edge-key="17" data-edge-id="c18" data-composition-points="1050,236;1160,236" data-composition-crossover="halo" data-composition-independent="true" d="M 1050 236 L 1160 236" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:18">
+          <path data-graph-role="automatic-crossover-underlay" d="M 671 392 L 671 414 Q 671 422 663 422 L 427 422 Q 419 422 419 430 L 419 452" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="jobs" data-edge-to="sweep" data-edge-label="cron" data-edge-key="18" data-edge-id="c19" data-composition-points="671,392;671,422;419,422;419,452" data-composition-crossover="halo" data-composition-independent="true" d="M 671 392 L 671 414 Q 671 422 663 422 L 427 422 Q 419 422 419 430 L 419 452" class="a-default" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead)"/>
+        </g>
+        <g data-graph-role="automatic-crossover" style="--step:19">
+          <path data-graph-role="automatic-crossover-underlay" d="M 405 452 L 405 392" fill="none" stroke="var(--mask)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" pointer-events="none"/>
+          <path data-edge-from="sweep" data-edge-to="redis" data-edge-label="re-enqueue" data-edge-key="19" data-edge-id="c20" data-composition-points="405,452;405,392" data-composition-crossover="halo" data-composition-independent="true" d="M 405 452 L 405 392" class="a-dashed" data-animate="edge" style="--step:12" stroke-width="1.5" marker-end="url(#arrowhead-dashed)"/>
         </g>
 
         <!-- Components -->
-        <g id="node-admin" data-node-id="admin" data-node-label="Admin" tabindex="0" role="button" aria-label="Focus Admin, HTTP client, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="HTTP client" data-node-context="Architecture component">
-          <title>Admin · HTTP client · Architecture component</title>
-          <rect x="614.5" y="40" width="192" height="60" rx="8" class="c-mask"/>
-          <rect x="614.5" y="40" width="192" height="60" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(620.5 46) scale(0.6875)">
+        <g id="node-admin" data-node-id="admin" data-node-label="Super Admin" tabindex="0" role="button" aria-label="Focus Super Admin, require_admin on router, Architecture component" aria-pressed="false" data-node-kind="external" data-node-sublabel="require_admin on router" data-node-context="Architecture component">
+          <title>Super Admin · require_admin on router · Architecture component</title>
+          <rect x="40" y="204" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="40" y="204" width="170" height="64" rx="8" class="c-external" data-animate="node" style="--step:0" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="external" class="semantic-sigil s-external" transform="translate(46 210) scale(0.6875)">
             <rect x="2.5" y="5" width="8.5" height="8" rx="1.5"/>
             <path d="M8 2.5h5.5V8M13.5 2.5 7.5 8.5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="710.5" y="68" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Admin</text>
-        <text data-detail="context" x="710.5" y="84" class="t-muted" font-size="10.5" text-anchor="middle">HTTP client</text>
+          <text data-node-label="" data-detail-anchor="" x="125" y="234" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Super Admin</text>
+        <text data-detail="context" x="125" y="250" class="t-muted" font-size="10.5" text-anchor="middle">require_admin on router</text>
         </g>
 
-        <g id="node-api" data-node-id="api" data-node-label="chunking.api" tabindex="0" role="button" aria-label="Focus chunking.api, POST /documents/{id}/reindex, chunking module" aria-pressed="false" data-node-kind="backend" data-node-sublabel="POST /documents/{id}/reindex" data-node-context="chunking module">
-          <title>chunking.api · POST /documents/{id}/reindex · chunking module</title>
-          <rect x="366.5" y="486" width="200" height="60" rx="8" class="c-mask"/>
-          <rect x="366.5" y="486" width="200" height="60" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(372.5 492) scale(0.6875)">
+        <g id="node-api" data-node-id="api" data-node-label="chunking.api" tabindex="0" role="button" aria-label="Focus chunking.api, reindex, chunks, migrate-legacy-chunks, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="reindex, chunks, migrate-legacy-chunks" data-node-context="Architecture component">
+          <title>chunking.api · reindex, chunks, migrate-legacy-chunks · Architecture component</title>
+          <rect x="320" y="204" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="320" y="204" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:1" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(326 210) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="466.5" y="514" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunking.api</text>
-        <text data-detail="context" x="466.5" y="530" class="t-muted" font-size="10.5" text-anchor="middle">POST /documents/{id}/reindex</text>
+          <text data-node-label="" data-detail-anchor="" x="405" y="234" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunking.api</text>
+        <text data-detail="context" x="405" y="250" class="t-muted" font-size="7.1" text-anchor="middle">reindex, chunks, migrate-legacy-chunks</text>
         </g>
 
-        <g id="node-svc" data-node-id="svc" data-node-label="chunking.service" tabindex="0" role="button" aria-label="Focus chunking.service, reindex, notifier, status reader, QdrantIndexSearch, open_store, chunking module" aria-pressed="false" data-node-kind="backend" data-node-sublabel="reindex, notifier, status reader, QdrantIndexSearch, open_store" data-node-context="chunking module">
-          <title>chunking.service · reindex, notifier, status reader, QdrantIndexSearch, open_store · chunking module</title>
-          <rect x="669" y="486" width="256" height="60" rx="8" class="c-mask"/>
-          <rect x="669" y="486" width="256" height="60" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(675 492) scale(0.6875)">
+        <g id="node-svc" data-node-id="svc" data-node-label="chunking.service" tabindex="0" role="button" aria-label="Focus chunking.service, notifier, IndexSearch, provisioner, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="notifier, IndexSearch, provisioner" data-node-context="Architecture component">
+          <title>chunking.service · notifier, IndexSearch, provisioner · Architecture component</title>
+          <rect x="600" y="204" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="600" y="204" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(606 210) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="797" y="514" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunking.service</text>
-        <text data-detail="context" x="797" y="530" class="t-muted" font-size="6.5" text-anchor="middle">reindex, notifier, status reader, QdrantIndexSearch, open_store</text>
+          <text data-node-label="" data-detail-anchor="" x="685" y="234" class="t-primary" font-size="12.7" font-weight="600" text-anchor="middle">chunking.service</text>
+        <text data-detail="context" x="685" y="250" class="t-muted" font-size="7.9" text-anchor="middle">notifier, IndexSearch, provisioner</text>
         </g>
 
-        <g id="node-ingr" data-node-id="ingr" data-node-label="ingestion.service" tabindex="0" role="button" aria-label="Focus ingestion.service, IngestionReader (DocumentLookup, ParsedReader), Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="IngestionReader (DocumentLookup, ParsedReader)" data-node-context="Architecture component">
-          <title>ingestion.service · IngestionReader (DocumentLookup, ParsedReader) · Architecture component</title>
-          <rect x="40" y="74" width="256" height="60" rx="8" class="c-mask"/>
-          <rect x="40" y="74" width="256" height="60" rx="8" class="c-backend" data-animate="node" style="--step:3" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(46 80) scale(0.6875)">
+        <g id="node-ing" data-node-id="ing" data-node-label="ingestion" tabindex="0" role="button" aria-label="Focus ingestion, IndexNotifier port, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="IndexNotifier port" data-node-context="Architecture component">
+          <title>ingestion · IndexNotifier port · Architecture component</title>
+          <rect x="320" y="80" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="320" y="80" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:2" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(326 86) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="168" y="102" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">ingestion.service</text>
-        <text data-detail="context" x="168" y="118" class="t-muted" font-size="8.9" text-anchor="middle">IngestionReader (DocumentLookup, ParsedReader)</text>
+          <text data-node-label="" data-detail-anchor="" x="405" y="110" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">ingestion</text>
+        <text data-detail="context" x="405" y="126" class="t-muted" font-size="10.5" text-anchor="middle">IndexNotifier port</text>
         </g>
 
-        <g id="node-redis" data-node-id="redis" data-node-label="Arq queue" tabindex="0" role="button" aria-label="Focus Arq queue, index / unindex jobs, Architecture component" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="index / unindex jobs" data-node-context="Architecture component">
-          <title>Arq queue · index / unindex jobs · Architecture component</title>
-          <rect x="1126.2" y="354" width="134" height="60" rx="8" class="c-mask"/>
-          <rect x="1126.2" y="354" width="134" height="60" rx="8" class="c-messagebus" data-animate="node" style="--step:5" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(1132.2 360) scale(0.6875)">
+        <g id="node-acc" data-node-id="acc" data-node-label="access.service" tabindex="0" role="button" aria-label="Focus access.service, CollectionProvisioner port, Architecture component" aria-pressed="false" data-node-kind="security" data-node-sublabel="CollectionProvisioner port" data-node-context="Architecture component">
+          <title>access.service · CollectionProvisioner port · Architecture component</title>
+          <rect x="600" y="80" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="600" y="80" width="170" height="64" rx="8" class="c-security" data-animate="node" style="--step:3" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="security" class="semantic-sigil s-security" transform="translate(606 86) scale(0.6875)">
+            <path d="M8 2.2 13 4v3.5c0 3.1-1.8 5.4-5 6.5-3.2-1.1-5-3.4-5-6.5V4Z"/>
+            <path d="m5.8 8 1.5 1.5 3-3"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="685" y="110" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">access.service</text>
+        <text data-detail="context" x="685" y="126" class="t-muted" font-size="10.3" text-anchor="middle">CollectionProvisioner port</text>
+        </g>
+
+        <g id="node-ret" data-node-id="ret" data-node-label="retrieval.service" tabindex="0" role="button" aria-label="Focus retrieval.service, IndexSearch port, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="IndexSearch port" data-node-context="Architecture component">
+          <title>retrieval.service · IndexSearch port · Architecture component</title>
+          <rect x="880" y="80" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="880" y="80" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:4" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(886 86) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="965" y="110" class="t-primary" font-size="11.9" font-weight="600" text-anchor="middle">retrieval.service</text>
+        <text data-detail="context" x="965" y="126" class="t-muted" font-size="10.5" text-anchor="middle">IndexSearch port</text>
+        </g>
+
+        <g id="node-ingr" data-node-id="ingr" data-node-label="IngestionReader" tabindex="0" role="button" aria-label="Focus IngestionReader, parsed, version, document access, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="parsed, version, document access" data-node-context="Architecture component">
+          <title>IngestionReader · parsed, version, document access · Architecture component</title>
+          <rect x="320" y="576" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="320" y="576" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(326 582) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="405" y="606" class="t-primary" font-size="13.5" font-weight="600" text-anchor="middle">IngestionReader</text>
+        <text data-detail="context" x="405" y="622" class="t-muted" font-size="8.4" text-anchor="middle">parsed, version, document access</text>
+        </g>
+
+        <g id="node-redis" data-node-id="redis" data-node-label="Arq queue" tabindex="0" role="button" aria-label="Focus Arq queue, index, unindex, retag, migrate, Architecture component" aria-pressed="false" data-node-kind="messagebus" data-node-sublabel="index, unindex, retag, migrate" data-node-context="Architecture component">
+          <title>Arq queue · index, unindex, retag, migrate · Architecture component</title>
+          <rect x="320" y="328" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="320" y="328" width="170" height="64" rx="8" class="c-messagebus" data-animate="node" style="--step:6" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="messagebus" class="semantic-sigil s-messagebus" transform="translate(326 334) scale(0.6875)">
             <path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/>
             <circle cx="5" cy="4.5" r="1" class="sigil-fill"/>
             <circle cx="10.5" cy="8" r="1" class="sigil-fill"/>
             <circle cx="7" cy="11.5" r="1" class="sigil-fill"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="1193.2" y="382" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Arq queue</text>
-        <text data-detail="context" x="1193.2" y="398" class="t-muted" font-size="10.5" text-anchor="middle">index / unindex jobs</text>
+          <text data-node-label="" data-detail-anchor="" x="405" y="358" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Arq queue</text>
+        <text data-detail="context" x="405" y="374" class="t-muted" font-size="9" text-anchor="middle">index, unindex, retag, migrate</text>
         </g>
 
-        <g id="node-jobs" data-node-id="jobs" data-node-label="chunking.jobs" tabindex="0" role="button" aria-label="Focus chunking.jobs, index, unindex, sweep cron, chunking module" aria-pressed="false" data-node-kind="backend" data-node-sublabel="index, unindex, sweep cron" data-node-context="chunking module">
-          <title>chunking.jobs · index, unindex, sweep cron · chunking module</title>
-          <rect x="374" y="198" width="172" height="60" rx="8" class="c-mask"/>
-          <rect x="374" y="198" width="172" height="60" rx="8" class="c-backend" data-animate="node" style="--step:6" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(380 204) scale(0.6875)">
+        <g id="node-jobs" data-node-id="jobs" data-node-label="chunking.jobs" tabindex="0" role="button" aria-label="Focus chunking.jobs, 4 jobs + sweep cron, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="4 jobs + sweep cron" data-node-context="Architecture component">
+          <title>chunking.jobs · 4 jobs + sweep cron · Architecture component</title>
+          <rect x="600" y="328" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="600" y="328" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(606 334) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="460" y="226" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunking.jobs</text>
-        <text data-detail="context" x="460" y="242" class="t-muted" font-size="10.5" text-anchor="middle">index, unindex, sweep cron</text>
+          <text data-node-label="" data-detail-anchor="" x="685" y="358" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunking.jobs</text>
+        <text data-detail="context" x="685" y="374" class="t-muted" font-size="10.5" text-anchor="middle">4 jobs + sweep cron</text>
         </g>
 
-        <g id="node-idx" data-node-id="idx" data-node-label="indexer" tabindex="0" role="button" aria-label="Focus indexer, chunk, embed, swap, cleanup, chunking module" aria-pressed="false" data-node-kind="backend" data-node-sublabel="chunk, embed, swap, cleanup" data-node-context="chunking module">
-          <title>indexer · chunk, embed, swap, cleanup · chunking module</title>
-          <rect x="656" y="198" width="179" height="60" rx="8" class="c-mask"/>
-          <rect x="656" y="198" width="179" height="60" rx="8" class="c-backend" data-animate="node" style="--step:7" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(662 204) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="745.5" y="226" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">indexer</text>
-        <text data-detail="context" x="745.5" y="242" class="t-muted" font-size="10.5" text-anchor="middle">chunk, embed, swap, cleanup</text>
-        </g>
-
-        <g id="node-chunker" data-node-id="chunker" data-node-label="chunker" tabindex="0" role="button" aria-label="Focus chunker, token chunks, chunking module" aria-pressed="false" data-node-kind="backend" data-node-sublabel="token chunks" data-node-context="chunking module">
-          <title>chunker · token chunks · chunking module</title>
-          <rect x="923" y="198" width="128" height="60" rx="8" class="c-mask"/>
-          <rect x="923" y="198" width="128" height="60" rx="8" class="c-backend" data-animate="node" style="--step:9" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(929 204) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="987" y="226" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunker</text>
-        <text data-detail="context" x="987" y="242" class="t-muted" font-size="10.5" text-anchor="middle">token chunks</text>
-        </g>
-
-        <g id="node-emb" data-node-id="emb" data-node-label="Embedder (core.ai)" tabindex="0" role="button" aria-label="Focus Embedder (core.ai), OpenAI / Ollama (D-0075), Architecture component" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="OpenAI / Ollama (D-0075)" data-node-context="Architecture component">
-          <title>Embedder (core.ai) · OpenAI / Ollama (D-0075) · Architecture component</title>
-          <rect x="76" y="198" width="184" height="60" rx="8" class="c-mask"/>
-          <rect x="76" y="198" width="184" height="60" rx="8" class="c-cloud" data-animate="node" style="--step:10" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(82 204) scale(0.6875)">
-            <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="168" y="226" class="t-primary" font-size="12.5" font-weight="600" text-anchor="middle">Embedder (core.ai)</text>
-        <text data-detail="context" x="168" y="242" class="t-muted" font-size="10.5" text-anchor="middle">OpenAI / Ollama (D-0075)</text>
-        </g>
-
-        <g id="node-sparse" data-node-id="sparse" data-node-label="SparseEncoder (core.ai)" tabindex="0" role="button" aria-label="Focus SparseEncoder (core.ai), FastEmbed BM25, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="FastEmbed BM25" data-node-context="Architecture component">
-          <title>SparseEncoder (core.ai) · FastEmbed BM25 · Architecture component</title>
-          <rect x="320" y="664" width="216" height="60" rx="8" class="c-mask"/>
-          <rect x="320" y="664" width="216" height="60" rx="8" class="c-backend" data-animate="node" style="--step:11" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(326 670) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="428" y="692" class="t-primary" font-size="12.1" font-weight="600" text-anchor="middle">SparseEncoder (core.ai)</text>
-        <text data-detail="context" x="428" y="708" class="t-muted" font-size="10.5" text-anchor="middle">FastEmbed BM25</text>
-        </g>
-
-        <g id="node-vs" data-node-id="vs" data-node-label="QdrantStore" tabindex="0" role="button" aria-label="Focus QdrantStore, upsert / delete / hybrid RRF query, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="upsert / delete / hybrid RRF query" data-node-context="Architecture component">
-          <title>QdrantStore · upsert / delete / hybrid RRF query · Architecture component</title>
-          <rect x="599" y="664" width="223" height="60" rx="8" class="c-mask"/>
-          <rect x="599" y="664" width="223" height="60" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(605 670) scale(0.6875)">
+        <g id="node-lock" data-node-id="lock" data-node-label="Advisory lock" tabindex="0" role="button" aria-label="Focus Advisory lock, Postgres, per document, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="Postgres, per document" data-node-context="Architecture component">
+          <title>Advisory lock · Postgres, per document · Architecture component</title>
+          <rect x="880" y="328" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="880" y="328" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:10" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(886 334) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="710.5" y="692" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">QdrantStore</text>
-        <text data-detail="context" x="710.5" y="708" class="t-muted" font-size="10.5" text-anchor="middle">upsert / delete / hybrid RRF query</text>
+          <text data-node-label="" data-detail-anchor="" x="965" y="358" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Advisory lock</text>
+        <text data-detail="context" x="965" y="374" class="t-muted" font-size="10.5" text-anchor="middle">Postgres, per document</text>
+        </g>
+
+        <g id="node-idx" data-node-id="idx" data-node-label="indexer" tabindex="0" role="button" aria-label="Focus indexer, index, unindex, retag, settle tags, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="index, unindex, retag, settle tags" data-node-context="Architecture component">
+          <title>indexer · index, unindex, retag, settle tags · Architecture component</title>
+          <rect x="600" y="452" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="600" y="452" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:11" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(606 458) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="685" y="482" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">indexer</text>
+        <text data-detail="context" x="685" y="498" class="t-muted" font-size="7.9" text-anchor="middle">index, unindex, retag, settle tags</text>
+        </g>
+
+        <g id="node-chunker" data-node-id="chunker" data-node-label="chunker" tabindex="0" role="button" aria-label="Focus chunker, token chunks, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="token chunks" data-node-context="Architecture component">
+          <title>chunker · token chunks · Architecture component</title>
+          <rect x="880" y="576" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="880" y="576" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(886 582) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="965" y="606" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">chunker</text>
+        <text data-detail="context" x="965" y="622" class="t-muted" font-size="10.5" text-anchor="middle">token chunks</text>
+        </g>
+
+        <g id="node-emb" data-node-id="emb" data-node-label="core.ai encoders" tabindex="0" role="button" aria-label="Focus core.ai encoders, OpenAI dense, FastEmbed BM25, Architecture component" aria-pressed="false" data-node-kind="cloud" data-node-sublabel="OpenAI dense, FastEmbed BM25" data-node-context="Architecture component">
+          <title>core.ai encoders · OpenAI dense, FastEmbed BM25 · Architecture component</title>
+          <rect x="600" y="576" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="600" y="576" width="170" height="64" rx="8" class="c-cloud" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="cloud" class="semantic-sigil s-cloud" transform="translate(606 582) scale(0.6875)">
+            <path d="M4.3 12.5h7.3a2.4 2.4 0 0 0 .2-4.8 4 4 0 0 0-7.5-1.3A3.1 3.1 0 0 0 4.3 12.5Z"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="685" y="606" class="t-primary" font-size="12.7" font-weight="600" text-anchor="middle">core.ai encoders</text>
+        <text data-detail="context" x="685" y="622" class="t-muted" font-size="9.6" text-anchor="middle">OpenAI dense, FastEmbed BM25</text>
+        </g>
+
+        <g id="node-vs" data-node-id="vs" data-node-label="QdrantStore" tabindex="0" role="button" aria-label="Focus QdrantStore, upsert, sync_document, hybrid, migrate, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="upsert, sync_document, hybrid, migrate" data-node-context="Architecture component">
+          <title>QdrantStore · upsert, sync_document, hybrid, migrate · Architecture component</title>
+          <rect x="880" y="204" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="880" y="204" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:8" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(886 210) scale(0.6875)">
+            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="965" y="234" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">QdrantStore</text>
+        <text data-detail="context" x="965" y="250" class="t-muted" font-size="7.1" text-anchor="middle">upsert, sync_document, hybrid, migrate</text>
+        </g>
+
+        <g id="node-qd" data-node-id="qd" data-node-label="Qdrant" tabindex="0" role="button" aria-label="Focus Qdrant, chunks_&lt;dept hex&gt; + legacy chunks, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="chunks_&lt;dept hex&gt; + legacy chunks" data-node-context="Architecture component">
+          <title>Qdrant · chunks_&lt;dept hex&gt; + legacy chunks · Architecture component</title>
+          <rect x="1160" y="204" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="1160" y="204" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(1166 210) scale(0.6875)">
+            <ellipse cx="8" cy="4" rx="5" ry="2"/>
+            <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
+          </g>
+          <text data-node-label="" data-detail-anchor="" x="1245" y="234" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">Qdrant</text>
+        <text data-detail="context" x="1245" y="250" class="t-muted" font-size="8.1" text-anchor="middle">chunks_&lt;dept hex&gt; + legacy chunks</text>
         </g>
 
         <g id="node-pg" data-node-id="pg" data-node-label="chunk_index_state" tabindex="0" role="button" aria-label="Focus chunk_index_state, Postgres via repository, Architecture component" aria-pressed="false" data-node-kind="database" data-node-sublabel="Postgres via repository" data-node-context="Architecture component">
           <title>chunk_index_state · Postgres via repository · Architecture component</title>
-          <rect x="883.5" y="664" width="176" height="60" rx="8" class="c-mask"/>
-          <rect x="883.5" y="664" width="176" height="60" rx="8" class="c-database" data-animate="node" style="--step:4" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(889.5 670) scale(0.6875)">
+          <rect x="880" y="452" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="880" y="452" width="170" height="64" rx="8" class="c-database" data-animate="node" style="--step:7" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="database" class="semantic-sigil s-database" transform="translate(886 458) scale(0.6875)">
             <ellipse cx="8" cy="4" rx="5" ry="2"/>
             <path d="M3 4v8c0 1.1 2.2 2 5 2s5-.9 5-2V4M3 8c0 1.1 2.2 2 5 2s5-.9 5-2"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="971.5" y="692" class="t-primary" font-size="12.5" font-weight="600" text-anchor="middle">chunk_index_state</text>
-        <text data-detail="context" x="971.5" y="708" class="t-muted" font-size="10.5" text-anchor="middle">Postgres via repository</text>
+          <text data-node-label="" data-detail-anchor="" x="965" y="482" class="t-primary" font-size="11.9" font-weight="600" text-anchor="middle">chunk_index_state</text>
+        <text data-detail="context" x="965" y="498" class="t-muted" font-size="10.5" text-anchor="middle">Postgres via repository</text>
         </g>
 
-        <g id="node-sweep" data-node-id="sweep" data-node-label="sweep" tabindex="0" role="button" aria-label="Focus sweep, plan_sweep (FR-CHK-11), chunking module" aria-pressed="false" data-node-kind="backend" data-node-sublabel="plan_sweep (FR-CHK-11)" data-node-context="chunking module">
-          <title>sweep · plan_sweep (FR-CHK-11) · chunking module</title>
-          <rect x="657.5" y="354" width="176" height="60" rx="8" class="c-mask"/>
-          <rect x="657.5" y="354" width="176" height="60" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(663.5 360) scale(0.6875)">
+        <g id="node-sweep" data-node-id="sweep" data-node-label="sweep" tabindex="0" role="button" aria-label="Focus sweep, plan_sweep, Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="plan_sweep" data-node-context="Architecture component">
+          <title>sweep · plan_sweep · Architecture component</title>
+          <rect x="320" y="452" width="170" height="64" rx="8" class="c-mask"/>
+          <rect x="320" y="452" width="170" height="64" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
+          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(326 458) scale(0.6875)">
             <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
           </g>
-          <text data-node-label="" data-detail-anchor="" x="745.5" y="382" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">sweep</text>
-        <text data-detail="context" x="745.5" y="398" class="t-muted" font-size="10.5" text-anchor="middle">plan_sweep (FR-CHK-11)</text>
-        </g>
-
-        <g id="node-ret" data-node-id="ret" data-node-label="retrieval.service" tabindex="0" role="button" aria-label="Focus retrieval.service, SearchService (IndexSearch port owner), Architecture component" aria-pressed="false" data-node-kind="backend" data-node-sublabel="SearchService (IndexSearch port owner)" data-node-context="Architecture component">
-          <title>retrieval.service · SearchService (IndexSearch port owner) · Architecture component</title>
-          <rect x="1032.5" y="40" width="248" height="60" rx="8" class="c-mask"/>
-          <rect x="1032.5" y="40" width="248" height="60" rx="8" class="c-backend" data-animate="node" style="--step:12" stroke-width="1.5"/>
-          <g aria-hidden="true" data-semantic-sigil="backend" class="semantic-sigil s-backend" transform="translate(1038.5 46) scale(0.6875)">
-            <path d="M6 3 3 8l3 5M10 3l3 5-3 5"/>
-          </g>
-          <text data-node-label="" data-detail-anchor="" x="1156.5" y="68" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">retrieval.service</text>
-        <text data-detail="context" x="1156.5" y="84" class="t-muted" font-size="10.5" text-anchor="middle">SearchService (IndexSearch port owner)</text>
+          <text data-node-label="" data-detail-anchor="" x="405" y="482" class="t-primary" font-size="14" font-weight="600" text-anchor="middle">sweep</text>
+        <text data-detail="context" x="405" y="498" class="t-muted" font-size="10.5" text-anchor="middle">plan_sweep</text>
         </g>
 
         <!-- Connection labels -->
-        <g data-detail="context" data-edge-from="admin" data-edge-to="api" data-edge-label="reindex (admin)" data-edge-key="0" data-edge-id="a1">
-          <rect x="440.5" y="50" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="481.5" y="60" class="t-edge-emphasis" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">reindex (admin)</text>
+        <g data-detail="context" data-edge-from="admin" data-edge-to="api" data-edge-label="HTTP" data-edge-key="0" data-edge-id="c1">
+          <rect x="250" y="216" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="265" y="226" class="t-edge-emphasis" font-size="10" font-weight="500" text-anchor="middle">HTTP</text>
         </g>
-        <g data-detail="context" data-edge-from="api" data-edge-to="svc" data-edge-label="service.reindex" data-edge-key="1" data-edge-id="a2">
-          <rect x="541.5" y="548" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="582.5" y="558" class="t-edge-default" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">service.reindex</text>
+        <g data-detail="context" data-edge-from="api" data-edge-to="svc" data-edge-label="service calls" data-edge-key="1" data-edge-id="c2">
+          <rect x="508.8" y="216" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="545" y="226" class="t-edge-default" font-size="10" font-weight="500" textLength="68.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">service calls</text>
         </g>
-        <g data-detail="context" data-edge-from="svc" data-edge-to="ingr" data-edge-label="document_exists / active version" data-edge-key="2" data-edge-id="a3">
-          <rect x="128.7" y="455.0232558139544" width="163.6" height="14" rx="3" class="c-mask"/>
-          <text x="210.5" y="465.0232558139544" class="t-edge-default" font-size="10" font-weight="500" textLength="159.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">document_exists / active version</text>
+        <g data-detail="context" data-edge-from="ing" data-edge-to="svc" data-edge-label="notify (injected)" data-edge-key="2" data-edge-id="c3">
+          <rect x="416.4" y="156" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="462.2" y="166" class="t-edge-dashed" font-size="10" font-weight="500" textLength="87.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">notify (injected)</text>
         </g>
-        <g data-detail="context" data-edge-from="svc" data-edge-to="pg" data-edge-label="state -&gt; pending" data-edge-key="3" data-edge-id="a4">
-          <rect x="905.5" y="598" width="86.8" height="14" rx="3" class="c-mask"/>
-          <text x="948.9" y="608" class="t-edge-default" font-size="10" font-weight="500" textLength="82.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">state -&gt; pending</text>
+        <g data-detail="context" data-edge-from="acc" data-edge-to="svc" data-edge-label="ensure / drop" data-edge-key="3" data-edge-id="c4">
+          <rect x="606.5999999999999" y="152" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="642.8" y="162" class="t-edge-dashed" font-size="10" font-weight="500" textLength="68.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">ensure / drop</text>
         </g>
-        <g data-detail="context" data-edge-from="svc" data-edge-to="redis" data-edge-label="ReindexNotifier.document_activated" data-edge-key="4" data-edge-id="a5">
-          <rect x="729.8" y="435" width="173.2" height="14" rx="3" class="c-mask"/>
-          <text x="816.4" y="445" class="t-edge-dashed" font-size="10" font-weight="500" textLength="169.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">ReindexNotifier.document_activated</text>
+        <g data-detail="context" data-edge-from="ret" data-edge-to="svc" data-edge-label="hybrid (injected)" data-edge-key="4" data-edge-id="c5">
+          <rect x="772.2" y="140" width="91.6" height="14" rx="3" class="c-mask"/>
+          <text x="818" y="150" class="t-edge-dashed" font-size="10" font-weight="500" textLength="87.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">hybrid (injected)</text>
         </g>
-        <g data-detail="context" data-edge-from="redis" data-edge-to="jobs" data-edge-label="run" data-edge-key="5" data-edge-id="a6">
-          <rect x="885.8627906976724" y="182.97674418604635" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="900.8627906976724" y="192.97674418604635" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">run</text>
+        <g data-detail="context" data-edge-from="svc" data-edge-to="redis" data-edge-label="enqueue" data-edge-key="5" data-edge-id="c6">
+          <rect x="492.2" y="281.5" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="514" y="291.5" class="t-edge-dashed" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">enqueue</text>
         </g>
-        <g data-detail="context" data-edge-from="jobs" data-edge-to="idx" data-edge-label="index / unindex" data-edge-key="6" data-edge-id="a7">
-          <rect x="560" y="220" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="601" y="230" class="t-edge-default" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">index / unindex</text>
+        <g data-detail="context" data-edge-from="svc" data-edge-to="pg" data-edge-label="pending" data-edge-key="6" data-edge-id="c7">
+          <rect x="791.2" y="230" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="813" y="240" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">pending</text>
         </g>
-        <g data-detail="context" data-edge-from="idx" data-edge-to="ingr" data-edge-label="get_active_parsed" data-edge-key="7" data-edge-id="a8">
-          <rect x="438.2" y="98" width="91.6" height="14" rx="3" class="c-mask"/>
-          <text x="484" y="108" class="t-edge-default" font-size="10" font-weight="500" textLength="87.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">get_active_parsed</text>
+        <g data-detail="context" data-edge-from="svc" data-edge-to="vs" data-edge-label="store calls" data-edge-key="7" data-edge-id="c8">
+          <rect x="756.8093023255806" y="173.02325581395337" width="62.8" height="14" rx="3" class="c-mask"/>
+          <text x="788.2093023255806" y="183.02325581395337" class="t-edge-default" font-size="10" font-weight="500" textLength="58.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">store calls</text>
         </g>
-        <g data-detail="context" data-edge-from="idx" data-edge-to="chunker" data-edge-label="split" data-edge-key="8" data-edge-id="a9">
-          <rect x="862" y="208" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="879" y="218" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">split</text>
+        <g data-detail="context" data-edge-from="redis" data-edge-to="jobs" data-edge-label="run" data-edge-key="8" data-edge-id="c9">
+          <rect x="530" y="373" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="545" y="383" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">run</text>
         </g>
-        <g data-detail="context" data-edge-from="idx" data-edge-to="emb" data-edge-label="dense" data-edge-key="9" data-edge-id="a10">
-          <rect x="441" y="284" width="34" height="14" rx="3" class="c-mask"/>
-          <text x="458" y="294" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">dense</text>
+        <g data-detail="context" data-edge-from="jobs" data-edge-to="lock" data-edge-label="try lock" data-edge-key="9" data-edge-id="c10">
+          <rect x="800.8" y="347" width="48.4" height="14" rx="3" class="c-mask"/>
+          <text x="825" y="357" class="t-edge-security" font-size="10" font-weight="500" textLength="44.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">try lock</text>
         </g>
-        <g data-detail="context" data-edge-from="idx" data-edge-to="sparse" data-edge-label="sparse" data-edge-key="10" data-edge-id="a11">
-          <rect x="354.85" y="303.0232558139544" width="38.8" height="14" rx="3" class="c-mask"/>
-          <text x="374.25" y="313.0232558139544" class="t-edge-default" font-size="10" font-weight="500" textLength="34.8" lengthAdjust="spacingAndGlyphs" text-anchor="middle">sparse</text>
+        <g data-detail="context" data-edge-from="jobs" data-edge-to="idx" data-edge-label="run" data-edge-key="10" data-edge-id="c11">
+          <rect x="691" y="400" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="706" y="410" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">run</text>
         </g>
-        <g data-detail="context" data-edge-from="idx" data-edge-to="vs" data-edge-label="upsert / delete" data-edge-key="11" data-edge-id="a12">
-          <rect x="569.5348837209306" y="423.875" width="82" height="14" rx="3" class="c-mask"/>
-          <text x="610.5348837209306" y="433.875" class="t-edge-default" font-size="10" font-weight="500" textLength="78" lengthAdjust="spacingAndGlyphs" text-anchor="middle">upsert / delete</text>
+        <g data-detail="context" data-edge-from="jobs" data-edge-to="vs" data-edge-label="migrate" data-edge-key="11" data-edge-id="c12">
+          <rect x="772.2" y="319" width="43.6" height="14" rx="3" class="c-mask"/>
+          <text x="794" y="329" class="t-edge-default" font-size="10" font-weight="500" textLength="39.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">migrate</text>
         </g>
-        <g data-detail="context" data-edge-from="idx" data-edge-to="pg" data-edge-label="status, version, count" data-edge-key="12" data-edge-id="a13">
-          <rect x="873.45" y="284" width="115.6" height="14" rx="3" class="c-mask"/>
-          <text x="931.25" y="294" class="t-edge-default" font-size="10" font-weight="500" textLength="111.6" lengthAdjust="spacingAndGlyphs" text-anchor="middle">status, version, count</text>
+        <g data-detail="context" data-edge-from="idx" data-edge-to="ingr" data-edge-label="parsed, access" data-edge-key="12" data-edge-id="c13">
+          <rect x="506.4" y="526" width="77.2" height="14" rx="3" class="c-mask"/>
+          <text x="545" y="536" class="t-edge-default" font-size="10" font-weight="500" textLength="73.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">parsed, access</text>
         </g>
-        <g data-detail="context" data-edge-from="jobs" data-edge-to="sweep" data-edge-label="cron" data-edge-key="13" data-edge-id="a14">
-          <rect x="578.75" y="350" width="30" height="14" rx="3" class="c-mask"/>
-          <text x="593.75" y="360" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">cron</text>
+        <g data-detail="context" data-edge-from="idx" data-edge-to="chunker" data-edge-label="split" data-edge-key="13" data-edge-id="c14">
+          <rect x="808" y="526" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="825" y="536" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">split</text>
         </g>
-        <g data-detail="context" data-edge-from="sweep" data-edge-to="redis" data-edge-label="re-enqueue" data-edge-key="14" data-edge-id="a15">
-          <rect x="950.85" y="364" width="58" height="14" rx="3" class="c-mask"/>
-          <text x="979.85" y="374" class="t-edge-dashed" font-size="10" font-weight="500" textLength="54" lengthAdjust="spacingAndGlyphs" text-anchor="middle">re-enqueue</text>
+        <g data-detail="context" data-edge-from="idx" data-edge-to="emb" data-edge-label="dense + sparse" data-edge-key="14" data-edge-id="c15">
+          <rect x="601.8" y="539" width="77.2" height="14" rx="3" class="c-mask"/>
+          <text x="640.4" y="549" class="t-edge-default" font-size="10" font-weight="500" textLength="73.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">dense + sparse</text>
         </g>
-        <g data-detail="context" data-edge-from="ret" data-edge-to="svc" data-edge-label="IndexSearch.hybrid (injected)" data-edge-key="15" data-edge-id="a16">
-          <rect x="1171.8" y="503" width="149.2" height="14" rx="3" class="c-mask"/>
-          <text x="1246.3999999999999" y="513" class="t-edge-dashed" font-size="10" font-weight="500" textLength="145.2" lengthAdjust="spacingAndGlyphs" text-anchor="middle">IndexSearch.hybrid (injected)</text>
+        <g data-detail="context" data-edge-from="idx" data-edge-to="vs" data-edge-label="upsert, sync" data-edge-key="15" data-edge-id="c16">
+          <rect x="758.95" y="408" width="67.6" height="14" rx="3" class="c-mask"/>
+          <text x="792.75" y="418" class="t-edge-default" font-size="10" font-weight="500" textLength="63.599999999999994" lengthAdjust="spacingAndGlyphs" text-anchor="middle">upsert, sync</text>
         </g>
-        <g data-detail="context" data-edge-from="svc" data-edge-to="vs" data-edge-label="QdrantIndexSearch -&gt; store.hybrid" data-edge-key="16" data-edge-id="a17">
-          <rect x="723.3834437086163" y="598" width="168.4" height="14" rx="3" class="c-mask"/>
-          <text x="807.5834437086163" y="608" class="t-edge-default" font-size="10" font-weight="500" textLength="164.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">QdrantIndexSearch -&gt; store.hybrid</text>
+        <g data-detail="context" data-edge-from="idx" data-edge-to="pg" data-edge-label="state" data-edge-key="16" data-edge-id="c17">
+          <rect x="808" y="471" width="34" height="14" rx="3" class="c-mask"/>
+          <text x="825" y="481" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">state</text>
+        </g>
+        <g data-detail="context" data-edge-from="vs" data-edge-to="qd" data-edge-label="by department" data-edge-key="17" data-edge-id="c18">
+          <rect x="1068.8" y="216" width="72.4" height="14" rx="3" class="c-mask"/>
+          <text x="1105" y="226" class="t-edge-default" font-size="10" font-weight="500" textLength="68.4" lengthAdjust="spacingAndGlyphs" text-anchor="middle">by department</text>
+        </g>
+        <g data-detail="context" data-edge-from="jobs" data-edge-to="sweep" data-edge-label="cron" data-edge-key="18" data-edge-id="c19">
+          <rect x="530" y="402" width="30" height="14" rx="3" class="c-mask"/>
+          <text x="545" y="412" class="t-edge-default" font-size="10" font-weight="500" text-anchor="middle">cron</text>
+        </g>
+        <g data-detail="context" data-edge-from="sweep" data-edge-to="redis" data-edge-label="re-enqueue" data-edge-key="19" data-edge-id="c20">
+          <rect x="341" y="415" width="58" height="14" rx="3" class="c-mask"/>
+          <text x="370" y="425" class="t-edge-dashed" font-size="10" font-weight="500" textLength="54" lengthAdjust="spacingAndGlyphs" text-anchor="middle">re-enqueue</text>
         </g>
 
         <!-- Boundary labels (foreground masks keep routes out of titles) -->
-        <g data-graph-role="structural-frame-label" data-composition-frame-id="0" data-composition-frame-kind="region" data-composition-frame-label="chunking module">
-          <rect data-graph-role="structural-frame-label-mask" x="356.5" y="178" width="91" height="16" rx="3" class="c-mask"/>
-          <text data-boundary-label="" x="360.5" y="191" class="t-cloud" font-size="9" font-weight="600">chunking module</text>
-        </g>
+
 
         <!-- Legend -->
         <g data-legend="" data-legend-bridge="">
-          <text x="40" y="756" class="t-primary" font-size="12" font-weight="650">Legend</text>
-          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="Backend" data-legend-x="40" data-legend-baseline="776" data-legend-width="87">
-            <rect x="40" y="767" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
-            <text x="62" y="776" class="t-muted" font-size="10" font-weight="500">Backend</text>
+          <text x="40" y="672" class="t-primary" font-size="12" font-weight="650">Legend</text>
+          <g data-legend-semantic-kind="backend" data-legend-kind="backend" data-legend-label="Backend" data-legend-x="40" data-legend-baseline="692" data-legend-width="87">
+            <rect x="40" y="683" width="16" height="10" rx="2.5" class="c-backend" stroke-width="1"/>
+            <text x="62" y="692" class="t-muted" font-size="10" font-weight="500">Backend</text>
           </g>
-          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="Database" data-legend-x="149" data-legend-baseline="776" data-legend-width="93">
-            <rect x="149" y="767" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
-            <text x="171" y="776" class="t-muted" font-size="10" font-weight="500">Database</text>
+          <g data-legend-semantic-kind="database" data-legend-kind="database" data-legend-label="Database" data-legend-x="149" data-legend-baseline="692" data-legend-width="93">
+            <rect x="149" y="683" width="16" height="10" rx="2.5" class="c-database" stroke-width="1"/>
+            <text x="171" y="692" class="t-muted" font-size="10" font-weight="500">Database</text>
           </g>
-          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="Cloud" data-legend-x="264" data-legend-baseline="776" data-legend-width="74">
-            <rect x="264" y="767" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
-            <text x="286" y="776" class="t-muted" font-size="10" font-weight="500">Cloud</text>
+          <g data-legend-semantic-kind="cloud" data-legend-kind="cloud" data-legend-label="Cloud" data-legend-x="264" data-legend-baseline="692" data-legend-width="74">
+            <rect x="264" y="683" width="16" height="10" rx="2.5" class="c-cloud" stroke-width="1"/>
+            <text x="286" y="692" class="t-muted" font-size="10" font-weight="500">Cloud</text>
           </g>
-          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="Message bus" data-legend-x="360" data-legend-baseline="776" data-legend-width="112">
-            <rect x="360" y="767" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
-            <text x="382" y="776" class="t-muted" font-size="10" font-weight="500">Message bus</text>
+          <g data-legend-semantic-kind="security" data-legend-kind="security" data-legend-label="Security" data-legend-x="360" data-legend-baseline="692" data-legend-width="93">
+            <rect x="360" y="683" width="16" height="10" rx="2.5" class="c-security" stroke-width="1"/>
+            <text x="382" y="692" class="t-muted" font-size="10" font-weight="500">Security</text>
           </g>
-          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="External" data-legend-x="494" data-legend-baseline="776" data-legend-width="93">
-            <rect x="494" y="767" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
-            <text x="516" y="776" class="t-muted" font-size="10" font-weight="500">External</text>
+          <g data-legend-semantic-kind="messagebus" data-legend-kind="messagebus" data-legend-label="Message bus" data-legend-x="475" data-legend-baseline="692" data-legend-width="112">
+            <rect x="475" y="683" width="16" height="10" rx="2.5" class="c-messagebus" stroke-width="1"/>
+            <text x="497" y="692" class="t-muted" font-size="10" font-weight="500">Message bus</text>
+          </g>
+          <g data-legend-semantic-kind="external" data-legend-kind="external" data-legend-label="External" data-legend-x="609" data-legend-baseline="692" data-legend-width="93">
+            <rect x="609" y="683" width="16" height="10" rx="2.5" class="c-external" stroke-width="1"/>
+            <text x="631" y="692" class="t-muted" font-size="10" font-weight="500">External</text>
           </g>
         </g>
       </svg>
@@ -6856,20 +6865,45 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
           <h3>Public seam</h3>
         </div>
         <ul>
-          <li>service: reindex, ArqIndexNotifier, ChunkIndexStatusReader, ReindexNotifier, DocumentLookup, QdrantIndexSearch, open_store</li>
-          <li>schemas: IndexStatus</li>
+          <li>service: reindex, indexed_chunks, ArqIndexNotifier, ChunkIndexStatusReader, QdrantIndexSearch, QdrantProvisioner, request_legacy_migration, open_store</li>
+          <li>schemas: IndexStatus, ChunkPayload (+ classification), ChunkList</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot amber"></div>
+          <h3>Per department (ADR-0009)</h3>
+        </div>
+        <ul>
+          <li>A multi-department document is stored once per department</li>
+          <li>No department: not indexed (&#39;document has no department&#39;)</li>
+          <li>hybrid filters tenant + the classifications in the ScopeEntry</li>
+          <li>Events from ingestion: activated, deleted, retagged; lock busy: retry in 15 s</li>
+        </ul>
+      </div>
+
+      <div class="card">
+        <div class="card-header">
+          <div class="card-dot violet"></div>
+          <h3>Re-tag (FR-ACC-15)</h3>
+        </div>
+        <ul>
+          <li>sync_document: copy to new collections, remove from dropped, set classification; no re-embedding</li>
+          <li>New job id per change; each job applies the latest tags</li>
+          <li>A failed index run settles tags itself (settle_after_failed_index)</li>
         </ul>
       </div>
 
       <div class="card">
         <div class="card-header">
           <div class="card-dot cyan"></div>
-          <h3>Wiring</h3>
+          <h3>Legacy migration (FR-ACC-17)</h3>
         </div>
         <ul>
-          <li>main.py sets app.state.index_notifier and index_status_reader</li>
-          <li>worker.py sets ctx index_notifier for ingestion jobs</li>
-          <li>main.py: open_store + QdrantIndexSearch injected into SearchService</li>
+          <li>POST /documents/migrate-legacy-chunks, one run at a time</li>
+          <li>Copies to each document&#39;s current departments; deleted documents skipped</li>
+          <li>Legacy collection is left in place by the job</li>
         </ul>
       </div>
     </div>
@@ -6938,37 +6972,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </details>
   </footer>
 
-  <dialog id="code-analysis-dialog" class="no-print" aria-labelledby="code-analysis-title">
-    <header class="analysis-info-header">
-      <span class="analysis-info-mark" aria-hidden="true"></span>
-      <div class="analysis-info-heading">
-        <h2 id="code-analysis-title">Architecture Diagnosis</h2>
-        <p class="analysis-info-badge">Built into Archify, runs locally</p>
-      </div>
-      <form method="dialog">
-        <button class="analysis-info-close" type="submit" aria-label="Close" autofocus><span class="analysis-info-glyph" aria-hidden="true"></span></button>
-      </form>
-    </header>
-    <ul class="analysis-info-features">
-      <li data-feature="star"><span class="analysis-info-icon" aria-hidden="true"></span><span class="analysis-info-copy"><strong>Radial star map</strong> <span>Explore dependencies across files and functions in a radial star map.</span></span></li>
-      <li data-feature="model"><span class="analysis-info-icon" aria-hidden="true"></span><span class="analysis-info-copy"><strong>Rotatable 3D model</strong> <span>Rotate a 3D model to see how modules connect.</span></span></li>
-      <li data-feature="counts"><span class="analysis-info-icon" aria-hidden="true"></span><span class="analysis-info-copy"><strong>Issues per component</strong> <span>See issue counts on each component in this diagram, including the most crowded areas, dependency cycles, and dependencies the diagram doesn’t show.</span></span></li>
-      <li data-feature="fix"><span class="analysis-info-icon" aria-hidden="true"></span><span class="analysis-info-copy"><strong>Source and AI fixes</strong> <span>Open the source behind each finding and hand it to an AI as a fix task.</span></span></li>
-    </ul>
-    <section class="analysis-info-start">
-      <p class="analysis-info-ask">Ask your AI assistant:</p>
-      <div class="analysis-info-bubble">
-        <div class="analysis-info-prompt">
-          <p><q id="code-analysis-prompt">Use Archify to create an architecture diagram for this project and start Architecture Diagnosis.</q></p>
-        </div>
-        <button id="code-analysis-copy" type="button">
-          <span class="analysis-info-glyph" aria-hidden="true"></span>
-          <span>Copy prompt</span>
-        </button>
-      </div>
-      <div id="code-analysis-copy-status" role="status"></div>
-    </section>
-  </dialog>
 
   <script>
     var Archify = {};

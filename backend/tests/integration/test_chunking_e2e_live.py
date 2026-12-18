@@ -23,14 +23,16 @@ from app.core.config import load_settings
 from app.modules.chunking import jobs as chunking_jobs
 from app.modules.chunking.service import (
     INDEX_JOB,
+    RETAG_JOB,
     UNINDEX_JOB,
     ArqIndexNotifier,
     index_job_id,
     unindex_job_id,
 )
-from app.modules.chunking.vectorstore import QdrantStore
+from app.modules.chunking.vectorstore import DENSE, SPARSE, QdrantStore
 from app.modules.ingestion import jobs
 from app.modules.ingestion.service import INGEST_JOB
+from tests.integration.access_live import departments, tag_uploads
 from tests.integration.test_auth_schema_live import CFG, _run
 from tests.integration.test_ingestion_e2e_live import FORMATS
 from tests.integration.test_ingestion_pipeline_live import FIXTURES
@@ -45,6 +47,7 @@ JOBS: dict[str, Callable[..., Awaitable[str]]] = {
     INGEST_JOB: jobs.ingest_version,
     INDEX_JOB: chunking_jobs.index_job,
     UNINDEX_JOB: chunking_jobs.unindex_job,
+    RETAG_JOB: chunking_jobs.retag_job,
 }
 
 
@@ -60,6 +63,7 @@ class Worker:
         self.ctx: dict[str, Any] = {}
         # Isolated queue so a running dev worker cannot take the test's jobs.
         self.queue = f"test:{uuid.uuid4()}"
+        self.dept = uuid.uuid4()  # the department uploads go to; set by the fixture
         self.run(self._start())
 
     def run[T](self, coro: Awaitable[T]) -> T:
@@ -83,6 +87,12 @@ class Worker:
         """Take the queued job `job_id` off Redis and run it; fails if it was not queued."""
         return self.run(self._job(job_id))
 
+    def queued(self, prefix: str) -> str:
+        """Id of the one queued job whose id starts with `prefix`."""
+        ids = [i.decode() for i in self.run(self.ctx["redis"].zrange(self.queue, 0, -1))]
+        (found,) = [i for i in ids if i.startswith(prefix)]
+        return str(found)
+
     async def _job(self, job_id: str) -> str:
         redis: ArqRedis = self.ctx["redis"]
         raw = await redis.get(f"arq:job:{job_id}")
@@ -94,7 +104,9 @@ class Worker:
 
     def close(self) -> None:
         async def stop() -> None:
-            await self.store._c.delete_collection(self.settings.qdrant_collection)
+            for name in await self.store._collections():
+                await self.store._c.delete_collection(name)
+            await self.store._c.delete_collection(self.settings.qdrant_collection)  # legacy
             await chunking_jobs.chunking_shutdown(self.ctx)
             await jobs.ingest_shutdown(self.ctx)
             redis: ArqRedis = self.ctx["redis"]
@@ -127,15 +139,20 @@ def stack(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[TestClient, Worker]
         with TestClient(main.app) as c:
             token = c.post("/auth/login", json={"email": EMAIL, "password": PASSWORD})
             c.headers["Authorization"] = f"Bearer {token.json()['access_token']}"
+            # FR-ACC-10: the worker's throwaway store needs HR's collection too.
+            worker.dept = tag_uploads(c)
+            worker.run(worker.store.ensure_collection(worker.dept))
             yield c, worker
     finally:
         worker.close()
         command.downgrade(CFG, "base")
 
 
-async def _points(store: QdrantStore, tenant: uuid.UUID, doc: uuid.UUID) -> list[dict[str, Any]]:
+async def _points(
+    store: QdrantStore, tenant: uuid.UUID, doc: uuid.UUID, dept: uuid.UUID
+) -> list[dict[str, Any]]:
     res, _ = await store._c.scroll(
-        store._name,
+        store.collection(dept),
         scroll_filter=qm.Filter(
             must=[
                 qm.FieldCondition(key="tenant_id", match=qm.MatchValue(value=str(tenant))),
@@ -168,7 +185,7 @@ def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
     for name, doc in docs.items():
         # FR-CHK-01: activation queued the per-document index job on Redis.
         assert worker.job(index_job_id(doc)) == "indexed", name
-        pts = worker.run(_points(store, tenant, doc))
+        pts = worker.run(_points(store, tenant, doc, worker.dept))
         detail = client.get(f"/documents/{doc}").json()
         assert detail["index_status"] == "indexed", name
         assert detail["indexed_version"] == 1, name
@@ -183,11 +200,13 @@ def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
     other = uuid.uuid4()
     for doc in docs.values():
         assert worker.run(store.count(other, doc)) == 0
-        assert {p["tenant_id"] for p in worker.run(_points(store, tenant, doc))} == {str(tenant)}
+        assert {p["tenant_id"] for p in worker.run(_points(store, tenant, doc, worker.dept))} == {
+            str(tenant)
+        }
 
     # AC-CHK-02: a new version replaces the old one, never zero chunks in between.
     doc = docs["sample.txt"]
-    old = {p["version_id"] for p in worker.run(_points(store, tenant, doc))}
+    old = {p["version_id"] for p in worker.run(_points(store, tenant, doc, worker.dept))}
     seen: list[int] = []
     orig = store.delete_other_versions
 
@@ -205,7 +224,7 @@ def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
     assert worker.job(jobs.job_id(uuid.UUID(v2.json()["version_id"]))) == "ready"
     assert worker.job(index_job_id(doc)) == "indexed"
     assert seen and all(n > 0 for n in seen)
-    new = {p["version_id"] for p in worker.run(_points(store, tenant, doc))}
+    new = {p["version_id"] for p in worker.run(_points(store, tenant, doc, worker.dept))}
     assert len(new) == 1 and new != old
     assert client.get(f"/documents/{doc}").json()["indexed_version"] == 2
 
@@ -214,3 +233,60 @@ def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
     assert worker.job(unindex_job_id(doc)) == "removed"
     assert worker.run(store.count(tenant, doc)) == 0
     assert _run("SELECT 1 FROM chunk_index_state WHERE document_id = :d", {"d": doc}) == []
+
+
+def test_ac_acc_07_ac_acc_08_retag_and_legacy_migration_end_to_end(
+    stack: tuple[TestClient, Worker],
+) -> None:
+    """PATCH access -> queued job -> Qdrant, then the legacy migration job over the real
+    reader: both move stored vectors and never embed again."""
+    client, worker = stack
+    store, hr = worker.store, worker.dept
+    pay = departments(client)["payments"]
+    worker.run(store.ensure_collection(pay))
+
+    up = client.post("/documents", files={"file": ("sample.txt", b"Invoices are due in 30 days.")})
+    doc = uuid.UUID(up.json()["document_id"])
+    assert worker.job(jobs.job_id(uuid.UUID(up.json()["version_id"]))) == "ready"
+    assert worker.job(index_job_id(doc)) == "indexed"
+    tenant = uuid.UUID(str(_run("SELECT tenant_id FROM documents WHERE id = :d", {"d": doc})[0][0]))
+    n = len(worker.run(_points(store, tenant, doc, hr)))
+    embeds = len(worker.ctx["embedder"].calls)
+    assert n > 0
+
+    body = {"department_ids": [str(pay)], "classification": "confidential"}
+    assert client.patch(f"/documents/{doc}/access", json=body).status_code == 200
+    assert worker.job(worker.queued(f"retag:{doc}:")) == "retagged"
+    assert worker.run(_points(store, tenant, doc, hr)) == []
+    moved = worker.run(_points(store, tenant, doc, pay))
+    assert len(moved) == n and {p["classification"] for p in moved} == {"confidential"}
+
+    async def back_to_legacy() -> None:
+        # The layout before spec 013: the document's points in the one `chunks` collection.
+        records = await store._scroll(store.collection(pay), None, with_vectors=True)
+        await store._c.create_collection(
+            store._prefix,
+            vectors_config={DENSE: qm.VectorParams(size=8, distance=qm.Distance.COSINE)},
+            sparse_vectors_config={SPARSE: qm.SparseVectorParams(modifier=qm.Modifier.IDF)},
+        )
+        await store._copy(records, store._prefix)
+        await store._c.delete_collection(store.collection(pay))
+        await store.ensure_collection(pay)
+
+    worker.run(back_to_legacy())
+    assert worker.run(_points(store, tenant, doc, pay)) == []
+    result = worker.run(chunking_jobs.migrate_legacy_job(worker.ctx))
+    assert result == {"copied": n, "skipped": 0, "legacy": n}
+    # Routed by the document's tags now (Payments), not blindly to Unassigned.
+    assert len(worker.run(_points(store, tenant, doc, pay))) == n
+    assert len(worker.ctx["embedder"].calls) == embeds
+
+    # A deleted document is removed from the old collection too and is never copied back.
+    assert client.delete(f"/documents/{doc}").status_code == 204
+    assert worker.job(unindex_job_id(doc)) == "removed"
+    assert worker.run(chunking_jobs.migrate_legacy_job(worker.ctx)) == {
+        "copied": 0,
+        "skipped": 0,
+        "legacy": 0,
+    }
+    assert worker.run(store.count(tenant, doc)) == 0

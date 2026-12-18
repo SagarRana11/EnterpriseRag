@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.config import Settings
 from app.core.logging import security_logger
+from app.modules.access.schemas import Classification, Scope
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion.checks import compute_checks
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
@@ -43,6 +44,7 @@ from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
 from app.modules.ingestion.schemas import (
     ActiveParsed,
+    DocumentAccess,
     DocumentDetail,
     DocumentOut,
     ParsedDocument,
@@ -65,6 +67,10 @@ log = logging.getLogger(__name__)
 
 class NotFoundError(LookupError):
     pass
+
+
+class RetagNotQueued(Exception):
+    """The new departments/classification are saved, but the chunk move was not queued."""
 
 
 class ConflictError(Exception):
@@ -114,6 +120,8 @@ def _document_out(d: Document, versions: list[DocumentVersion]) -> DocumentOut:
         id=d.id,
         title=d.title,
         source=Source(d.source).value,
+        department_ids=list(d.department_ids),
+        classification=Classification(d.classification),
         active_version_id=d.active_version_id,
         latest_version=_version_out(latest) if latest else None,
         created_by=d.created_by,
@@ -184,13 +192,17 @@ async def upload_document(
     title: str | None,
     upload: ValidatedUpload,
     file: BinaryIO,
+    access: DocumentAccess,
 ) -> UploadAccepted:
-    """FR-ING-03: new document with version 1 (status pending) and an ingestion job."""
+    """FR-ING-03: new document with version 1 (status pending) and an ingestion job. The
+    caller has already checked `access` against the uploader's permissions (FR-ACC-08)."""
     document = Document(
         id=uuid.uuid4(),
         tenant_id=admin.tenant_id,
         title=(title or "").strip()[:500] or upload.filename,
         source=Source.UPLOAD,
+        department_ids=list(dict.fromkeys(access.department_ids)),
+        classification=access.classification.value,
         created_by=admin.id,
     )
     await repo.add_document(document)
@@ -227,8 +239,53 @@ async def upload_version(
     return _accepted(version, created=True)
 
 
-async def list_documents(repo: IngestionRepository, admin: CurrentUser) -> list[DocumentOut]:
-    documents = await repo.list_documents(admin.tenant_id)
+async def document_access(
+    repo: IngestionRepository, tenant_id: uuid.UUID, document_id: uuid.UUID
+) -> DocumentAccess:
+    document = await repo.document(tenant_id, document_id)
+    if document is None:
+        raise NotFoundError(document_id)
+    return DocumentAccess(
+        department_ids=list(document.department_ids),
+        classification=Classification(document.classification),
+    )
+
+
+async def update_access(
+    repo: IngestionRepository,
+    actor: CurrentUser,
+    document_id: uuid.UUID,
+    access: DocumentAccess,
+    notifier: IndexNotifier = NULL_NOTIFIER,
+) -> DocumentAccess:
+    """FR-ACC-15: change departments and/or classification; chunking then moves the stored
+    chunks (no re-embedding). The caller has checked the actor's permissions."""
+    document = await repo.document_for_update(actor.tenant_id, document_id)
+    if document is None:
+        raise NotFoundError(document_id)
+    document.department_ids = list(dict.fromkeys(access.department_ids))
+    document.classification = access.classification.value
+    await repo.commit()
+    event("document_access_changed", user_id=actor.id, document_id=document_id)
+    try:
+        await notifier.document_retagged(actor.tenant_id, document_id)
+    except Exception as exc:
+        # Until the chunks move, the old departments still find this document (BR-ACC-01), and
+        # no sweep retries the move. So the caller is told, and re-sending the change retries.
+        log.warning("retag_notify_failed", extra={"document_id": str(document_id)})
+        raise RetagNotQueued(document_id) from exc
+    return access
+
+
+async def list_documents(
+    repo: IngestionRepository, admin: CurrentUser, scope: Scope
+) -> list[DocumentOut]:
+    """Only documents inside the caller's scope (BR-ACC-01)."""
+    documents = [
+        d
+        for d in await repo.list_documents(admin.tenant_id)
+        if scope.allows(list(d.department_ids), d.classification)
+    ]
     versions = await repo.versions(admin.tenant_id, [d.id for d in documents])
     by_doc: dict[uuid.UUID, list[DocumentVersion]] = {}
     for v in versions:
@@ -469,6 +526,8 @@ async def _active_parsed(
         mime_type=version.mime_type,
         source=Source(document.source).value,
         parsed=parsed,
+        department_ids=list(document.department_ids),
+        classification=Classification(document.classification),
     )
 
 
@@ -506,6 +565,18 @@ class IngestionReader:
         async with AsyncSession(self._engine, expire_on_commit=False) as session:
             return await _active_version(SqlIngestionRepository(session), tenant_id, document_id)
 
+    async def get_document_access(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DocumentAccess | None:
+        """FR-ACC-15: departments and classification of a live document, else None."""
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            try:
+                return await document_access(
+                    SqlIngestionRepository(session), tenant_id, document_id
+                )
+            except NotFoundError:
+                return None
+
     async def get_active_parsed(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID
     ) -> ActiveParsed | None:
@@ -522,3 +593,37 @@ class IngestionReader:
     ) -> list[ReadyVersionRef]:
         async with AsyncSession(self._engine, expire_on_commit=False) as session:
             return await _ready_versions(SqlIngestionRepository(session), tenant_id, after, limit)
+
+
+class DepartmentPurger:
+    """`access.service.DocumentPurger` (FR-ACC-16): a purged department is removed from its
+    documents and Drive folders; documents that belonged to it alone are deleted (soft delete,
+    BR-ING-04: originals are kept), and a Drive folder left with no department is removed so
+    its next sync cannot create documents that belong nowhere."""
+
+    def __init__(self, engine: AsyncEngine, notifier: IndexNotifier = NULL_NOTIFIER) -> None:
+        self._engine = engine
+        self._notifier = notifier
+
+    async def purge_department(self, tenant_id: uuid.UUID, department_id: uuid.UUID) -> None:
+        deleted: list[uuid.UUID] = []
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            repo = SqlIngestionRepository(session)
+            for document in await repo.list_documents(tenant_id):
+                if department_id not in document.department_ids:
+                    continue
+                rest = [d for d in document.department_ids if d != department_id]
+                document.department_ids = rest
+                if not rest:
+                    document.deleted_at = datetime.now(UTC)
+                    deleted.append(document.id)
+            for folder in await repo.folders(tenant_id):
+                if department_id not in folder.department_ids:
+                    continue
+                folder.department_ids = [d for d in folder.department_ids if d != department_id]
+                if not folder.department_ids:
+                    await repo.delete_folder(folder)
+            await repo.commit()
+        event("department_documents_purged", department_id=department_id, deleted=len(deleted))
+        for document_id in deleted:
+            await notify_deleted(self._notifier, tenant_id, document_id)

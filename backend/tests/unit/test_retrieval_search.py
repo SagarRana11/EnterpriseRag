@@ -11,7 +11,16 @@ from app.modules.retrieval.service import SearchParams, SearchService, SearchUna
 from tests.unit.ai_fakes import FakeReranker
 from tests.unit.auth_fakes import sync
 from tests.unit.chunking_fakes import FakeEmbedder, FakeSparse
-from tests.unit.retrieval_fakes import FailingSparse, FakeIndexSearch, FakeTextRedactor, hit
+from tests.unit.retrieval_fakes import (
+    DEPT,
+    DEPT_2,
+    SCOPE,
+    FailingSparse,
+    FakeIndexSearch,
+    FakeTextRedactor,
+    hit,
+    scope,
+)
 
 TENANT = uuid.uuid4()
 PARAMS = SearchParams(prefetch=50, candidates=20, final_k=2, mmr_lambda=0.7)
@@ -42,7 +51,7 @@ def _svc(**over: object) -> tuple[SearchService, dict[str, object]]:
 @sync
 async def test_fr_ret_01_full_pipeline_rerank_then_mmr_with_citations() -> None:
     svc, parts = _svc()
-    res = await svc.search(TENANT, QUERY, SearchFilters(source="upload"))
+    res = await svc.search(TENANT, QUERY, SearchFilters(source="upload", scope=SCOPE))
     assert res.degraded == []
     texts = [h.text for h in res.hits]
     # Rerank puts both leave-policy chunks on top; MMR drops the near-duplicate copy.
@@ -63,14 +72,14 @@ async def test_fr_ret_01_full_pipeline_rerank_then_mmr_with_citations() -> None:
     )
     call = parts["index"].calls[0]  # type: ignore[attr-defined]
     assert (call["tenant_id"], call["prefetch"], call["limit"]) == (TENANT, 50, 20)
-    assert call["filters"] == SearchFilters(source="upload")
+    assert call["filters"] == SearchFilters(source="upload", scope=SCOPE)
 
 
 @sync
 async def test_ac_ret_10_only_redacted_query_reaches_reranker_encoders_get_original() -> None:
     embedder = FakeEmbedder(dim=2)
     svc, parts = _svc(embedder=embedder)
-    await svc.search(TENANT, QUERY, SearchFilters())
+    await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     ((sent_query, _),) = parts["reranker"].calls  # type: ignore[attr-defined]
     assert "jane@corp.com" not in sent_query and "<EMAIL_ADDRESS>" in sent_query
     assert embedder.calls == [[QUERY]]
@@ -82,7 +91,7 @@ async def test_ac_ret_10_redactor_failure_fails_closed(caplog: pytest.LogCapture
     redactor.fail = True
     svc, parts = _svc(redactor=redactor)
     with caplog.at_level(logging.INFO):
-        res = await svc.search(TENANT, QUERY, SearchFilters())
+        res = await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     assert parts["reranker"].calls == []  # type: ignore[attr-defined]
     assert res.degraded == ["rerank"]
     assert "jane" not in caplog.text and "annual" not in caplog.text
@@ -93,7 +102,7 @@ async def test_ac_ret_05_rerank_down_keeps_fused_order() -> None:
     reranker = FakeReranker()
     reranker.fail = True
     svc, _ = _svc(reranker=reranker)
-    res = await svc.search(TENANT, QUERY, SearchFilters())
+    res = await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     assert res.degraded == ["rerank"]
     assert all(h.scores.rerank is None for h in res.hits)
     assert res.hits[0].text == "cafeteria menu"  # highest fused score, MMR still runs
@@ -105,7 +114,7 @@ async def test_ac_ret_05_embedding_down_bm25_only_no_mmr(caplog: pytest.LogCaptu
     embedder.fail = True
     svc, parts = _svc(embedder=embedder)
     with caplog.at_level(logging.INFO):
-        res = await svc.search(TENANT, QUERY, SearchFilters())
+        res = await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     assert res.degraded == ["dense", "mmr"]
     assert parts["index"].calls[0]["dense"] is None  # type: ignore[attr-defined]
     assert [h.text for h in res.hits] == [
@@ -122,7 +131,7 @@ async def test_ac_ret_05_index_down_is_unavailable() -> None:
     index.fail = True
     svc, _ = _svc(index=index)
     with pytest.raises(SearchUnavailable):
-        await svc.search(TENANT, QUERY, SearchFilters())
+        await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
 
 
 @sync
@@ -131,13 +140,13 @@ async def test_ac_ret_05_both_encoders_down_is_unavailable() -> None:
     embedder.fail = True
     svc, _ = _svc(embedder=embedder, sparse=FailingSparse())
     with pytest.raises(SearchUnavailable):
-        await svc.search(TENANT, QUERY, SearchFilters())
+        await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
 
 
 @sync
 async def test_fr_ret_01_sparse_down_alone_is_dense_only_not_degraded() -> None:
     svc, parts = _svc(sparse=FailingSparse())
-    res = await svc.search(TENANT, QUERY, SearchFilters())
+    res = await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     assert parts["index"].calls[0]["sparse"] is None  # type: ignore[attr-defined]
     assert res.hits and res.degraded == []
 
@@ -145,7 +154,7 @@ async def test_fr_ret_01_sparse_down_alone_is_dense_only_not_degraded() -> None:
 @sync
 async def test_fr_ret_01_no_hits_is_empty_result() -> None:
     svc, parts = _svc(index=FakeIndexSearch([]))
-    res = await svc.search(TENANT, QUERY, SearchFilters())
+    res = await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     assert (res.hits, res.degraded) == ([], [])
     assert parts["reranker"].calls == []  # type: ignore[attr-defined]
 
@@ -178,7 +187,7 @@ async def test_nfr_ret_02_metrics_per_stage_and_degraded() -> None:
     reranker = FakeReranker()
     reranker.fail = True
     svc, _ = _svc(reranker=reranker)
-    await svc.search(TENANT, QUERY, SearchFilters())
+    await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     for s, n in before.items():
         assert _sample("retrieval_stage_duration_seconds_count", {"stage": s}) == n + 1
     assert _sample("retrieval_search_duration_seconds_count") == searches + 1
@@ -200,7 +209,7 @@ async def test_nfr_ret_04_spans_carry_no_text() -> None:
     telemetry._tracer = provider.get_tracer("test")
     try:
         svc, _ = _svc()
-        await svc.search(TENANT, QUERY, SearchFilters())
+        await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     finally:
         telemetry._tracer = old
     spans = exporter.get_finished_spans()
@@ -232,3 +241,62 @@ async def test_d0111_coverage_none_when_rerank_down() -> None:
     svc, _ = _svc(reranker=reranker)
     assert await svc.coverage(TENANT, ["q"], ["t"]) is None
     assert await svc.coverage(TENANT, ["q"], []) == [0.0]
+
+
+# --- Spec 013: department scope (FR-ACC-11) ------------------------------------------------------
+@sync
+async def test_nfr_acc_02_empty_scope_finds_nothing_and_never_queries_the_index() -> None:
+    svc, parts = _svc()
+    res = await svc.search(TENANT, QUERY, SearchFilters())
+    assert res.hits == [] and res.degraded == []
+    assert parts["index"].calls == []  # type: ignore[attr-defined]
+
+
+@sync
+async def test_ac_acc_04_fan_out_fuses_departments_and_labels_each_hit() -> None:
+    shared = uuid.uuid4()
+    index = FakeIndexSearch(
+        [],
+        by_dept={
+            DEPT: [hit("annual leave days policy", [1.0, 0.0], 0.9, doc=shared)],
+            DEPT_2: [
+                hit("annual leave days policy", [1.0, 0.0], 0.9, doc=shared),
+                hit("card payment limits", [0.0, 1.0], 0.5),
+            ],
+        },
+    )
+    svc, _ = _svc(index=index)
+    res = await svc.search(TENANT, QUERY, SearchFilters(scope=scope(DEPT, DEPT_2)))
+    # One call per scoped department, each with that department's classifications.
+    assert [c["department"].department_id for c in index.calls] == [DEPT, DEPT_2]  # type: ignore[attr-defined]
+    # AC-ACC-03: a document held by both departments comes back once.
+    assert sorted(h.text for h in res.hits) == ["annual leave days policy", "card payment limits"]
+    by_text = {h.text: h.citation.department_id for h in res.hits}
+    assert by_text["card payment limits"] == DEPT_2
+    assert by_text["annual leave days policy"] in (DEPT, DEPT_2)
+    assert res.degraded == []
+
+
+@sync
+async def test_fr_acc_11_one_department_down_degrades_all_down_is_unavailable() -> None:
+    index = FakeIndexSearch(_hits())
+    index.down = {DEPT_2}
+    svc, _ = _svc(index=index)
+    res = await svc.search(TENANT, QUERY, SearchFilters(scope=scope(DEPT, DEPT_2)))
+    assert res.hits and "department" in res.degraded
+    assert {h.citation.department_id for h in res.hits} == {DEPT}
+    index.down = {DEPT, DEPT_2}
+    with pytest.raises(SearchUnavailable):
+        await svc.search(TENANT, QUERY, SearchFilters(scope=scope(DEPT, DEPT_2)))
+
+
+@sync
+async def test_fr_acc_11_document_in_two_departments_does_not_outrank_a_better_match() -> None:
+    shared = uuid.uuid4()
+    best = hit("best match", [1.0, 0.0], 0.9)
+    dup = hit("in both departments", [0.0, 1.0], 0.5, doc=shared)
+    index = FakeIndexSearch([], by_dept={DEPT: [best, dup], DEPT_2: [dup]})
+    svc, parts = _svc(index=index)
+    await svc.search(TENANT, QUERY, SearchFilters(scope=scope(DEPT, DEPT_2)))
+    (_, texts), *_ = parts["reranker"].calls  # type: ignore[attr-defined]
+    assert texts == ["best match", "in both departments"]  # fused order handed to the reranker

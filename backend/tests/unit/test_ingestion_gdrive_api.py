@@ -11,14 +11,17 @@ from fastapi.testclient import TestClient
 
 from app import main
 from app.core import queue
+from app.modules.access import service as access_service
 from app.modules.auth import service as auth_service
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import create_access_token
 from app.modules.ingestion import api
 from app.modules.ingestion.gdrive import TokenCipher
 from app.modules.ingestion.models import ConnectionStatus, GdriveConnection
+from tests.unit.access_fakes import AccessWorld
 from tests.unit.auth_fakes import AllowAllLimiter, FakeRepo, make_user, settings
 from tests.unit.ingestion_fakes import (
+    DEPT,
     FakeDrive,
     FakeGdriveRepo,
     FakeOAuth,
@@ -42,6 +45,10 @@ def _auth(user: User) -> dict[str, str]:
     return {"Authorization": f"Bearer {tok}"}
 
 
+# FR-ACC-08: a folder or an import names the departments its files go to.
+TAGS = {"department_ids": [str(DEPT)]}
+
+
 class Fakes:
     def __init__(self) -> None:
         self.repo = FakeGdriveRepo()
@@ -61,6 +68,9 @@ def _client(
     _set_env(monkeypatch, env)
     o = main.app.dependency_overrides
     o[auth_service.get_repo] = lambda: FakeRepo(USER, ADMIN)
+    world = AccessWorld(ADMIN.tenant_id)
+    world.dept("HR", dept_id=DEPT)
+    o[access_service.get_access] = lambda: world.service
     o[auth_service.get_rate_limiter] = AllowAllLimiter
     o[queue.get_queue] = lambda: AsyncMock()
     o[api.get_gdrive_repo] = lambda: fakes.repo
@@ -138,17 +148,19 @@ def test_d_0057_callback_errors_redirect_without_detail(client: TestClient, quer
 def test_fr_ing_13_folders_crud(client: TestClient, fakes: Fakes) -> None:
     h = _auth(ADMIN)
     assert (
-        client.post("/connectors/gdrive/folders", json={"folder_id": "f1"}, headers=h).status_code
+        client.post(
+            "/connectors/gdrive/folders", json={"folder_id": "f1", **TAGS}, headers=h
+        ).status_code
         == 409
     )
     _connect(fakes)
     fakes.drive.folder_node("f1")
 
-    created = client.post("/connectors/gdrive/folders", json={"folder_id": "f1"}, headers=h)
+    created = client.post("/connectors/gdrive/folders", json={"folder_id": "f1", **TAGS}, headers=h)
     assert created.status_code == 201, created.text
-    dup = client.post("/connectors/gdrive/folders", json={"folder_id": "f1"}, headers=h)
+    dup = client.post("/connectors/gdrive/folders", json={"folder_id": "f1", **TAGS}, headers=h)
     assert dup.status_code == 409
-    missing = client.post("/connectors/gdrive/folders", json={"folder_id": "zz"}, headers=h)
+    missing = client.post("/connectors/gdrive/folders", json={"folder_id": "zz", **TAGS}, headers=h)
     assert missing.status_code == 404
     listed = client.get("/connectors/gdrive/folders", headers=h).json()
     assert [f["folder_id"] for f in listed] == ["f1"]
@@ -178,11 +190,13 @@ def test_d_0060_browse_and_import_routes(client: TestClient, fakes: Fakes) -> No
     assert [(i["id"], i["supported"]) for i in listed.json()] == [("f1", True)]
     assert client.get("/connectors/gdrive/browse?folder_id=zz", headers=h).status_code == 404
 
-    resp = client.post("/connectors/gdrive/import", json={"file_ids": ["f1"]}, headers=h)
+    resp = client.post("/connectors/gdrive/import", json={"file_ids": ["f1"], **TAGS}, headers=h)
     assert resp.status_code == 202
     assert fakes.sync.imports == [(ADMIN.tenant_id, ["f1"])]
     assert (
-        client.post("/connectors/gdrive/import", json={"file_ids": []}, headers=h).status_code
+        client.post(
+            "/connectors/gdrive/import", json={"file_ids": [], **TAGS}, headers=h
+        ).status_code
         == 422
     )
     too_many = {"file_ids": [f"f{i}" for i in range(51)]}

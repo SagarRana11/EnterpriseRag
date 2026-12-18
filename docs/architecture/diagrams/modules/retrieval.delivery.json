@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "5a9c3615-2b10-43f2-b731-73acbeda3530",
+  "receiptId": "2ec446e7-16d6-4495-a36e-e5087ead9f0a",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/arch-005-20261212-120000/retrieval.json",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-013/retrieval.json",
   "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/retrieval.html",
   "specification": {
-    "sha256": "529e60128aab0a9df3b925634ac186c4abdc7426ba1c073cc72b96f44879ec6b",
-    "bytes": 4849
+    "sha256": "4f16c201f70ab8ec31d2fb36785e2e80a5b0f75f0ac8cc2fa7eea895841e9886",
+    "bytes": 4392
   },
   "artifact": {
-    "sha256": "4be345b24135ddfafd8ca32c985c5586d210b828364055f13944572041615553",
-    "bytes": 962398
+    "sha256": "e840214006478e4f74d1efcf3e58d1e597f1d22731d4247e0e802c44dc3aa335",
+    "bytes": 959535
   }
 }

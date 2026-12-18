@@ -1,4 +1,7 @@
-"""HTTP routes for the ingestion module (FR-ING-03, FR-ING-05). Admin only (BR-ING-01)."""
+"""HTTP routes for the ingestion module (FR-ING-03, FR-ING-05). Document routes are open to
+users by department and role (spec 013, D-0126): reading needs the document in the caller's
+scope, changing it needs Dept Admin of its departments or Super Admin, uploading needs the
+tag permission (FR-ACC-08). Drive connector routes stay Super Admin only."""
 
 import logging
 import uuid
@@ -13,8 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.queue import get_queue
+from app.modules.access.schemas import Classification
+from app.modules.access.service import AccessDenied, AccessService, get_access
 from app.modules.auth.schemas import CurrentUser
-from app.modules.auth.service import get_settings, require_admin
+from app.modules.auth.service import get_settings, require_admin, require_user
 from app.modules.ingestion import connectors, service
 from app.modules.ingestion.gdrive import (
     DriveClientFactory,
@@ -29,6 +34,8 @@ from app.modules.ingestion.repository import (
     SqlIngestionRepository,
 )
 from app.modules.ingestion.schemas import (
+    DocumentAccess,
+    DocumentAccessIn,
     DocumentDetail,
     DocumentOut,
     DriveItemOut,
@@ -48,8 +55,8 @@ from app.modules.ingestion.validation import UploadRejectedError, ValidatedUploa
 
 log = logging.getLogger(__name__)
 
-# BR-ING-01: every route is Admin-only.
-router = APIRouter(prefix="/documents", tags=["ingestion"], dependencies=[Depends(require_admin)])
+# Each route names its own guard (Reader / Manager / Uploader below).
+router = APIRouter(prefix="/documents", tags=["ingestion"], dependencies=[Depends(require_user)])
 
 
 async def get_repo(request: Request) -> AsyncIterator[IngestionRepository]:
@@ -110,6 +117,62 @@ def _not_found() -> HTTPException:
     return HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
 
 
+def _forbidden() -> HTTPException:
+    return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+
+Access = Annotated[AccessService, Depends(get_access)]
+User = Annotated[CurrentUser, Depends(require_user)]
+
+
+async def _document_access(repo: Repo, user: CurrentUser, document_id: uuid.UUID) -> DocumentAccess:
+    try:
+        return await service.document_access(repo, user.tenant_id, document_id)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+
+
+async def require_reader(
+    document_id: uuid.UUID, repo: Repo, user: User, access: Access
+) -> CurrentUser:
+    """BR-ACC-01: a document outside the caller's scope answers 404, as if it did not exist."""
+    doc = await _document_access(repo, user, document_id)
+    if not await access.can_read_document(user, doc.department_ids, doc.classification):
+        raise _not_found()
+    return user
+
+
+async def require_manager(
+    document_id: uuid.UUID, repo: Repo, user: User, access: Access
+) -> CurrentUser:
+    """FR-ACC-19: Super Admin, or Dept Admin of every department of the document."""
+    doc = await _document_access(repo, user, document_id)
+    if await access.can_manage_document(user, doc.department_ids):
+        return user
+    if await access.can_read_document(user, doc.department_ids, doc.classification):
+        raise _forbidden()
+    raise _not_found()
+
+
+async def require_version_uploader(
+    document_id: uuid.UUID, repo: Repo, user: User, access: Access
+) -> CurrentUser:
+    """FR-ACC-08: a new version needs the same tag permission as a new document."""
+    doc = await _document_access(repo, user, document_id)
+    try:
+        await access.can_tag(user, doc.department_ids, doc.classification)
+    except AccessDenied:
+        if await access.can_read_document(user, doc.department_ids, doc.classification):
+            raise _forbidden() from None
+        raise _not_found() from None
+    return user
+
+
+Reader = Annotated[CurrentUser, Depends(require_reader)]
+Manager = Annotated[CurrentUser, Depends(require_manager)]
+VersionUploader = Annotated[CurrentUser, Depends(require_version_uploader)]
+
+
 # Multipart framing around the file part; generous so honest uploads at the cap pass.
 _MULTIPART_OVERHEAD = 64 * 1024
 
@@ -142,12 +205,28 @@ async def upload_document(
     repo: Repo,
     store: Store,
     queue: Queue,
-    admin: Admin,
+    admin: User,
+    access: Access,
     settings: Config,
+    departments: Annotated[list[uuid.UUID], Form(min_length=1, max_length=20)],
+    classification: Annotated[Classification, Form()] = Classification.INTERNAL,
     title: Annotated[str | None, Form(max_length=500)] = None,
 ) -> UploadAccepted:
+    try:
+        await access.can_tag(admin, departments, classification)  # FR-ACC-08, before any I/O
+    except AccessDenied:
+        raise _forbidden() from None
     upload = await _validated(file, settings)
-    return await service.upload_document(repo, store, queue, admin, title, upload, file.file)
+    return await service.upload_document(
+        repo,
+        store,
+        queue,
+        admin,
+        title,
+        upload,
+        file.file,
+        DocumentAccess(department_ids=departments, classification=classification),
+    )
 
 
 @router.post(
@@ -162,7 +241,7 @@ async def upload_version(
     repo: Repo,
     store: Store,
     queue: Queue,
-    admin: Admin,
+    admin: VersionUploader,
     settings: Config,
     response: Response,
 ) -> UploadAccepted:
@@ -179,13 +258,13 @@ async def upload_version(
 
 
 @router.get("")
-async def list_documents(repo: Repo, admin: Admin) -> list[DocumentOut]:
-    return await service.list_documents(repo, admin)
+async def list_documents(repo: Repo, admin: User, access: Access) -> list[DocumentOut]:
+    return await service.list_documents(repo, admin, await access.reach(admin))
 
 
 @router.get("/{document_id}")
 async def get_document(
-    document_id: uuid.UUID, repo: Repo, admin: Admin, status_reader: StatusReader
+    document_id: uuid.UUID, repo: Repo, admin: Reader, status_reader: StatusReader
 ) -> DocumentDetail:
     try:
         return await service.get_document(repo, admin, document_id, status_reader)
@@ -195,7 +274,7 @@ async def get_document(
 
 @router.get("/{document_id}/versions/{version_id}/parsed")
 async def get_parsed(
-    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, store: Store, admin: Admin
+    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, store: Store, admin: Reader
 ) -> ParsedDocument:
     try:
         return await service.get_parsed(repo, store, admin, document_id, version_id)
@@ -205,8 +284,10 @@ async def get_parsed(
 
 @router.get("/{document_id}/versions/{version_id}/original")
 async def download_original(
-    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, store: Store, admin: Admin
+    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, store: Store, admin: Manager
 ) -> StreamingResponse:
+    # D-0129: the original is unredacted and may be a quarantined version, so it needs Dept
+    # Admin of the document's departments or Super Admin; members read the parsed view.
     try:
         version, stream = await service.open_original(repo, store, admin, document_id, version_id)
     except service.NotFoundError as exc:
@@ -227,7 +308,7 @@ async def download_original(
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
-    document_id: uuid.UUID, repo: Repo, admin: Admin, notifier: Notifier
+    document_id: uuid.UUID, repo: Repo, admin: Manager, notifier: Notifier
 ) -> None:
     try:
         await service.delete_document(repo, admin, document_id, notifier)
@@ -237,7 +318,7 @@ async def delete_document(
 
 @router.post("/{document_id}/versions/{version_id}/retry", status_code=status.HTTP_202_ACCEPTED)
 async def retry_version(
-    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, queue: Queue, admin: Admin
+    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, queue: Queue, admin: Manager
 ) -> UploadAccepted:
     try:
         return await service.retry_version(repo, queue, admin, document_id, version_id)
@@ -254,7 +335,7 @@ async def quarantine_decision(
     body: QuarantineDecision,
     repo: Repo,
     store: Store,
-    admin: Admin,
+    admin: Manager,
     notifier: Notifier,
 ) -> VersionOut:
     try:
@@ -265,6 +346,41 @@ async def quarantine_decision(
         raise _not_found() from exc
     except service.ConflictError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
+@router.patch("/{document_id}/access")
+async def update_document_access(
+    document_id: uuid.UUID,
+    body: DocumentAccessIn,
+    repo: Repo,
+    admin: Manager,
+    access: Access,
+    notifier: Notifier,
+) -> DocumentAccess:
+    """FR-ACC-15: move a document between departments and/or change its classification."""
+    try:
+        await access.can_tag(admin, body.department_ids, body.classification)
+    except AccessDenied:
+        raise _forbidden() from None
+    before = await _document_access(repo, admin, document_id)
+    try:
+        out = await service.update_access(
+            repo,
+            admin,
+            document_id,
+            DocumentAccess(department_ids=body.department_ids, classification=body.classification),
+            notifier,
+        )
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+    except service.RetagNotQueued:
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE,
+            "access saved, search index not updated yet; send the same change again",
+        ) from None
+    if before.classification != out.classification:
+        await access.audit_classification_change(admin, document_id, out.classification.value)
+    return out
 
 
 # --- Google Drive connector (FR-ING-13, FR-ING-14, D-0056) ---
@@ -342,12 +458,15 @@ class ArqSyncEnqueuer:
             connectors.SYNC_JOB, str(tenant_id), _job_id=connectors.sync_job_id(tenant_id)
         )
 
-    async def enqueue_import(self, tenant_id: uuid.UUID, file_ids: list[str]) -> None:
+    async def enqueue_import(
+        self, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
+    ) -> None:
         queue = await get_queue(self._request)
         await queue.enqueue_job(
             connectors.IMPORT_JOB,
             str(tenant_id),
             file_ids,
+            access.model_dump(mode="json"),
             _job_id=connectors.import_job_id(tenant_id, file_ids),
         )
 
@@ -416,10 +535,19 @@ async def gdrive_disconnect(repo: DriveRepo, admin: Admin) -> None:
 
 @connectors_router.post("/folders", status_code=status.HTTP_201_CREATED)
 async def gdrive_add_folder(
-    body: GdriveFolderIn, repo: DriveRepo, cipher: Cipher, factory: DriveFactory, admin: Admin
+    body: GdriveFolderIn,
+    repo: DriveRepo,
+    cipher: Cipher,
+    factory: DriveFactory,
+    admin: Admin,
+    access: Access,
 ) -> GdriveFolderOut:
+    tags = DocumentAccess(department_ids=body.department_ids, classification=body.classification)
     try:
-        return await connectors.add_folder(repo, cipher, factory, admin, body.folder_id)
+        await access.can_tag(admin, tags.department_ids, tags.classification)  # FR-ACC-08
+        return await connectors.add_folder(repo, cipher, factory, admin, body.folder_id, tags)
+    except AccessDenied:
+        raise _forbidden() from None
     except service.NotFoundError as exc:
         raise _not_found() from exc
     except service.ConflictError as exc:
@@ -469,11 +597,15 @@ async def gdrive_browse(
 
 @connectors_router.post("/import", status_code=status.HTTP_202_ACCEPTED)
 async def gdrive_import(
-    body: GdriveImportIn, repo: DriveRepo, queue: SyncQueue, admin: Admin
+    body: GdriveImportIn, repo: DriveRepo, queue: SyncQueue, admin: Admin, access: Access
 ) -> SyncAccepted:
     """D-0060: queue an import of picked Drive files."""
+    tags = DocumentAccess(department_ids=body.department_ids, classification=body.classification)
     try:
-        await connectors.request_import(repo, queue, admin, body.file_ids)
+        await access.can_tag(admin, tags.department_ids, tags.classification)  # FR-ACC-08
+        await connectors.request_import(repo, queue, admin, body.file_ids, tags)
+    except AccessDenied:
+        raise _forbidden() from None
     except service.NotFoundError as exc:
         raise _not_found() from exc
     except connectors.ConnectorUnavailableError as exc:

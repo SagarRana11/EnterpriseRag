@@ -6,12 +6,13 @@ import uuid
 import pytest
 
 from app.core.ai.sparse import SparseVector
+from app.modules.access.schemas import ScopeEntry
 from app.modules.retrieval.schemas import IndexHit, SearchFilters
 from app.modules.retrieval.service import SearchParams, SearchService, SearchUnavailable
 from tests.unit.ai_fakes import FakeReranker
 from tests.unit.auth_fakes import sync
 from tests.unit.chunking_fakes import FakeEmbedder, FakeSparse
-from tests.unit.retrieval_fakes import FakeTextRedactor, hit
+from tests.unit.retrieval_fakes import SCOPE, FakeTextRedactor, hit
 
 TENANT = uuid.uuid4()
 PARAMS = SearchParams(prefetch=50, candidates=20, final_k=3, mmr_lambda=0.7)
@@ -31,6 +32,7 @@ class LegIndex:
     async def hybrid(
         self,
         tenant_id: uuid.UUID,
+        department: ScopeEntry,
         dense: list[float] | None,
         sparse: SparseVector | None,
         filters: SearchFilters,
@@ -64,7 +66,7 @@ async def test_fr_agl_04_legs_merged_deduped_reranked_once() -> None:
         "leave for full-time and part-time staff",
         ["full-time leave", "part-time leave", "Full-time  leave"],  # duplicate after normalise
         ["Staff get 24 days of leave."],
-        SearchFilters(),
+        SearchFilters(scope=SCOPE),
     )
     # main question + 2 unique queries (dense+sparse) + 1 HyDE leg (dense only)
     assert [(d, s) for _, d, s in index.calls] == [(True, True)] * 3 + [(True, False)]
@@ -79,17 +81,17 @@ async def test_fr_agl_04_legs_merged_deduped_reranked_once() -> None:
 @sync
 async def test_fr_agl_04_failed_leg_skipped_all_failed_raises() -> None:
     res = await _svc(LegIndex([[A], [B]], fail_at={0})).search_many(
-        TENANT, "q", ["q2"], [], SearchFilters()
+        TENANT, "q", ["q2"], [], SearchFilters(scope=SCOPE)
     )
     assert [h.text for h in res.hits] == [B.chunk.text]
     with pytest.raises(SearchUnavailable):
         await _svc(LegIndex([[A]], fail_at={0, 1})).search_many(
-            TENANT, "q", ["q2"], [], SearchFilters()
+            TENANT, "q", ["q2"], [], SearchFilters(scope=SCOPE)
         )
 
 
 @sync
 async def test_fr_agl_04_hyde_equal_to_query_dropped() -> None:
     index = LegIndex([[A]])
-    await _svc(index).search_many(TENANT, "q", [], ["Q"], SearchFilters())
+    await _svc(index).search_many(TENANT, "q", [], ["Q"], SearchFilters(scope=SCOPE))
     assert len(index.calls) == 1

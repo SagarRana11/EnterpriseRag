@@ -26,6 +26,8 @@ from app.core.queue import close_queue, queue_from_state, require_non_prod
 from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
+from app.modules.access.api import router as access_router
+from app.modules.access.service import DEFAULT_SEED, AccessService, sql_repo_factory
 from app.modules.agent.api import router as agent_router
 from app.modules.agent.prompts import ANSWER_SYSTEM, NO_INFO_TEXT, SMALL_TALK_SYSTEM
 from app.modules.agent.redacting_llm import RedactingLLM
@@ -44,6 +46,7 @@ from app.modules.chunking.service import (
     ArqIndexNotifier,
     ChunkIndexStatusReader,
     QdrantIndexSearch,
+    QdrantProvisioner,
     open_store,
 )
 from app.modules.conversation.api import admin_router as conversation_admin_router
@@ -55,6 +58,7 @@ from app.modules.guardrails.service import GuardrailsService
 from app.modules.ingestion.api import callback_router as gdrive_callback_router
 from app.modules.ingestion.api import connectors_router as gdrive_router
 from app.modules.ingestion.api import router as ingestion_router
+from app.modules.ingestion.service import DepartmentPurger
 from app.modules.ingestion.storage import S3ObjectStore
 from app.modules.retrieval.api import router as retrieval_router
 from app.modules.retrieval.service import SearchParams, SearchService
@@ -154,6 +158,26 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # FR-GRD-13, D-0121: input hits feed the auth chat cooldown.
         on_input_block=lambda ctx: record_input_block(app.state.redis, settings, ctx.user_id),
     )
+    # Spec 013: departments, memberships and scope (MD-5). Audit events go to the guardrails
+    # security events (FR-ACC-18); chunking owns the collections; ingestion owns documents.
+    app.state.access_service = AccessService(
+        repos=sql_repo_factory(sessions),
+        provisioner=QdrantProvisioner(store),
+        purger=DepartmentPurger(app.state.db_engine, app.state.index_notifier),
+        audit=app.state.guardrails_service,
+        cache_ttl_s=settings.access_cache_ttl_s,
+    )
+    try:
+        # FR-ACC-02: system departments and the config seed; collections that cannot be
+        # created now stay `provisioning` and the worker sweep retries them.
+        await app.state.access_service.seed(
+            settings.default_tenant_id,
+            Path(settings.access_seed_file) if settings.access_seed_file else DEFAULT_SEED,
+        )
+    except Exception as exc:  # noqa: BLE001  # the API still serves; scopes stay empty
+        logger.warning(
+            "department seed failed (%s); run migrations, then restart", type(exc).__name__
+        )
     app.state.conversation_service = ConversationService(
         sessions=sessions,
         agent=AgentService(
@@ -223,11 +247,12 @@ app.include_router(auth_router)  # guards its own routes
 app.include_router(admin_router)  # require_admin on the router
 # FR-AUTH-14: prod 404 runs first so the route stays hidden (D-0025).
 app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends(require_admin)])
-app.include_router(chunking_router)  # require_admin on the router (BR-CHK-04)
+app.include_router(chunking_router)  # require_admin (Super Admin) on the router (BR-CHK-04)
 app.include_router(conversation_admin_router, dependencies=[Depends(require_admin)])  # D-0101
 app.include_router(guardrails_admin_router, dependencies=[Depends(require_admin)])  # FR-GRD-10
 app.include_router(gdrive_callback_router)  # D-0057: public, state-authenticated
 for router in (
+    access_router,  # spec 013: each route checks its own permission in AccessService
     ingestion_router,
     gdrive_router,
     retrieval_router,

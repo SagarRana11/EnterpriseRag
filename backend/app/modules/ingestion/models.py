@@ -20,10 +20,11 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    Uuid,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
@@ -87,6 +88,13 @@ class Document(Base):
             use_alter=True,
             name="fk_documents_active_version_id",
         )
+    )
+    # FR-ACC-07: departments (access module ids, no foreign key: C-ARCH-1) and classification.
+    department_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), nullable=False, server_default=text("'{}'")
+    )
+    classification: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="internal"
     )
     created_by: Mapped[uuid.UUID] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = _created()
@@ -175,4 +183,11 @@ class GdriveFolder(Base):
     )
     folder_id: Mapped[str] = mapped_column(String(200), nullable=False)
     name: Mapped[str] = mapped_column(String(500), nullable=False)
+    # FR-ACC-08: files synced from this folder start with these (Q29, D-0126).
+    department_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(Uuid), nullable=False, server_default=text("'{}'")
+    )
+    classification: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default="internal"
+    )
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

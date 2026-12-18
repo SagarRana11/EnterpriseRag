@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "e73268ad-f124-4781-ad98-20558826d472",
+  "receiptId": "f0c02535-a805-41a0-bc54-ab9f7688eb8f",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-012-b4/gr.json",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-013/guardrails.json",
   "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/guardrails.html",
   "specification": {
-    "sha256": "9cb5b87b8747fe5c8e5228614a8208afafccd1752906a3b652d16eb0d5d24431",
-    "bytes": 5206
+    "sha256": "882b6c41e919844012a2a9ccfd120c66380837ce63cdfedafb04bd5f4a60ffee",
+    "bytes": 5556
   },
   "artifact": {
-    "sha256": "717b2f47f5edd8fd87c29ec3cebc09f3e7823fb60714f10897cf02a601674d5a",
-    "bytes": 959364
+    "sha256": "8ecd2e76d9bff82f590a393213ca96e540b2b3686f81c837b9079795de577ac4",
+    "bytes": 961786
   }
 }

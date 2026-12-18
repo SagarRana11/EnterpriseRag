@@ -13,6 +13,7 @@ from app.core.ai.embedding import Embedder
 from app.core.ai.rerank import Reranker, RerankUnavailable
 from app.core.ai.sparse import SparseEncoder, SparseVector
 from app.core.guardrails.pii import TextRedactor
+from app.modules.access.schemas import ScopeEntry
 from app.modules.retrieval import telemetry
 from app.modules.retrieval.mmr import mmr
 from app.modules.retrieval.schemas import (
@@ -37,12 +38,14 @@ class SearchUnavailable(RuntimeError):
 
 class IndexSearch(Protocol):
     """Port owned by retrieval (MD-4), implemented by chunking, which owns the collection
-    (D-0079). Must always filter by `tenant_id` (BR-RET-01). With both vectors it fuses by RRF
-    (ADR-0008); with one it searches that vector only. Raises `SearchUnavailable`."""
+    (D-0079). Searches one department's collection, only the classifications in `department`
+    (FR-ACC-11). Must always filter by `tenant_id` (BR-RET-01). With both vectors it fuses by
+    RRF (ADR-0008); with one it searches that vector only. Raises `SearchUnavailable`."""
 
     async def hybrid(
         self,
         tenant_id: uuid.UUID,
+        department: ScopeEntry,
         dense: list[float] | None,
         sparse: SparseVector | None,
         filters: SearchFilters,
@@ -111,11 +114,51 @@ class SearchService:
         if dense is None and sparse is None:
             raise SearchUnavailable
         with telemetry.stage("hybrid") as span:
-            hits = await self._index.hybrid(
-                tenant_id, dense, sparse, filters, self._p.prefetch, self._p.candidates
-            )
+            hits, complete = await self._scoped(tenant_id, dense, sparse, filters)
             span.set_attribute("retrieval.candidates", len(hits))
+            span.set_attribute("retrieval.departments", len(filters.scope.entries))
+        if not complete:
+            self._degrade(degraded, "department", tenant_id)
         return await self._finish(tenant_id, query, hits, dense is not None, degraded)
+
+    async def _scoped(
+        self,
+        tenant_id: uuid.UUID,
+        dense: list[float] | None,
+        sparse: SparseVector | None,
+        filters: SearchFilters,
+    ) -> tuple[list[IndexHit], bool]:
+        """FR-ACC-11: one hybrid search per scoped department, in parallel, fused by RRF over
+        the per-department ranks. A document in several departments appears once. An empty
+        scope finds nothing (NFR-ACC-02). The flag is False when a department could not be
+        searched and the rest answered; all of them failing raises `SearchUnavailable`."""
+        entries = filters.scope.entries
+        if not entries:
+            return [], True
+        results = await asyncio.gather(
+            *(
+                self._index.hybrid(
+                    tenant_id, e, dense, sparse, filters, self._p.prefetch, self._p.candidates
+                )
+                for e in entries
+            ),
+            return_exceptions=True,
+        )
+        lists = [r for r in results if isinstance(r, list)]
+        for entry, r in zip(entries, results, strict=True):
+            if isinstance(r, SearchUnavailable):
+                logger.warning(
+                    "retrieval department unavailable department=%s tenant=%s",
+                    entry.department_id,
+                    tenant_id,
+                )
+            elif isinstance(r, BaseException):
+                raise r
+        if not lists:
+            raise SearchUnavailable
+        # `once`: the same chunk in two departments is one document, not two votes for it.
+        hits = lists[0] if len(lists) == 1 else _fuse(lists, self._p.candidates, once=True)
+        return hits, len(lists) == len(entries)
 
     async def search_many(
         self,
@@ -147,7 +190,10 @@ class SearchService:
         hyde_texts = [h for h in _unique(hyde) if h.lower() not in {t.lower() for t in texts}]
         degraded: list[Stage] = []
 
+        partial = False
+
         async def leg(text: str, use_sparse: bool) -> tuple[list[IndexHit], bool] | None:
+            nonlocal partial
             dense_r, sparse_r = await asyncio.gather(
                 self._embedder.embed_query(text),
                 self._sparse.encode_query(text) if use_sparse else _none(),
@@ -157,9 +203,8 @@ class SearchService:
             sparse = sparse_r if isinstance(sparse_r, SparseVector) else None
             if dense is None and sparse is None:
                 return None
-            hits = await self._index.hybrid(
-                tenant_id, dense, sparse, filters, self._p.prefetch, self._p.candidates
-            )
+            hits, complete = await self._scoped(tenant_id, dense, sparse, filters)
+            partial = partial or not complete
             return hits, dense is not None
 
         with telemetry.stage("encode"):
@@ -174,6 +219,8 @@ class SearchService:
         dense_ok = all(ok for _, ok in legs)
         if not dense_ok:
             self._degrade(degraded, "dense", tenant_id)
+        if partial:
+            self._degrade(degraded, "department", tenant_id)
         hits = _fuse([h for h, _ in legs], self._p.candidates)
         return await self._finish(tenant_id, query, hits, dense_ok, degraded)
 
@@ -272,6 +319,7 @@ class SearchService:
             text=c.text,
             citation=Citation(
                 document_id=c.document_id,
+                department_id=h.department_id,
                 title=c.title,
                 filename=c.filename,
                 version=c.version,
@@ -301,14 +349,16 @@ async def _none() -> None:
     return None
 
 
-def _fuse(lists: Sequence[list[IndexHit]], limit: int) -> list[IndexHit]:
-    """RRF over per-leg ranks, one entry per chunk; keeps the copy that has a dense vector."""
+def _fuse(lists: Sequence[list[IndexHit]], limit: int, once: bool = False) -> list[IndexHit]:
+    """RRF over per-leg ranks, one entry per chunk; keeps the copy that has a dense vector.
+    `once`: a chunk found in several lists scores by its best rank, not the sum."""
     scores: dict[tuple[uuid.UUID, int, int], float] = {}
     best: dict[tuple[uuid.UUID, int, int], IndexHit] = {}
     for hits in lists:
         for rank, h in enumerate(hits, start=1):
             key = (h.chunk.document_id, h.chunk.version, h.chunk.chunk_index)
-            scores[key] = scores.get(key, 0.0) + 1.0 / (RRF_K + rank)
+            score = 1.0 / (RRF_K + rank)
+            scores[key] = max(scores.get(key, 0.0), score) if once else scores.get(key, 0.0) + score
             if key not in best or (best[key].dense is None and h.dense is not None):
                 best[key] = h
     order = sorted(scores, key=lambda k: -scores[k])[:limit]

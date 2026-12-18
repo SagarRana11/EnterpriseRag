@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.ai.sparse import SparseVector
 from app.core.config import Settings
+from app.modules.access.schemas import ScopeEntry
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository, SqlChunkingRepository
@@ -25,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 INDEX_JOB = "index_document"
 UNINDEX_JOB = "unindex_document"
+RETAG_JOB = "retag_document"
+MIGRATE_JOB = "migrate_legacy_chunks"
 
 
 def index_job_id(document_id: uuid.UUID) -> str:
@@ -34,6 +37,13 @@ def index_job_id(document_id: uuid.UUID) -> str:
 
 def unindex_job_id(document_id: uuid.UUID) -> str:
     return f"unindex:{document_id}"
+
+
+def retag_job_id(document_id: uuid.UUID) -> str:
+    # A new id per change. With one fixed id, Arq drops a change that arrives while the
+    # previous one is running, and the chunks would stay under the older tags. Each job
+    # applies the document's latest tags, so extra jobs are harmless.
+    return f"retag:{document_id}:{uuid.uuid4().hex}"
 
 
 class Queue(Protocol):
@@ -57,6 +67,12 @@ class ArqIndexNotifier:
         queue = await self._get_queue()
         await queue.enqueue_job(
             UNINDEX_JOB, str(tenant_id), str(document_id), _job_id=unindex_job_id(document_id)
+        )
+
+    async def document_retagged(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        queue = await self._get_queue()
+        await queue.enqueue_job(
+            RETAG_JOB, str(tenant_id), str(document_id), _job_id=retag_job_id(document_id)
         )
 
 
@@ -169,6 +185,7 @@ class QdrantIndexSearch:
     async def hybrid(
         self,
         tenant_id: uuid.UUID,
+        department: ScopeEntry,
         dense: list[float] | None,
         sparse: SparseVector | None,
         filters: SearchFilters,
@@ -177,7 +194,15 @@ class QdrantIndexSearch:
     ) -> list[IndexHit]:
         try:
             points = await self._store.hybrid(
-                tenant_id, dense, sparse, filters.document_ids, filters.source, prefetch, limit
+                tenant_id,
+                department.department_id,
+                [c.value for c in department.classifications],
+                dense,
+                sparse,
+                filters.document_ids,
+                filters.source,
+                prefetch,
+                limit,
             )
         except VectorStoreUnavailable:
             raise SearchUnavailable from None
@@ -194,6 +219,7 @@ class QdrantIndexSearch:
             hits.append(
                 IndexHit(
                     chunk=IndexedChunk.model_validate(payload.model_dump(exclude={"tenant_id"})),
+                    department_id=department.department_id,
                     score=p.score,
                     dense=[float(x) for x in vec]  # type: ignore[arg-type]
                     if isinstance(vec, list)
@@ -201,3 +227,23 @@ class QdrantIndexSearch:
                 )
             )
         return hits
+
+
+class QdrantProvisioner:
+    """`access.service.CollectionProvisioner` (FR-ACC-10, FR-ACC-16): chunking owns the
+    department collections, so access never talks to Qdrant itself."""
+
+    def __init__(self, store: QdrantStore) -> None:
+        self._store = store
+
+    async def ensure(self, department_id: uuid.UUID) -> None:
+        await self._store.ensure_collection(department_id)
+
+    async def drop(self, department_id: uuid.UUID) -> None:
+        await self._store.drop_collection(department_id)
+
+
+async def request_legacy_migration(queue: Queue) -> bool:
+    """FR-ACC-17: queue the copy of the pre-department collection. One run at a time: False
+    when one is already queued or running."""
+    return await queue.enqueue_job(MIGRATE_JOB, _job_id=MIGRATE_JOB) is not None

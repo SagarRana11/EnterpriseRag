@@ -269,6 +269,27 @@ class GuardrailsService:
             next_cursor=nxt,
         )
 
+    async def record(
+        self,
+        tenant_id: uuid.UUID,
+        user_id: uuid.UUID | None,
+        kind: str,
+        reason: str,
+        refs: dict[str, Any],
+        denied: bool = False,
+    ) -> None:
+        """`access.service.AuditSink` (FR-ACC-18): ids only, never document text."""
+        verdict = Verdict.DENY if denied else Verdict.AUDIT
+        event = await self._event(
+            TurnContext(tenant_id, user_id),
+            Rail.ACCESS,
+            verdict,
+            reason,
+            None,
+            {"kind": kind, **refs},
+        )
+        await self._save([event])
+
     async def _event(
         self,
         ctx: TurnContext,

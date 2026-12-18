@@ -14,7 +14,13 @@ from app.modules.ingestion.schemas import UploadAccepted
 from app.modules.ingestion.storage import original_key
 from app.modules.ingestion.validation import validate_upload
 from tests.unit.auth_fakes import TENANT, sync
-from tests.unit.ingestion_fakes import FakeEnqueuer, FakeIngestionRepo, FakeObjectStore
+from tests.unit.ingestion_fakes import (
+    ACCESS,
+    SCOPE,
+    FakeEnqueuer,
+    FakeIngestionRepo,
+    FakeObjectStore,
+)
 
 ADMIN = CurrentUser(
     id=uuid.uuid4(),
@@ -35,7 +41,9 @@ class Env:
     async def upload(self, data: bytes = b"v1", title: str | None = "T") -> UploadAccepted:
         f = io.BytesIO(data)
         up = validate_upload("doc.txt", f, 10_000)
-        return await service.upload_document(self.repo, self.store, self.queue, ADMIN, title, up, f)
+        return await service.upload_document(
+            self.repo, self.store, self.queue, ADMIN, title, up, f, ACCESS
+        )
 
     async def new_version(
         self, doc: uuid.UUID, data: bytes, user: CurrentUser = ADMIN
@@ -106,7 +114,7 @@ async def test_ac_ing_11_other_tenant_gets_not_found_everywhere() -> None:
         await service.delete_document(env.repo, OTHER, r.document_id)
     with pytest.raises(service.NotFoundError):
         await service.retry_version(env.repo, env.queue, OTHER, r.document_id, r.version_id)
-    assert await service.list_documents(env.repo, OTHER) == []
+    assert await service.list_documents(env.repo, OTHER, SCOPE) == []
 
 
 @sync
@@ -114,7 +122,7 @@ async def test_fr_ing_05_list_and_get_show_versions() -> None:
     env = Env()
     r = await env.upload(b"v1")
     await env.new_version(r.document_id, b"v2")
-    [listed] = await service.list_documents(env.repo, ADMIN)
+    [listed] = await service.list_documents(env.repo, ADMIN, SCOPE)
     assert listed.latest_version is not None and listed.latest_version.version == 2
     detail = await service.get_document(env.repo, ADMIN, r.document_id)
     assert [v.version for v in detail.versions] == [1, 2]
@@ -150,7 +158,7 @@ async def test_br_ing_04_delete_is_soft_and_hides_document(
         await service.delete_document(env.repo, ADMIN, r.document_id)
     assert env.repo.documents[r.document_id].deleted_at is not None
     assert env.store.objects  # originals kept
-    assert await service.list_documents(env.repo, ADMIN) == []
+    assert await service.list_documents(env.repo, ADMIN, SCOPE) == []
     with pytest.raises(service.NotFoundError):
         await service.get_document(env.repo, ADMIN, r.document_id)
     assert any(rec.getMessage() == "document_deleted" for rec in caplog.records)

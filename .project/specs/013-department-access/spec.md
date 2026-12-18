@@ -3,8 +3,8 @@
 Feature code: ACC
 Status: Approved (D-0127)
 Approved by: sagar rana      Approved on: 2026-12-17
-Related ADRs: ADR-0009 (collection per department, to be written in task Access/adr-models/001)
-HLD: [hld.md](hld.md) · Diagram: [hld.html](hld.html) · Interview: D-0126
+Related ADRs: [ADR-0009](../../../docs/adr/0009-collection-per-department.md) (collection per department, Accepted D-0129)
+HLD: [hld.md](hld.md) · Diagram: [hld.html](hld.html) · Interview: D-0126, D-0128
 
 ## Objective
 Isolate documents and retrieval by department inside one firm, with per-department roles, document classification and a Super Admin who can search one, several or all departments under audit. First seed is a finance firm; departments and roles are config so the platform stays domain-independent.
@@ -14,7 +14,7 @@ Today RBAC is only `admin`/`user` per tenant (BR-AUTH-02); only Admins upload or
 
 ## Scope
 - New `access` module: departments (incl. system `org_wide`, `unassigned`), memberships (user × department → role), classification, scope resolution with a ≤30 s cache.
-- Global role `super_admin`; department roles Dept Admin, Contributor, Viewer.
+- Global role Super Admin (the stored auth role `admin`, D-0129); department roles Dept Admin, Contributor, Viewer.
 - One Qdrant collection per department (dense + BM25 sparse in the same collection); collection-aware vector store port.
 - Ingestion: departments + classification on upload and on Drive folder connections; tag rules.
 - Retrieval: scoped fan-out with classification filter, RRF merge, department on each hit.
@@ -34,8 +34,8 @@ Today RBAC is only `admin`/`user` per tenant (BR-AUTH-02); only Admins upload or
 - FR-ACC-01: `access.service` is the only entry point for departments, memberships and scope; other modules import only `access.service` / `access.schemas` (C-ARCH-1).
 - FR-ACC-02: Departments come from a config seed (finance seed: Retail Banking, Loans & Credit, Payments, HR) plus system departments `org_wide` and `unassigned` with fixed ids; Super Admin can create, rename and archive departments via API.
 - FR-ACC-03: A membership links a user to a department with one role: `dept_admin`, `contributor`, `viewer`; a user may hold many memberships.
-- FR-ACC-04: `auth` role values become `super_admin` and `user`; migration maps `admin` → `super_admin` and `user` → `user` with no memberships.
-- FR-ACC-05: `resolve_scope(user, requested_departments | "all" | None)` returns the departments and the highest classification per department the user may search; `None` means all own departments + `org_wide`; Super Admin may request any set or `all` (incl. `unassigned`).
+- FR-ACC-04: The existing `auth` role `admin` is the Super Admin and `user` is a regular user with no memberships until assigned; stored values and the login token are unchanged (D-0129).
+- FR-ACC-05: `resolve_scope(user, requested_departments | "all" | None)` returns the departments and the highest classification per department the user may search; `None` means all own departments + `org_wide`; Super Admin may request any set or `all` (incl. `unassigned`); with `None` a Super Admin also gets only own departments + `org_wide`, not audited as cross-department (D-0130).
 - FR-ACC-06: Memberships are not in the JWT; scope is looked up per request through a cache whose entries live at most 30 s.
 - FR-ACC-07: Each document has one or more departments and one classification (`public`, `internal`, `confidential`).
 - FR-ACC-08: Upload and Drive connection create require departments and classification; `can_tag` allows only own departments for contributors and dept admins, any for Super Admin; `confidential` only by dept admin of every tagged department or Super Admin.
@@ -43,19 +43,21 @@ Today RBAC is only `admin`/`user` per tenant (BR-AUTH-02); only Admins upload or
 - FR-ACC-10: Creating a department runs `provision_department` (collection + payload indexes).
 - FR-ACC-11: Retrieval requires a `Scope` (never from the request body), searches each scoped collection in parallel with a classification filter, merges by RRF (ADR-0008), then rerank and MMR; each hit carries `department_id`.
 - FR-ACC-12: Chat request accepts optional `departments` (list or `all`); agent L1/L2 and guardrails pass the resolved scope to retrieval.
-- FR-ACC-13: Citations store `department_id`; when a reader no longer has access to that department, the citation is returned as `restricted` with no text or title.
+- FR-ACC-13: Citations store `department_id`; when the reader's scope no longer covers that department, the citation is returned as `restricted` with no text or title. Citations stay Admin-only (D-0101, D-0129), so this applies to the Admin citations route.
 - FR-ACC-14: Super Admin has read-only routes to list and read any conversation in the tenant.
 - FR-ACC-15: Changing a document's departments runs `retag_document` (remove from old collections, copy vectors to new ones); changing classification updates payload in place.
-- FR-ACC-16: Archiving a department removes it from every scope; `purge_department` hard-deletes its collection, memberships and single-department documents only after a second confirmation request with a token.
+- FR-ACC-16: Archiving a department removes it from every scope; `purge_department` deletes its collection and memberships and soft-deletes its single-department documents (originals kept, BR-ING-04) only after a second confirmation request with a token (D-0130).
 - FR-ACC-17: One-off `migrate_chunks_to_unassigned` copies all points of the existing `chunks` collection to the Unassigned collection by scroll and upsert without re-embedding, and marks existing documents `unassigned` / `internal`.
 - FR-ACC-18: Audit events go to `security_events` and metrics: cross-department search by Super Admin, Super Admin chat read, membership change, classification change, department create/archive/purge.
-- FR-ACC-19: Dept Admin can manage memberships and documents only in their departments; Super Admin everywhere.
+- FR-ACC-20: Role permissions are Casbin policies (role, object, action) loaded from config; `access.service` is the only caller of the Casbin enforcer (D-0128).
+- FR-ACC-21: `GET /access/me` returns the caller's departments, roles and permission rules in CASL shape (`action`, `subject`, `conditions.department_id`) for the frontend (D-0128).
+- FR-ACC-19: Dept Admin can manage memberships and documents only in their departments; Super Admin everywhere. Downloading an original file and deciding a quarantined version need Dept Admin of the document's departments or Super Admin (D-0129).
 
 ## Non-functional requirements
 - NFR-ACC-01: All-department search over ≤10 collections adds ≤150 ms p95 over a single-collection search (D-0126).
 - NFR-ACC-02: Deny by default: no retrieval, document read or chunk write path runs without a scope or tag check.
 - NFR-ACC-03: Membership removal takes effect within 30 s.
-- NFR-ACC-04: Qdrant memory with seed departments stays inside the core Compose limits (D-0044); value TBD - Requires confirmation by measurement.
+- NFR-ACC-04: Qdrant memory with seed departments stays inside the core Compose limits (D-0044); measured 2026-12-18 on the dev stack: 536 MiB used of the 1 GiB Qdrant limit with the 6 seed and system department collections (small data; re-measure with production-size data, TBD - Requires confirmation).
 
 ## Business rules
 - BR-ACC-01: Visibility: Viewer and Contributor see `public` + `internal` in own departments; Dept Admin adds `confidential` in own departments; Super Admin sees all; `org_wide` content is `public` only.
@@ -75,7 +77,7 @@ Given a user removed from HR, When 30 s have passed, Then HR content no longer a
 - Requested department outside the user's scope: 403 (not silently dropped).
 - Document tagged to an archived department: excluded from search.
 - Department collection missing at search: that department is skipped and logged; the rest answer (degraded flag).
-- Re-tag while a reindex runs: job dedupe by document id.
+- Re-tag while a reindex runs: index, unindex and re-tag of one document never run together (per-document lock); every index run and every re-tag ends by reconciling the stored chunks with the document's current departments and classification.
 
 ## Error handling
 - 403 for scope or tag violations, with a security event.
@@ -93,7 +95,7 @@ Given a user removed from HR, When 30 s have passed, Then HR content no longer a
 - AC-ACC-03: A multi-department document is found from each of its departments and not from others.
 - AC-ACC-04: Super Admin `all` search returns hits across departments with `department_id` and writes a security event.
 - AC-ACC-05: Contributor cannot tag another department or `confidential` (403 + event).
-- AC-ACC-06: Removing a membership stops access within 30 s; old citations return `restricted`.
+- AC-ACC-06: Removing a membership stops access within 30 s; citations of a department outside the reader's scope return `restricted`.
 - AC-ACC-07: Re-tag moves chunks between collections with no re-embedding; classification change takes effect on next search.
 - AC-ACC-08: Migration copies every point from `chunks` to Unassigned (counts match); existing documents searchable by Super Admin only.
 - AC-ACC-09: Archive removes a department from all scopes; purge needs a confirmation token.
@@ -104,7 +106,7 @@ Given a user removed from HR, When 30 s have passed, Then HR content no longer a
 ## Dependencies
 - Specs 002, 003, 004, 005, 008, 009, 012 (Implemented).
 - New decisions superseding D-0003, D-0037, D-0100 (logged in D-0126).
-- No new third-party packages expected.
+- New package: `casbin` (D-0128).
 
 ## Open questions
 - Qdrant memory per collection (NFR-ACC-04): measure in task Access/perf-audit/008.

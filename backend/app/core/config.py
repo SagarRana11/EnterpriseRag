@@ -80,7 +80,13 @@ class Settings(BaseSettings):
     embed_dim: int = Field(default=1024, gt=0)
     # NFR-CHK-03: inputs per embedding request.
     embed_batch: int = Field(default=100, gt=0, le=2048)
+    # Spec 013: prefix of the per-department collections (`<prefix>_<department id>`); the bare
+    # name is the pre-department collection read by the one-off migration (FR-ACC-17).
     qdrant_collection: str = Field(default="chunks", min_length=1)
+    # FR-ACC-06 / NFR-ACC-03: membership and department cache; never above 30 s.
+    access_cache_ttl_s: float = Field(default=30.0, ge=0, le=30)
+    # FR-ACC-02: JSON seed of departments; unset uses the bundled finance seed.
+    access_seed_file: str = ""
     # FR-CHK-03: cl100k_base tokens per chunk and overlap.
     chunk_tokens: int = Field(default=512, gt=0)
     chunk_overlap: int = Field(default=64, ge=0)
