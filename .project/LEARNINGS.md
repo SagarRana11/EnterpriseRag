@@ -47,7 +47,7 @@ Refs: Ingestion/pipeline-job/008, backend/app/modules/ingestion/{pipeline,jobs}.
 
 ### L-0015 Validate redirect targets with the URL parser, not string checks
 Date: 2026-12-07    Area: security:frontend
-Recorded in [RAG_FRONTEND LEARNINGS](../../RAG_FRONTEND/.project/LEARNINGS.md).
+Recorded in [RAG_FRONTEND LEARNINGS](../../frontend/.project/LEARNINGS.md).
 
 ### L-0014 Rollback expires ORM rows even with `expire_on_commit=False`
 Date: 2026-12-07    Area: library:sqlalchemy

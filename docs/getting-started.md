@@ -21,6 +21,7 @@ Edit `.env`:
 - Optional: set `OTEL_EXPORTER_OTLP_ENDPOINT` (e.g. `http://localhost:4318`) to export OpenTelemetry spans; blank keeps them in-process. Logs are JSON on stdout. Prometheus metrics: `GET /metrics` (internal only, D-0029).
 
 - Ingestion (spec 003): `S3_*` point at MinIO (`S3_SECRET_KEY` = `MINIO_ROOT_PASSWORD` locally), `CLAMAV_HOST`/`CLAMAV_PORT` at clamd. Google Drive stays off while `GDRIVE_CLIENT_ID`/`_SECRET`/`_REDIRECT_URI` are blank; when set, `GDRIVE_TOKEN_KEY` (Fernet key) is required. `GDRIVE_REDIRECT_URI` must be `<api>/connectors/gdrive/callback` and registered in the Google OAuth client; after consent the browser goes to `GDRIVE_CONNECTED_REDIRECT_URL?gdrive=connected|error` (D-0056). Connect via `GET /connectors/gdrive/auth-url` (Admin), add folders, then `POST /connectors/gdrive/sync` or wait for the poll (`GDRIVE_POLL_MINUTES`). Integration tests run on this same stack and wipe its Postgres (`alembic downgrade base`); run `alembic upgrade head` afterwards, then restart the API (or call `auth.service.seed_admin`) so the env Admin is seeded again; otherwise sign-in fails with "Invalid email or password" (D-0058). The end-to-end ingestion check (every supported format → `ready` → read back through `ingestion.service.get_active_parsed`) is `uv run --env-file ../.env pytest -m integration tests/integration/test_ingestion_e2e_live.py` from `backend/`.
+- User lookup (spec 014, for the member picker): `GET /users/lookup?q=<email prefix>` (Super Admin or any Dept Admin; others 403). `q` is trimmed and must be 2..320 characters (else 422); returns at most 20 active users of the tenant as `[{id, email}]`. Limited per user to `USER_LOOKUP_RATE_PER_MIN` (default 30) calls a minute, then 429 with `Retry-After`; fails open if Redis is down. Migration `0010` adds the prefix index.
 - Documents API (Admin only): `POST /documents` (multipart `file`, optional `title`), `POST /documents/{id}/versions`, `GET /documents`, `GET /documents/{id}`, `GET /documents/{id}/versions/{vid}/original`, `DELETE /documents/{id}`, `POST /documents/{id}/versions/{vid}/retry`. Allowed: PDF, DOCX, PPTX, XLSX, CSV, HTML, MD, TXT up to `INGEST_MAX_BYTES`.
 - Chunking and indexing (spec 004): dense embeddings default to local Qwen3-Embedding-0.6B (`EMBED_PROVIDER=local`, D-0075). On a Mac run the native Ollama app and `ollama pull qwen3-embedding:0.6b` once; a host-run worker uses `EMBED_BASE_URL=http://localhost:11434/v1`, containers use `host.docker.internal`. Without native Ollama: `docker compose --profile ollama up -d ollama` (CPU, host port 11435) and set `EMBED_BASE_URL_DOCKER=http://ollama:11434/v1`. For OpenAI set `EMBED_PROVIDER=openai`, `OPENAI_API_KEY`, `EMBED_MODEL=text-embedding-3-small`, `EMBED_DIM=1536` and a new `QDRANT_COLLECTION`, then re-index (the worker refuses a collection of another dimension). Chunk size and batching: `CHUNK_TOKENS`, `CHUNK_OVERLAP`, `EMBED_BATCH`; sections under `CHUNK_MIN_SECTION_TOKENS` (default 100) merge into the next section of the same parent (FR-CHK-13); chunks go to the Qdrant collection `QDRANT_COLLECTION` (Qdrant pinned to v1.20.3). The image bakes the tiktoken `cl100k_base` and FastEmbed `Qdrant/bm25` models (no runtime download); a host-run worker downloads them once on first use. Indexing runs in the worker: a document is indexed when a version becomes active, unindexed when deleted, and a sweep every `INDEX_SWEEP_MINUTES` catches missed events. `GET /documents/{id}` shows `index_status`, `indexed_version`, `chunk_count`; `POST /documents/{id}/reindex` (Admin) re-runs indexing (202; 409 without an active version; 503 if Redis is down, the sweep retries). End-to-end check through the API (jobs pass through Redis and run in-process; fake embeddings, real Qdrant and bm25): `uv run --env-file ../.env pytest -m integration tests/integration/test_chunking_e2e_live.py` from `backend/`; it uses its own Arq queue, so a running dev worker is fine (L-0020). The embedder contract (`tests/unit/test_core_ai_embedder_contract.py`) runs the real adapter for `EMBED_PROVIDER` under `-m integration`: `local` needs Ollama with the model pulled; `openai` runs only when `OPENAI_API_KEY` is set (paid calls).
 - Picture description (spec 006, D-0087): pictures in PDF, DOCX and PPTX are described by Qwen2.5-VL on Ollama at ingestion. Run `ollama pull qwen2.5vl:7b` once (~6 GB). Host-run worker: `VISION_BASE_URL=http://localhost:11434/v1`; containers use `VISION_BASE_URL_DOCKER` (default `host.docker.internal`). `VISION_ENABLED=false` turns it off; `VISION_MAX_PICTURES`, `VISION_TIMEOUT_S`, `VISION_MIN_AREA` bound the work (a picture under the area floor is still kept when it spans `VISION_MIN_WIDTH`, default 0.4, of the page width, D-0092). `VISION_CONTEXT_WORDS` (default 80) words of text before and after each figure go to the model as context; a heading directly above a figure becomes its caption (D-0090). A failed or slow description never fails the document: the upload report's `picture_description` check shows "N of M pictures described". Apply migration 0006 (`uv run alembic upgrade head`). Measured: about 70 s per picture on the first call, which includes loading the model. `VISION_MAX_TOKENS` (default 512) caps each answer and `VISION_CONCURRENCY` (default 2) pictures are described at once (D-0095); for real parallelism start Ollama with `OLLAMA_NUM_PARALLEL=2` (Ollama app: `launchctl setenv OLLAMA_NUM_PARALLEL 2`, then restart it). Mermaid is kept only when it has directed edges.
@@ -38,35 +39,50 @@ Edit `.env`:
 
 The backend reads process env only, never `.env` implicitly; pass it with `uv run --env-file ../.env` (L-0002).
 
-## 2. Run everything in Docker
-```bash
-docker compose up -d --build --wait   # api, worker, frontend + backing services
-curl localhost:8000/health            # API_PORT
-open http://localhost:3001            # FRONTEND_PORT: frontend health page
-```
-The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 10 GiB (`make check-compose`, AC-FND-15, D-0044; worker 3g, one ingestion job at a time, D-0055); the image includes Docling's models, so the worker never downloads at runtime; give Docker Desktop at least that much memory to run the full stack.
+## 2. Start the stack (day-to-day)
+Three commands, three terminals. Backend runs on the host with reload; backing services run in Docker.
 
-Langfuse (profile `observability`, heavy; opt-in):
+| # | Terminal | Command | What it does |
+|---|---|---|---|
+| 1 | any | `make infra` | Postgres, Redis, Qdrant, Neo4j, MinIO, ClamAV (waits until healthy) |
+| 2 | api | `make api` | `uv sync`, `alembic upgrade head`, uvicorn with reload on :8000 |
+| 3 | worker | `make worker` | Arq worker (ingestion, indexing, sweeps) |
+
 ```bash
-docker compose --profile observability up -d --wait
-open http://localhost:3010            # LANGFUSE_PORT; create a project, put its keys in .env
+curl localhost:8000/health   # check
+make down                    # stop every container (data kept); wipe data: docker compose down -v
+```
+- Use another env file: `make api ENV_FILE=../.env.local` (path relative to `backend/`).
+- ClamAV downloads signatures on first start (a few minutes; kept in the `clamav-data` volume). It uses the multi-arch `clamav/clamav-debian` image (L-0012).
+
+Frontend lives in the sibling repo `frontend` (D-0028); clone it next to `backend`. Node 22, fourth terminal; `/api/health` is proxied to `API_URL` (default `http://localhost:8000`):
+```bash
+cd ../frontend
+cp .env.example .env   # optional; only API_URL
+npm ci
+npm run dev            # http://localhost:3000 shows backend health
 ```
 
-Monitoring (profile `monitoring`: Prometheus, Grafana, Loki, cAdvisor, OTel collector; opt-in):
+### Everything in Docker (alternative)
 ```bash
-# in .env: COMPOSE_OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 to send api/worker spans
-docker compose --profile monitoring up -d --wait
-open http://localhost:9090/targets    # PROMETHEUS_PORT: api, cadvisor, loki, otel-collector up
-open http://localhost:3002            # GRAFANA_PORT: admin / GRAFANA_ADMIN_PASSWORD; Loki: `{service_name="api"}` (also worker, frontend)
+make up                         # api, worker, frontend + backing services
+curl localhost:8000/health      # API_PORT
+open http://localhost:3001      # FRONTEND_PORT
 ```
-The collector tails Docker `json-file` logs (api, worker, frontend use that driver) and ships them to Loki; spans are received and counted, with no trace UI yet (ADR-0004). A backend run on the host can export to `http://localhost:4318` (`OTEL_HTTP_PORT`).
+The api container runs `alembic upgrade head` on start. Inside Compose, api/worker use in-network addresses (`postgres:5432`, ...), not the `*_URL` values in `.env`. Core memory limits sum to under 10 GiB (`make check-compose`, AC-FND-15, D-0044; worker 3g, one ingestion job at a time, D-0055); the image includes Docling's models, so the worker never downloads at runtime; give Docker Desktop at least that much memory.
 
-Backing services only (for running the backend on the host, step 3):
-```bash
-docker compose up -d --wait postgres redis qdrant neo4j minio clamav
-```
-ClamAV downloads signatures on first start (a few minutes; kept in the `clamav-data` volume). It uses the multi-arch `clamav/clamav-debian` image (L-0012).
+### Observability (optional)
+| Command | Starts | Open |
+|---|---|---|
+| `make observability` | Langfuse + ClickHouse (heavy) | http://localhost:3010 (`LANGFUSE_PORT`): create a project, put its keys in `.env` |
+| `make monitoring` | Prometheus, Grafana, Loki, cAdvisor, OTel collector | http://localhost:9090/targets (Prometheus), http://localhost:3002 (Grafana, `admin` / `GRAFANA_ADMIN_PASSWORD`) |
 
+Monitoring notes:
+- Send api/worker spans: in Docker set `COMPOSE_OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` in `.env`; on the host set `OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4318` (`OTEL_HTTP_PORT`).
+- Logs in Grafana → Loki: `{service_name="api"}` (also `worker`, `frontend`). The collector tails Docker `json-file` logs, so only containerised services ship logs.
+- Spans are received and counted; no trace UI yet (ADR-0004).
+
+### Ports
 | Service | Host port (default) | Notes |
 |---|---|---|
 | Postgres 18 | 5433 | `rag` database |
@@ -76,7 +92,7 @@ ClamAV downloads signatures on first start (a few minutes; kept in the `clamav-d
 | MinIO (S3) | 9000 | buckets `documents`, `langfuse`; user `minio` / `MINIO_ROOT_PASSWORD`; console (9001) not exposed |
 | ClamAV (clamd) | 3310 (`CLAMAV_PORT`) | malware scan before parsing (FR-ING-08) |
 | api | 8000 | `/health`, `/metrics` |
-| frontend | 3001 | built from `FRONTEND_DIR` (default `../RAG_FRONTEND`) |
+| frontend | 3001 | built from `FRONTEND_DIR` (default `../frontend`) |
 | Langfuse (profile) | 3010 | ClickHouse internal only; uses core MinIO |
 | Prometheus / Grafana / Loki / OTLP (profile `monitoring`) | 9090 / 3002 / 3101 / 4318 | cAdvisor internal only |
 
@@ -99,36 +115,12 @@ docker compose exec -T minio sh -c 'mc alias set local http://localhost:9000 min
 docker compose exec -T minio sh -c 'mc alias set local http://localhost:9000 minio "$MINIO_ROOT_PASSWORD" >/dev/null && mc cat local/documents/<path>/parsed.json' | python3 -m json.tool
 ```
 
-Stop: `docker compose down`. Wipe data too: `docker compose down -v`.
 
-## 3. Backend
-```bash
-cd backend
-uv sync
-uv run --env-file ../.env alembic upgrade head
-uv run --env-file ../.env uvicorn app.main:app --reload
-curl localhost:8000/health
-```
-
-Worker (second terminal):
-```bash
-cd backend
-uv run --env-file ../.env arq app.worker.WorkerSettings
-```
-
-Frontend lives in the sibling repo `RAG_FRONTEND` (D-0028); clone it next to `RAG_PROJ`. Node 22, third terminal; `/api/health` is proxied to `API_URL` (default `http://localhost:8000`):
-```bash
-cd ../RAG_FRONTEND
-cp .env.example .env   # optional; only API_URL
-npm ci
-npm run dev        # http://localhost:3000 shows backend health
-```
-
-## 4. Checks
+## 3. Checks
 ```bash
 make verify                # everything: docs, boundaries, compose budget, backend (ruff, mypy,
-                           # pytest, pip-audit), frontend (RAG_FRONTEND make verify; skipped if absent)
-                           # needs network (audits) and `npm ci` done in RAG_FRONTEND
+                           # pytest, pip-audit), frontend (frontend make verify; skipped if absent)
+                           # needs network (audits) and `npm ci` done in frontend
 make verify-integration    # backend integration tests against the Compose backing services
 make verify-integration ENV_FILE=../.env.example   # as CI does
 ```

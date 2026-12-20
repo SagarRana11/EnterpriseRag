@@ -1,9 +1,34 @@
 BASE ?= HEAD
 
-.PHONY: verify verify-integration check-backend check-frontend check-docs check-trace check-links check-append-only check-boundaries check-compose
+.PHONY: infra api worker up observability monitoring obs-down down verify verify-integration check-backend check-frontend check-docs check-trace check-links check-append-only check-boundaries check-compose
 
 ENV_FILE ?= ../.env
-FRONTEND_DIR ?= ../RAG_FRONTEND
+INFRA_SERVICES := postgres redis qdrant neo4j minio clamav
+
+# --- Local dev: three commands, three terminals (docs/getting-started.md) ---
+infra:          ## backing containers (Postgres, Redis, Qdrant, Neo4j, MinIO, ClamAV)
+	docker compose up -d --wait $(INFRA_SERVICES)
+
+api:            ## migrate, then run the API on the host with reload
+	cd backend && uv sync && uv run --env-file $(ENV_FILE) alembic upgrade head
+	cd backend && uv run --env-file $(ENV_FILE) uvicorn app.main:app --reload
+
+worker:         ## Arq worker on the host
+	cd backend && uv run --env-file $(ENV_FILE) arq app.worker.WorkerSettings
+
+up:             ## everything in Docker (api, worker, frontend + backing services)
+	docker compose up -d --build --wait
+
+observability:  ## Langfuse (heavy, opt-in)
+	docker compose --profile observability up -d --wait
+
+monitoring:     ## Prometheus, Grafana, Loki, cAdvisor, OTel collector (opt-in)
+	docker compose --profile monitoring up -d --wait
+
+down:           ## stop all containers, all profiles (data kept)
+	docker compose --profile observability --profile monitoring --profile ollama down
+
+FRONTEND_DIR ?= ../frontend
 
 # Single quality gate (FR-FND-09, AC-FND-09). Unit tests need no containers and no paid APIs
 # (NFR-FND-03); pip-audit and npm audit query free public advisory databases.

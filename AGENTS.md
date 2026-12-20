@@ -67,7 +67,7 @@ Live human instruction applies immediately; if lasting, log it in `decisions.md`
 - `make check-boundaries`: backend modules import each other only via `service`/`schemas` (`scripts/check-boundaries.py`, NFR-FND-02)
 - `make check-compose`: core Compose memory limits <= 10 GiB (`scripts/check-compose.py`, AC-FND-15, D-0044)
 - `make check-backend`: ruff format/lint, mypy, pytest (unit), pip-audit
-- `make check-frontend`: `make verify` in `../RAG_FRONTEND` (D-0028); skipped if absent
+- `make check-frontend`: `make verify` in `../frontend` (D-0028); skipped if absent
 
 `make verify-integration` runs container-backed tests (backing services up). CI (`.github/workflows/verify.yml`) runs both.
 

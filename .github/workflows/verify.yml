@@ -4,7 +4,7 @@ on:
   pull_request:
 jobs:
   # FR-FND-09 / AC-FND-09: the same `make verify` as locally. The frontend repo (D-0028) is not
-  # checked out here, so check-frontend skips; RAG_FRONTEND runs its own verify workflow.
+  # checked out here, so check-frontend skips; frontend runs its own verify workflow.
   verify:
     runs-on: ubuntu-latest
     steps:
