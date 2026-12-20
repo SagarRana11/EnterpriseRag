@@ -23,6 +23,7 @@ class AuthRepository(Protocol):
     async def revoke_user_tokens(self, user_id: uuid.UUID, now: datetime) -> None: ...
     async def add_user(self, user: User) -> None: ...
     async def list_users(self, tenant_id: uuid.UUID) -> list[User]: ...
+    async def search_users(self, tenant_id: uuid.UUID, prefix: str, limit: int) -> list[User]: ...
     async def user_by_id_for_update(self, user_id: uuid.UUID) -> User | None: ...
     async def active_admin_ids_for_update(self, tenant_id: uuid.UUID) -> list[uuid.UUID]: ...
     async def commit(self) -> None: ...
@@ -71,6 +72,21 @@ class SqlAuthRepository:
 
     async def list_users(self, tenant_id: uuid.UUID) -> list[User]:
         stmt = select(User).where(User.tenant_id == tenant_id).order_by(User.email)
+        return list(await self._session.scalars(stmt))
+
+    async def search_users(self, tenant_id: uuid.UUID, prefix: str, limit: int) -> list[User]:
+        # BR-ULK-03: `%`, `_` and `\` in the prefix match literally.
+        escaped = prefix.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        stmt = (
+            select(User)
+            .where(
+                User.tenant_id == tenant_id,
+                User.is_active.is_(True),
+                func.lower(User.email).like(escaped + "%", escape="\\"),
+            )
+            .order_by(func.lower(User.email))
+            .limit(limit)
+        )
         return list(await self._session.scalars(stmt))
 
     async def user_by_id_for_update(self, user_id: uuid.UUID) -> User | None:

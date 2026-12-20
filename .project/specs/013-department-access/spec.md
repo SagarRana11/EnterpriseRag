@@ -1,7 +1,7 @@
 # Spec: Department access
 
 Feature code: ACC
-Status: Approved (D-0127)
+Status: Implemented (D-0131)
 Approved by: sagar rana      Approved on: 2026-12-17
 Related ADRs: [ADR-0009](../../../docs/adr/0009-collection-per-department.md) (collection per department, Accepted D-0129)
 HLD: [hld.md](hld.md) · Diagram: [hld.html](hld.html) · Interview: D-0126, D-0128

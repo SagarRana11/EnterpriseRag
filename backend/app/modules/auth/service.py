@@ -19,7 +19,7 @@ from app.core.logging import security_logger
 from app.modules.auth.models import RefreshToken, Role, Tenant, User
 from app.modules.auth.ratelimit import Cooldown, RateLimited, RateLimiter
 from app.modules.auth.repository import AuthRepository, DuplicateEmailError, SqlAuthRepository
-from app.modules.auth.schemas import CurrentUser, TokenPair, UserOut
+from app.modules.auth.schemas import CurrentUser, TokenPair, UserOut, UserRef
 from app.modules.auth.security import (
     create_access_token,
     decode_access_token,
@@ -38,6 +38,11 @@ __all__ = [
     "create_user",
     "get_user",
     "list_users",
+    "limit_user_lookup",
+    "search_users",
+    "AuthRepository",
+    "RateLimiter",
+    "UserRef",
     "reset_password",
     "update_user",
     "CurrentUser",
@@ -272,6 +277,23 @@ async def create_user(
 
 async def list_users(repo: AuthRepository, admin: CurrentUser) -> list[UserOut]:
     return [_user_out(u) for u in await repo.list_users(admin.tenant_id)]
+
+
+async def search_users(
+    repo: AuthRepository, tenant_id: uuid.UUID, prefix: str, limit: int
+) -> list[UserRef]:
+    """FR-ULK-01/04: active users of the tenant whose email starts with `prefix`."""
+    return [
+        UserRef(id=u.id, email=u.email) for u in await repo.search_users(tenant_id, prefix, limit)
+    ]
+
+
+async def limit_user_lookup(limiter: RateLimiter, settings: Settings, user_id: uuid.UUID) -> None:
+    """NFR-ULK-01: per-user limit on the membership lookup; fails open like login."""
+    try:
+        await limiter.hit("user_lookup", str(user_id), settings.user_lookup_rate_per_min)
+    except RateLimited as exc:
+        raise _too_many(exc, "user_lookup", str(user_id)) from exc
 
 
 async def _tenant_user(

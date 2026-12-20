@@ -58,6 +58,13 @@ class ChangePasswordRequest(BaseModel):
     new_password: NewPassword
 
 
+class UserRef(BaseModel):
+    """FR-ULK-01: the only user fields the membership lookup exposes."""
+
+    id: uuid.UUID
+    email: str
+
+
 class UserOut(BaseModel):
     id: uuid.UUID
     email: str

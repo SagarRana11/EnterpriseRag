@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "e4d6fcdf-eded-4766-9a11-3eee991cd66a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/Rag/backend/.archify/task-014-b1/auth.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/docs/architecture/diagrams/modules/auth.html",
+  "specification": {
+    "sha256": "1f711d4b3417a896d1535c68b98aaf36e9613c64c1ad79e5389b75d37a101fe5",
+    "bytes": 3347
+  },
+  "artifact": {
+    "sha256": "e691c4fecea3992992da36c28921c26f376d45ebf2d4986a1737ae139ed86255",
+    "bytes": 956959
+  }
+}

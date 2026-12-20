@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     auth_lockout_minutes: int = Field(default=15, gt=0)
     rate_limit_per_minute: int = Field(default=20, gt=0)
     login_rate_limit_per_minute: int = Field(default=10, gt=0)
+    user_lookup_rate_per_min: int = Field(default=30, gt=0)  # NFR-ULK-01
     # Phase 1 serves one seeded tenant (D-0032).
     default_tenant_id: UUID = UUID("00000000-0000-0000-0000-000000000001")
 

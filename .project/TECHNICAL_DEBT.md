@@ -8,6 +8,14 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0054 User lookup: wider auth seam and index proof on a hand-written query
+
+- Type: code Severity: low Introduced: 2026-12-20, spec 014 (D-0137)
+- Description: `auth.service.__all__` re-exports `AuthRepository` and `RateLimiter` so `access/api.py` can type its dependencies; the NFR-ULK-02 EXPLAIN check runs a hand-written query, not the ORM query (which adds `is_active` and `ESCAPE`).
+- Impact: auth's public surface is wider than needed; index use by the real query is inferred, not proven (the p95 timing test does run the real query).
+- Proposed fix: an `auth.service.lookup(...)` wrapper owning its dependencies; EXPLAIN the compiled ORM statement.
+- Owner/target: next auth change. Status: Open
+
 ### TD-0053 Department access: Evaluator round 1 items left open
 - Type: security    Severity: medium    Introduced: 2026-12-18, spec 013 Evaluator round 1
 - Description: (1) Resolved 2026-12-19 (D-0130): purge keeps soft delete; FR-ACC-16 amended. (2) Resolved 2026-12-18 (D-0129): original download and quarantine decisions need Dept Admin or Super Admin. (3) Resolved 2026-12-19 (D-0130): a Super Admin with no departments named searches own departments plus Org-wide (tests/unit/test_access_service.py `test_fr_acc_05_super_admin_default_is_own_departments_and_org_wide`); RAG_FRONTEND must send `all` for a firm-wide chat. (4) Audit writes log and continue on failure, so BR-ACC-04 is best effort. (5) `set_member` does not check that the user exists in the tenant. (6) The AC-ACC-10 run compares 6 collections with 2 on test data, not 10 with 1 on real data. (7) A department member can read the parsed (PII-redacted) text of a quarantined version that no Admin has decided yet; its original needs Dept Admin. (8) A Drive import queued before a purge still carries the purged department and creates documents tagged to it: indexing fails and no list shows them. (9) The Drive-folder branch of the purge has no test.
@@ -107,11 +115,11 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Target: next governance change.    Status: Open
 
 ### TD-0029 Cross-tab refresh race can sign the user out
-- Frontend debt, recorded in [RAG_FRONTEND register](../../RAG_FRONTEND/.project/TECHNICAL_DEBT.md).    Status: Open
+- Frontend debt, recorded in [RAG_FRONTEND register](../../frontend/.project/TECHNICAL_DEBT.md).    Status: Open
 
 ### TD-0030 Login rate limit sees the frontend proxy's IP
 - Type: security    Severity: medium    Introduced: 2026-12-07, WebAuth/proxy-routes/001
-- Description: the backend keys the `/auth/login` per-IP limit (FR-AUTH-13) on `request.client.host`. Logins proxied by Next.js (D-0048, in [RAG_FRONTEND decisions](../../RAG_FRONTEND/.project/decisions.md)) all come from the frontend container, so the limit becomes one shared bucket for every user.
+- Description: the backend keys the `/auth/login` per-IP limit (FR-AUTH-13) on `request.client.host`. Logins proxied by Next.js (D-0048, in [RAG_FRONTEND decisions](../../frontend/.project/decisions.md)) all come from the frontend container, so the limit becomes one shared bucket for every user.
 - Impact: 10 logins/min across all users can lock everyone out of signing in (shared 429); per-attacker throttling is lost (account lockout FR-AUTH-12 still applies).
 - Proposed fix: backend trusts `X-Forwarded-For` only from the frontend (uvicorn `--proxy-headers --forwarded-allow-ips=<frontend>`) and the proxy sets it from the real client address; needs a spec 002 change.
 - Owner/target: before multi-user use; owner decision.    Status: Open

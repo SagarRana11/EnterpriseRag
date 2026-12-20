@@ -520,6 +520,15 @@ class AccessService:
             await self._deny(actor, "membership", {"department": str(department_id)})
             raise AccessDenied("not allowed to manage members of this department")
 
+    async def require_user_lookup(self, actor: CurrentUser) -> None:
+        """FR-ULK-03: Super Admin, or Dept Admin of at least one active department."""
+        if self.is_super_admin(actor):
+            return
+        if DepartmentRole.DEPT_ADMIN in (await self._roles(actor)).values():
+            return
+        await self._deny(actor, "user_lookup", {})
+        raise AccessDenied("not allowed to look up users")
+
     async def list_members(
         self, actor: CurrentUser, department_id: uuid.UUID
     ) -> list[MembershipOut]:

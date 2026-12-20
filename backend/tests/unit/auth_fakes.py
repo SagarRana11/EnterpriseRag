@@ -92,6 +92,16 @@ class FakeRepo:
             (u for u in self.users.values() if u.tenant_id == tenant_id), key=lambda u: u.email
         )
 
+    async def search_users(self, tenant_id: uuid.UUID, prefix: str, limit: int) -> list[User]:
+        hits = [
+            u
+            for u in self.users.values()
+            if u.tenant_id == tenant_id
+            and u.is_active
+            and u.email.lower().startswith(prefix.lower())
+        ]
+        return sorted(hits, key=lambda u: u.email.lower())[:limit]
+
     async def user_by_id_for_update(self, user_id: uuid.UUID) -> User | None:
         return self.users.get(user_id)
 

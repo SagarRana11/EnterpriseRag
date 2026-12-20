@@ -4,8 +4,10 @@ checked in `AccessService` (403 on `AccessDenied`). Tenant comes from the JWT on
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
+from app.core.config import Settings
+from app.core.logging import security_logger
 from app.modules.access.schemas import (
     DepartmentIn,
     DepartmentOut,
@@ -23,7 +25,8 @@ from app.modules.access.service import (
     NotFoundError,
     get_access,
 )
-from app.modules.auth.schemas import CurrentUser
+from app.modules.auth import service as auth
+from app.modules.auth.schemas import CurrentUser, UserRef
 from app.modules.auth.service import require_user
 
 router = APIRouter(tags=["access"])
@@ -125,3 +128,30 @@ async def remove_member(department_id: uuid.UUID, user_id: uuid.UUID, svc: Svc, 
         await svc.remove_member(user, department_id, user_id)
     except _ERRORS as exc:
         raise http_error(exc) from None
+
+
+LOOKUP_LIMIT = 20  # FR-ULK-01
+
+
+@router.get("/users/lookup")
+async def lookup_users(
+    q: Annotated[str, Query()],
+    svc: Svc,
+    user: User,
+    repo: Annotated[auth.AuthRepository, Depends(auth.get_repo)],
+    limiter: Annotated[auth.RateLimiter, Depends(auth.get_rate_limiter)],
+    settings: Annotated[Settings, Depends(auth.get_settings)],
+) -> list[UserRef]:
+    """Spec 014: find users by email prefix to add as members; id + email only."""
+    prefix = q.strip()
+    if not 2 <= len(prefix) <= 320:  # FR-ULK-02, after trimming
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "q must be 2 to 320 characters")
+    try:
+        await svc.require_user_lookup(user)
+    except AccessDenied as exc:
+        raise http_error(exc) from None
+    await auth.limit_user_lookup(limiter, settings, user.id)
+    hits = await auth.search_users(repo, user.tenant_id, prefix, LOOKUP_LIMIT)
+    # FR-ULK-05: ids and counts only, never the query or emails (PII).
+    security_logger().info("user_lookup", extra={"actor_id": str(user.id), "count": str(len(hits))})
+    return hits
