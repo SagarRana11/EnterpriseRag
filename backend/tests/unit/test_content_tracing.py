@@ -86,7 +86,13 @@ async def test_ac_trc_02_ingest_run_records_content_when_enabled(client: Recordi
     redaction = client.by_name("pii_redaction")
     assert redaction["input"][0]["text"] == "fake"
     assert redaction["output"]["elements"][0]["text"] == "fake"
-    assert client.by_name("injection_scan")["output"] == {"hit": False, "rule": None}
+    assert client.by_name("injection_scan")["output"] == {
+        "level": "benign",
+        "rules": [],
+        "score": 0.0,
+        "reason": None,
+        "excerpt": None,
+    }
 
 
 @sync
@@ -109,7 +115,9 @@ async def test_ac_trc_03_index_run_records_chunks_and_embedding(client: Recordin
     chunks = client.by_name("chunk")["output"]
     assert len(chunks) > 1 and chunks[0]["text"].startswith("Sentence 0")
     dense = client.by_name("embed.dense")
-    assert dense["as_type"] == "embedding" and dense["input"][0] == chunks[0]["text"]
+    assert dense["as_type"] == "embedding" and dense["input"][0].endswith(
+        "\n\n" + chunks[0]["text"]
+    )
     assert len(dense["output"][0]["head"]) <= 8
     assert client.by_name("qdrant.upsert")["output"] == {"points": len(chunks)}
 
@@ -128,3 +136,52 @@ async def test_fr_trc_02_no_client_is_a_no_op() -> None:
     assert not tracing.content_enabled()
     with tracing.step("x", input="secret") as span:
         span.update(output="secret")
+
+
+def test_d0148_retrieval_stages_are_langfuse_spans(client: RecordingClient) -> None:
+    from app.modules.retrieval import telemetry
+
+    _enable(client, content=True)
+    with telemetry.search_span(), telemetry.stage("rerank"):
+        pass
+    assert [s["name"] for s in client.spans] == ["retrieval.search", "retrieval.rerank"]
+    assert all(set(s) == {"name"} for s in client.spans)  # NFR-RET-04: no query text
+
+
+def _result() -> Any:
+    from app.modules.retrieval.schemas import Citation, Hit, SearchResult, StageScores
+
+    cit = Citation(
+        document_id=uuid.uuid4(),
+        department_id=uuid.uuid4(),
+        title="KYC Policy",
+        filename="kyc.docx",
+        version=2,
+        section=["CDD", "EDD"],
+        page_start=3,
+        page_end=3,
+    )
+    hit = Hit(text="x" * 500, citation=cit, scores=StageScores(rrf=0.5, rerank=0.9, mmr_rank=1))
+    return SearchResult(hits=[hit], degraded=[])
+
+
+def test_d0149_search_records_query_and_hits_in_content_mode(client: RecordingClient) -> None:
+    from app.modules.retrieval import telemetry
+
+    _enable(client, content=True)
+    with telemetry.search_span() as (_, step):
+        telemetry.record_search(step, "edd threshold?", _result())
+    span = client.by_name("retrieval.search")
+    assert span["input"] == {"query": "edd threshold?"}
+    hit = span["output"]["hits"][0]
+    assert hit["document"] == "KYC Policy" and hit["section"] == "CDD > EDD"
+    assert hit["rerank"] == 0.9 and len(hit["snippet"]) == telemetry.SNIPPET_CHARS
+
+
+def test_d0149_no_query_or_hits_with_content_off(client: RecordingClient) -> None:
+    from app.modules.retrieval import telemetry
+
+    _enable(client, content=False)
+    with telemetry.search_span() as (_, step):
+        telemetry.record_search(step, "edd threshold?", _result())
+    assert client.spans == [{"name": "retrieval.search"}]

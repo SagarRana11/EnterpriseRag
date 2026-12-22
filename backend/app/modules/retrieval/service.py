@@ -87,8 +87,9 @@ class SearchService:
     async def search(
         self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
     ) -> SearchResult:
-        with telemetry.search_span() as span:
+        with telemetry.search_span() as (span, step):
             result = await self._search(tenant_id, query, filters)
+            telemetry.record_search(step, query, result)
             span.set_attribute("retrieval.hits", len(result.hits))
             span.set_attribute("retrieval.degraded", ",".join(result.degraded))
             telemetry.HITS.observe(len(result.hits))
@@ -113,7 +114,7 @@ class SearchService:
             logger.warning("retrieval sparse encoder failed tenant=%s", tenant_id)
         if dense is None and sparse is None:
             raise SearchUnavailable
-        with telemetry.stage("hybrid") as span:
+        with telemetry.stage("hybrid") as (span, _):
             hits, complete = await self._scoped(tenant_id, dense, sparse, filters)
             span.set_attribute("retrieval.candidates", len(hits))
             span.set_attribute("retrieval.departments", len(filters.scope.entries))
@@ -171,8 +172,11 @@ class SearchService:
         """FR-AGL-04: every query (dense + sparse) and every HyDE text (dense only) is searched
         in parallel; candidates are fused by RRF over their per-leg ranks, deduplicated by
         chunk, then reranked once against `query` and diversified by MMR as in `search`."""
-        with telemetry.search_span() as span:
+        with telemetry.search_span() as (span, step):
             result = await self._search_many(tenant_id, query, queries, hyde, filters)
+            telemetry.record_search(
+                step, query, result, queries=list(queries), hyde_count=len(hyde)
+            )
             span.set_attribute("retrieval.hits", len(result.hits))
             span.set_attribute("retrieval.degraded", ",".join(result.degraded))
             telemetry.HITS.observe(len(result.hits))
@@ -235,8 +239,9 @@ class SearchService:
         if not hits:
             return SearchResult(hits=[], degraded=degraded)
 
-        with telemetry.stage("rerank"):
+        with telemetry.stage("rerank") as (_, step):
             rerank_scores = await self._rerank(tenant_id, query, hits, degraded)
+            step.record(output=lambda: _rerank_view(hits, rerank_scores))
         order = list(range(len(hits)))
         if rerank_scores is not None:
             order.sort(key=lambda i: -rerank_scores[i])
@@ -363,3 +368,18 @@ def _fuse(lists: Sequence[list[IndexHit]], limit: int, once: bool = False) -> li
                 best[key] = h
     order = sorted(scores, key=lambda k: -scores[k])[:limit]
     return [best[k].model_copy(update={"score": scores[k]}) for k in order]
+
+
+def _rerank_view(hits: list[IndexHit], scores: dict[int, float] | None) -> dict[str, object]:
+    """Content mode only (D-0149): how rerank reordered the fused candidates."""
+    if scores is None:
+        return {"candidates": len(hits), "reranked": False}
+    order = sorted(range(len(hits)), key=lambda i: -scores[i])
+    return {
+        "candidates": len(hits),
+        "reranked": True,
+        "top": [
+            {"rrf_rank": i + 1, "rerank": scores[i], "document": hits[i].chunk.title}
+            for i in order[:10]
+        ],
+    }
