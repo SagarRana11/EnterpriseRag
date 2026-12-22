@@ -336,3 +336,57 @@ class GuardrailsService:
                 await SqlSecurityEventRepository(session).add(events)
         except Exception:  # Error handling: the turn result does not depend on the write
             log.exception("security event write failed")
+
+
+class DocumentRiskEvents:
+    """FR-INJ-10: security events for ingested documents rated suspicious or malicious. Unlike
+    chat rails, a failed write raises so the ingest job retries (spec 015 Error handling)."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession], redactor: TextRedactor) -> None:
+        self._sessions = sessions
+        self._redactor = redactor
+
+    async def record(
+        self,
+        tenant_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        level: str,
+        reason: str,
+        rules: Sequence[str],
+        score: float,
+        excerpt: str | None,
+    ) -> None:
+        verdict = Verdict.QUARANTINE if level == "malicious" else Verdict.FLAG
+        redacted = None
+        digest = None
+        if excerpt:
+            digest = hashlib.sha256(excerpt.encode()).hexdigest()
+            # BR-GRD-02: only a redacted excerpt is kept; a redaction error drops the excerpt.
+            try:
+                redacted = (await self._redactor.redact_texts([excerpt[:EXCERPT_CHARS]])).texts[0]
+            except Exception:
+                log.warning("excerpt redaction failed; event stored without excerpt")
+        event = SecurityEvent(
+            id=uuid.uuid4(),
+            tenant_id=tenant_id,
+            user_id=None,
+            conversation_id=None,
+            rail=Rail.INGESTION_INJECTION.value,
+            verdict=verdict.value,
+            reason=reason[:500],
+            refs={
+                "document_id": str(document_id),
+                "version_id": str(version_id),
+                "level": level,
+                "rules": list(rules),
+                "score": round(score, 3),
+            },
+            message_hash=digest,
+            excerpt=redacted,
+        )
+        security_logger().warning(
+            "guardrail %s %s tenant=%s", event.rail, event.verdict, event.tenant_id
+        )
+        async with self._sessions() as session:
+            await SqlSecurityEventRepository(session).add([event])

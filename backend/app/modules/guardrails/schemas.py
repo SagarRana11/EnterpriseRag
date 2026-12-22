@@ -23,6 +23,7 @@ class Rail(StrEnum):
     OUTPUT_TOXICITY = "output_toxicity"
     OUTPUT_PROMPT_LEAK = "output_prompt_leak"
     ACCESS = "access"  # spec 013 audit events (FR-ACC-18)
+    INGESTION_INJECTION = "ingestion_injection"  # spec 015 document risk (FR-INJ-10)
 
 
 class Verdict(StrEnum):
@@ -31,6 +32,8 @@ class Verdict(StrEnum):
     ERROR = "error"  # rail failed and failed open (BR-GRD-01)
     AUDIT = "audit"  # allowed action recorded for review (FR-ACC-18)
     DENY = "deny"  # permission check refused the action (spec 013)
+    FLAG = "flag"  # document ready but marked suspicious (FR-INJ-09)
+    QUARANTINE = "quarantine"  # document quarantined as malicious (FR-INJ-09)
 
 
 @dataclass(frozen=True)

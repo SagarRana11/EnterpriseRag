@@ -39,6 +39,9 @@ class VersionOut(BaseModel):
     attempts: int
     pii_entities: list[str]
     quarantine_reason: str | None
+    # FR-INJ-12: contextual injection risk (spec 015); null before the scan.
+    injection_risk: Literal["benign", "suspicious", "malicious"] | None = None
+    injection_reason: str | None = None
     created_at: datetime
     updated_at: datetime
     checks: list[CheckResult]

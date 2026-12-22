@@ -18,6 +18,7 @@ from app.modules.auth import service as auth_service
 from app.modules.auth.models import Role, User
 from app.modules.auth.security import create_access_token
 from app.modules.ingestion import api
+from app.modules.ingestion import service as ingestion_service
 from app.modules.ingestion.models import VersionStatus
 from tests.unit.access_fakes import AccessWorld
 from tests.unit.auth_fakes import AllowAllLimiter, FakeRepo, make_user, settings
@@ -84,6 +85,7 @@ def client(monkeypatch: pytest.MonkeyPatch, fakes: Fakes) -> Iterator[TestClient
     o[api.get_repo] = lambda: fakes.repo
     o[api.get_store] = lambda: fakes.store
     o[api.get_enqueuer] = lambda: fakes.queue
+    o[api.get_index_notifier] = lambda: ingestion_service.NULL_NOTIFIER  # no real queue
     try:
         with _Client(main.app) as c:
             yield c
@@ -120,7 +122,7 @@ def test_ac_ing_02_ac_acc_02_document_outside_scope_is_404_on_every_route(
     """A user with no membership in the document's department cannot tell it exists."""
     up = _post(client, "a.txt", b"x").json()  # type: ignore[attr-defined]
     routes = _doc_routes(client)
-    assert len(routes) == 8  # 7 from spec 003 (incl. parsed, FR-ING-18) + access (FR-ACC-15)
+    assert len(routes) == 9  # 7 spec 003 (incl. parsed, FR-ING-18), access (FR-ACC-15), FR-INJ-11
     for method, path in routes:
         url = path.replace("{document_id}", up["document_id"]).replace(
             "{version_id}", up["version_id"]

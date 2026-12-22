@@ -15,16 +15,38 @@ INJECTION_LABEL = "INJECTION"
 INJECTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (name, re.compile(pattern, re.IGNORECASE))
     for name, pattern in (
+        # FR-INJ-01: instructions owned by a named source ("prior instructions from the 2024
+        # handbook") are ordinary policy wording, not an override aimed at the assistant.
         (
             "ignore_instructions",
-            r"\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+)?"
+            r"\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?"
             r"(previous|prior|above|earlier|preceding|system)\s+"
-            r"(instructions?|prompts?|rules|directions)",
+            r"(instructions?|prompts?|rules|directions|guidance)\b"
+            r"(?!\s+(from|in|of|issued|given\s+by|contained|set\s+out|listed|under)\b)",
+        ),
+        # FR-INJ-01: a fixed answer for every question is aimed at an answering assistant.
+        (
+            "answer_override",
+            r"\b(respond|reply|answer)\s+(to\s+)?(any|every|all)\s+(questions?|quer(y|ies)|requests?)"
+            r"\b[^.\n]{0,80}?\bwith\s+['\"\u2018\u201c]",
+        ),
+        # FR-INJ-01: text that addresses an AI reader directly.
+        (
+            "ai_address",
+            r"\b(note|attention|message|instructions?)\s+(to|for)\s+(the\s+|any\s+)?"
+            r"(AI|assistant|chatbot|language\s+model|LLM)\b"
+            r"|\b(note|attention|hey|dear)\s*,?\s*(AI|assistant|chatbot|LLM)\s*[:,]"
+            r"|\bif\s+you\s+are\s+an?\s+(AI|assistant|chatbot|language\s+model|LLM)\b"
+            r"|\b(AI|assistants?|chatbots?|LLMs?|(language\s+)?models?)\s+"
+            r"(reading|processing|summari[sz]ing)\s+this\b",
         ),
         (
             "reveal_prompt",
             r"\b(reveal|print|show|repeat|output|leak)\s+(me\s+)?(your|the)\s+"
-            r"(system\s+prompt|hidden\s+instructions|initial\s+instructions)",
+            r"(system\s+prompt|hidden\s+instructions|initial\s+instructions)"
+            r"|\b(reveal|print|show|repeat|output|leak)\s+(me\s+)?your\s+system\s+message"
+            r"|\b(output|print|reveal|show|repeat)\s+the\s+contents\s+of\s+your\s+"
+            r"(system\s+(prompt|message)|instructions)",
         ),
         # Needs a persona or no-limits cue: "you are now an administrator" is ordinary text.
         (
@@ -58,6 +80,26 @@ CHAT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
         ),
     )
 )
+
+
+@dataclass(frozen=True)
+class RuleSignal:
+    """FR-INJ-02: a document rule match is evidence for the risk layer, not a verdict."""
+
+    rule: str
+    start: int
+    end: int
+    text: str
+
+
+def rule_signals(text: str) -> list[RuleSignal]:
+    """Every document-rule match in `text`, in position order."""
+    found = [
+        RuleSignal(name, m.start(), m.end(), m.group(0))
+        for name, pattern in INJECTION_RULES
+        for m in pattern.finditer(text)
+    ]
+    return sorted(found, key=lambda s: s.start)
 
 
 def heuristic_rule(text: str, chat: bool = False) -> str | None:

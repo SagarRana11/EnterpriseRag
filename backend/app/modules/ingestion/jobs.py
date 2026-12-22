@@ -13,13 +13,18 @@ from typing import Any
 
 from arq import cron
 from arq.worker import func
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.core.ai.llm import build_llm
 from app.core.ai.vision import OllamaVisionDescriber
 from app.core.config import Settings
 from app.core.db import create_engine
-from app.core.guardrails.injection import OnnxInjectionClassifier
+from app.core.guardrails.injection import INJECTION_MODEL
+from app.core.guardrails.onnx_text import OnnxTextClassifier
+from app.core.guardrails.pii import PresidioTextRedactor
+from app.core.guardrails.risk import ContextualRiskAssessor
 from app.core.jobs import retryable
+from app.modules.guardrails.service import DocumentRiskEvents
 from app.modules.ingestion.connectors import (
     IMPORT_JOB,
     SYNC_JOB,
@@ -39,7 +44,7 @@ from app.modules.ingestion.repository import (
     PipelineRepository,
     SqlIngestionRepository,
 )
-from app.modules.ingestion.scanners import ClamdScanner, ClassifierInjectionDetector
+from app.modules.ingestion.scanners import ClamdScanner, RiskInjectionDetector
 from app.modules.ingestion.schemas import DocumentAccess
 from app.modules.ingestion.service import INGEST_JOB
 from app.modules.ingestion.storage import ObjectStore, S3ObjectStore
@@ -80,10 +85,29 @@ async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
         min_width=settings.vision_min_width,
     )
     ctx["describer"] = OllamaVisionDescriber(settings) if settings.vision_enabled else None
-    classifier = OnnxInjectionClassifier(settings.guardrail_document_injection_threshold)
-    await asyncio.to_thread(classifier.warm_up)  # model loads once per worker (NFR-GRD-04)
-    ctx["injection"] = ClassifierInjectionDetector(classifier)
-    ctx["redactor"] = redactor = PresidioRedactor()
+    model = OnnxTextClassifier(INJECTION_MODEL, subfolder="onnx")
+    await asyncio.to_thread(model.warm_up)  # model loads once per worker (NFR-GRD-04)
+    text_redactor = PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
+    ctx["risk_llm"] = llm = build_llm(settings)
+    # Spec 015 (D-0142): rules and ProtectAI find candidates, the LLM judges the uncertain
+    # band; a remote LLM gets PII-redacted excerpts only (BR-INJ-01).
+    ctx["injection"] = RiskInjectionDetector(
+        ContextualRiskAssessor(
+            model,
+            llm,
+            low=settings.guardrail_risk_low,
+            high=settings.guardrail_risk_high,
+            context_tokens=settings.guardrail_risk_context_tokens,
+            max_judged=settings.guardrail_risk_max_judged,
+            judge_timeout_s=settings.guardrail_risk_judge_timeout_s,
+            redactor=text_redactor if settings.llm_provider != "local" else None,
+            reason_redactor=text_redactor,
+        )
+    )
+    ctx["risk_events"] = DocumentRiskEvents(
+        async_sessionmaker(ctx["db_engine"], expire_on_commit=False), text_redactor
+    )
+    ctx["redactor"] = redactor = PresidioRedactor(text_redactor)
     await redactor.warm_up()
 
 
@@ -94,6 +118,9 @@ async def ingest_shutdown(ctx: dict[str, Any]) -> None:
     describer = ctx.get("describer")
     if describer is not None:
         await describer.aclose()
+    llm = ctx.get("risk_llm")
+    if llm is not None:
+        await llm.aclose()
 
 
 def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
@@ -109,6 +136,7 @@ def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
         vision_concurrency=ctx["settings"].vision_concurrency,
         # Set by worker.py (chunking implementation, FR-CHK-01).
         notifier=ctx.get("index_notifier", NULL_NOTIFIER),
+        risk_events=ctx.get("risk_events"),
     )
 
 

@@ -9,9 +9,14 @@ from app.modules.ingestion.schemas import CheckResult, CheckState
 S = VersionStatus
 
 
-def _rule(reason: str) -> str:
-    # quarantine_reason is "Prompt-injection rule matched: <rule>" (pipeline.py).
-    return reason.rsplit(": ", 1)[-1] or "unknown"
+def _what(reason: str) -> str:
+    """quarantine_reason is "Prompt-injection rule matched: <rule>", "Prompt-injection risk:
+    malicious" (FR-INJ-09) or an Admin quarantine of a suspicious version (pipeline, service)."""
+    if reason.startswith("Prompt-injection rule matched: "):
+        return f"Rule {reason.rsplit(': ', 1)[-1] or 'unknown'} matched"
+    if reason.startswith("Prompt-injection risk: "):
+        return "Rated malicious"
+    return "Quarantined by Admin" if reason.startswith("Admin") else "Flagged"
 
 
 def _pii(entities: list[str]) -> CheckResult:
@@ -30,8 +35,17 @@ def compute_checks(
     pii_entities: list[str],
     figures_total: int | None = None,
     figures_described: int | None = None,
+    injection_risk: str | None = None,
+    injection_reason: str | None = None,
 ) -> list[CheckResult]:
     checks = _base_checks(status, attempts, error, quarantine_reason, pii_entities)
+    if S(status) == S.READY and quarantine_reason is None and injection_risk == "suspicious":
+        # FR-INJ-12: ready but flagged for Admin review.
+        checks[2] = CheckResult(
+            name="prompt_injection",
+            result="issue_found",
+            detail=f"Suspicious: {injection_reason or 'no reason given'}; flagged for Admin review",
+        )
     pii = checks[-1].result
     if pii in ("pending", "not_run"):
         # FR-FIG-07: same pending/not_run rules as `pii`; both run after a successful parse.
@@ -99,19 +113,19 @@ def _base_checks(
         injection = c(
             "prompt_injection",
             "issue_found",
-            f"Rule {_rule(quarantine_reason or '')} matched; rejected by Admin",
+            f"{_what(quarantine_reason or '')}; rejected by Admin",
         )
     elif status == S.QUARANTINED:
         injection = c(
             "prompt_injection",
             "issue_found",
-            f"Rule {_rule(quarantine_reason or '')} matched; awaiting Admin decision",
+            f"{_what(quarantine_reason or '')}; awaiting Admin decision",
         )
     elif quarantine_reason:  # ready after Admin approval
         injection = c(
             "prompt_injection",
             "passed",
-            f"Rule {_rule(quarantine_reason)} matched; approved by Admin",
+            f"{_what(quarantine_reason)}; approved by Admin",
         )
     else:
         injection = c("prompt_injection", "passed")

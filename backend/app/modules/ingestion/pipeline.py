@@ -11,13 +11,18 @@ import functools
 import logging
 import re
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
+from typing import Protocol
+
+from prometheus_client import Counter
 
 from app.core import tracing
 from app.core.ai.vision import PictureDescriber
 from app.core.jobs import RetryLater as RetryLater
 from app.core.jobs import backoff_s
 from app.core.logging import security_logger
+from app.core.metrics import REGISTRY
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.notify import NULL_NOTIFIER, IndexNotifier, notify_activated
 from app.modules.ingestion.parsing import DocumentParser, EncryptedDocumentError
@@ -43,6 +48,33 @@ ERR_ENCRYPTED = "Failed: the document is password-protected"
 ERR_MISSING = "Failed: the original file is missing"
 
 log = logging.getLogger(__name__)
+# FR-INJ-13: documents by injection risk level.
+RISK_LEVELS = Counter(
+    "ingestion_injection_risk_total",
+    "Ingested versions by injection risk level",
+    ["level"],
+    registry=REGISTRY,
+)
+
+
+def telemetry_risk(level: str) -> None:
+    RISK_LEVELS.labels(level).inc()
+
+
+class RiskEventSink(Protocol):
+    """FR-INJ-10: `guardrails.service.DocumentRiskEvents`, injected by the worker wiring."""
+
+    async def record(
+        self,
+        tenant_id: uuid.UUID,
+        document_id: uuid.UUID,
+        version_id: uuid.UUID,
+        level: str,
+        reason: str,
+        rules: Sequence[str],
+        score: float,
+        excerpt: str | None,
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -58,6 +90,7 @@ class PipelineDeps:
     describer: PictureDescriber | None = None
     max_pictures: int = 30
     vision_concurrency: int = 2  # FR-FIG-21
+    risk_events: RiskEventSink | None = None  # FR-INJ-10
 
 
 _MERMAID = re.compile(r"```mermaid.*?```", re.DOTALL)
@@ -243,8 +276,17 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
                 )
                 span.update(output={"total": figures_total, "described": figures_described})
             with tracing.step("injection_scan") as span:
-                injection = await deps.injection.detect(parsed.text)
-                span.update(output={"hit": injection.hit, "rule": injection.rule})
+                injection = await deps.injection.detect(version.filename, parsed)
+                # FR-INJ-13: spans carry content only with LANGFUSE_TRACE_CONTENT (D-0094).
+                span.update(
+                    output={
+                        "level": injection.level,
+                        "rules": list(injection.rules),
+                        "score": round(injection.score, 3),
+                        "reason": injection.reason,
+                        "excerpt": injection.excerpt,
+                    }
+                )
             # FR-ING-11: only redacted text is stored; the original object stays unchanged.
             with tracing.step("pii_redaction") as span:
                 span.record(input=functools.partial(_elements_view, parsed.elements))
@@ -281,14 +323,34 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
     version.pii_entities = redacted.entities
     version.figures_total = figures_total
     version.figures_described = figures_described
+    if injection.level != "benign":
+        version.injection_risk = injection.level
+        version.injection_reason = (injection.reason or "")[:500] or None
+        telemetry_risk(injection.level)
+        if deps.risk_events is not None:
+            # Error handling: a failed write fails the job so it retries.
+            await deps.risk_events.record(
+                version.tenant_id,
+                version.document_id,
+                version.id,
+                injection.level,
+                injection.reason or "",
+                injection.rules,
+                injection.score,
+                injection.excerpt,
+            )
+    else:
+        version.injection_risk = "benign"
+        version.injection_reason = None
+        telemetry_risk("benign")
     if injection.hit:
-        # FR-ING-10: parsed.json is kept so an Admin approve needs no re-run. Reason names the
-        # rule only, never the matched text (NFR-ING-04).
+        # FR-ING-10, FR-INJ-09: parsed.json is kept so an Admin approve needs no re-run. Reason
+        # names the rule or the judge only, never the matched text (NFR-ING-04).
         version.status = VersionStatus.QUARANTINED
         version.quarantine_reason = (
-            "Prompt-injection classifier flagged the text"  # FR-GRD-12
-            if injection.rule == "model"
-            else f"Prompt-injection rule matched: {injection.rule}"
+            f"Prompt-injection rule matched: {injection.rule}"
+            if injection.rule
+            else "Prompt-injection risk: malicious"
         )
         await repo.commit()
         security_logger().warning(

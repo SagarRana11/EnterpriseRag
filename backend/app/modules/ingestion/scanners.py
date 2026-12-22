@@ -12,10 +12,12 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.config import Settings
-from app.core.guardrails.injection import InjectionClassifier, heuristic_rule
+from app.core.guardrails.injection import heuristic_rule
+from app.core.guardrails.risk import InjectionRiskAssessor, RiskDocument, RiskSection
 from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.repository import IngestionRepository
+from app.modules.ingestion.schemas import ParsedDocument
 from app.modules.ingestion.storage import ObjectStore
 
 _CHUNK = 256 * 1024
@@ -121,31 +123,71 @@ async def scan_version(
 
 @dataclass(frozen=True)
 class InjectionResult:
-    hit: bool
-    rule: str | None = None
+    """FR-INJ-09: document risk level from the injection scan."""
+
+    level: str = "benign"  # benign | suspicious | malicious
+    rule: str | None = None  # first rule behind the level, for the quarantine reason
+    reason: str | None = None
+    rules: tuple[str, ...] = ()
+    score: float = 0.0
+    excerpt: str | None = None
+
+    @property
+    def hit(self) -> bool:
+        return self.level == "malicious"
 
 
 class InjectionDetector(Protocol):
-    async def detect(self, text: str) -> InjectionResult: ...
+    async def detect(self, title: str, document: ParsedDocument) -> InjectionResult: ...
 
 
 class HeuristicInjectionDetector:
-    """Document rules only (D-0118); no model."""
+    """Document rules only (D-0118); no model. A match is malicious (tests and fallback)."""
 
-    async def detect(self, text: str) -> InjectionResult:
-        rule = heuristic_rule(text)
-        return InjectionResult(hit=rule is not None, rule=rule)
+    async def detect(self, title: str, document: ParsedDocument) -> InjectionResult:
+        rule = heuristic_rule(document.text)
+        if rule is None:
+            return InjectionResult()
+        return InjectionResult("malicious", rule, f"rule {rule}", (rule,), 1.0)
 
 
-class ClassifierInjectionDetector:
-    """FR-GRD-12: the `InjectionClassifier` port (heuristic rules first, then the model).
-    An error propagates so the job retries; the scan is never skipped."""
+def risk_sections(document: ParsedDocument) -> list[RiskSection]:
+    """FR-INJ-04: consecutive elements under the same heading path form one section."""
+    sections: list[RiskSection] = []
+    path: tuple[str, ...] | None = None
+    texts: list[str] = []
+    for e in document.elements:
+        here = tuple(e.section)
+        if e.kind == "heading":
+            here = here[:-1]  # a heading's path ends with itself; it opens the next section
+        if here != path and texts:
+            sections.append(RiskSection(path or (), "\n".join(texts)))
+            texts = []
+        path = tuple(e.section) if e.kind == "heading" else here
+        if e.kind != "heading" and e.text.strip():
+            texts.append(e.text)
+    if texts:
+        sections.append(RiskSection(path or (), "\n".join(texts)))
+    return sections
 
-    def __init__(self, classifier: InjectionClassifier) -> None:
-        self._classifier = classifier
 
-    async def detect(self, text: str) -> InjectionResult:
-        if not text.strip():
-            return InjectionResult(hit=False)
-        (verdict,) = await self._classifier.classify([text])
-        return InjectionResult(hit=verdict.hit, rule=verdict.rule if verdict.hit else None)
+class RiskInjectionDetector:
+    """Spec 015: contextual risk assessment of the parsed document. A model error propagates
+    so the job retries; the scan is never skipped (BR-INJ-03)."""
+
+    def __init__(self, assessor: InjectionRiskAssessor) -> None:
+        self._assessor = assessor
+
+    async def detect(self, title: str, document: ParsedDocument) -> InjectionResult:
+        result = await self._assessor.assess(RiskDocument(title, risk_sections(document)))
+        top = next((c for c in result.candidates if c.level == result.level), None)
+        if top is None or result.level.label == "benign":
+            return InjectionResult()
+        return InjectionResult(
+            result.level.label,
+            top.rules[0] if top.rules else None,
+            top.reason,
+            top.rules,
+            top.score,
+            top.excerpt,
+        )

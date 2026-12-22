@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "dbf2c3e9-d3ce-49fc-b1c8-4479e83dffd4",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/Rag/backend/.archify/hld-inj/candidate.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/015-injection-risk/hld.html",
+  "specification": {
+    "sha256": "ac47da9246bdb8afa86d5bbab0f4e061fb4c6daf97555c4385b999c02e442a30",
+    "bytes": 4020
+  },
+  "artifact": {
+    "sha256": "4c419f61c314111e7f7d7543252850dec1fa09c06eedde585089a60c84181692",
+    "bytes": 965110
+  }
+}

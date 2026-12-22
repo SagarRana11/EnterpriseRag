@@ -348,6 +348,24 @@ async def quarantine_decision(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
+@router.post("/{document_id}/versions/{version_id}/quarantine")
+async def quarantine_suspicious_version(
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    repo: Repo,
+    admin: Manager,
+    notifier: Notifier,
+) -> VersionOut:
+    """FR-INJ-11: quarantine a ready version rated suspicious (same permission as the
+    quarantine decision, D-0129)."""
+    try:
+        return await service.quarantine_suspicious(repo, admin, document_id, version_id, notifier)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+    except service.ConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
 @router.patch("/{document_id}/access")
 async def update_document_access(
     document_id: uuid.UUID,

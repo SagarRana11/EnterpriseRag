@@ -100,6 +100,8 @@ def _version_out(v: DocumentVersion) -> VersionOut:
         attempts=v.attempts,
         pii_entities=list(v.pii_entities or []),
         quarantine_reason=v.quarantine_reason,
+        injection_risk=v.injection_risk,  # type: ignore[arg-type]  # written from RiskLevel
+        injection_reason=v.injection_reason,
         created_at=v.created_at,
         updated_at=v.updated_at,
         checks=compute_checks(
@@ -110,6 +112,8 @@ def _version_out(v: DocumentVersion) -> VersionOut:
             list(v.pii_entities or []),
             v.figures_total,
             v.figures_described,
+            v.injection_risk,
+            v.injection_reason,
         ),
     )
 
@@ -389,6 +393,53 @@ async def retry_version(
     event("ingestion_retried", user_id=admin.id, document_id=document_id, version_id=version_id)
     await enqueue(enqueuer, version.id)
     return _accepted(version, created=False)
+
+
+ADMIN_QUARANTINE_REASON = "Admin quarantined a suspicious version"
+
+
+async def quarantine_suspicious(
+    repo: IngestionRepository,
+    admin: CurrentUser,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+    notifier: IndexNotifier = NULL_NOTIFIER,
+) -> VersionOut:
+    """FR-INJ-11: an Admin quarantines a `ready` version rated suspicious. If it was active,
+    the newest other `ready` version becomes active (none → the document is unindexed); it then
+    follows the quarantine decision flow (FR-ING-10)."""
+    version = await repo.version_for_update(admin.tenant_id, document_id, version_id)
+    if version is None:
+        await repo.rollback()
+        raise NotFoundError(version_id)
+    if version.status != VersionStatus.READY or version.injection_risk != "suspicious":
+        await repo.rollback()
+        raise ConflictError("only ready versions rated suspicious can be quarantined")
+    document = await repo.document_for_update(admin.tenant_id, document_id)
+    if document is None:
+        await repo.rollback()
+        raise NotFoundError(document_id)
+    version.status = VersionStatus.QUARANTINED
+    version.quarantine_reason = ADMIN_QUARANTINE_REASON
+    changed = document.active_version_id == version.id
+    if changed:
+        others = [
+            v
+            for v in await repo.versions(admin.tenant_id, [document_id])
+            if v.id != version.id and v.status == VersionStatus.READY
+        ]
+        document.active_version_id = max(others, key=lambda v: v.version).id if others else None
+    out = _version_out(version)
+    await repo.commit()
+    event(
+        "suspicious_quarantined",
+        user_id=admin.id,
+        document_id=document_id,
+        version_id=version_id,
+    )
+    if changed:
+        await notify_activated(notifier, admin.tenant_id, document_id)  # FR-CHK-01
+    return out
 
 
 async def decide_quarantine(

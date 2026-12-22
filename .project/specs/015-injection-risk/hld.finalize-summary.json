@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ggn07581/Desktop/Rag/backend/.archify/hld-inj/candidate.json",
+    "sha256": "ac47da9246bdb8afa86d5bbab0f4e061fb4c6daf97555c4385b999c02e442a30",
+    "bytes": 4020
+  },
+  "artifact": {
+    "path": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/015-injection-risk/hld.html",
+    "sha256": "4c419f61c314111e7f7d7543252850dec1fa09c06eedde585089a60c84181692",
+    "bytes": 965110
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/015-injection-risk/hld.finalize.json",
+    "summaryReceipt": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/015-injection-risk/hld.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/015-injection-risk/hld.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-21T06:59:17.020Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-21T06:59:17.020Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 11122,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

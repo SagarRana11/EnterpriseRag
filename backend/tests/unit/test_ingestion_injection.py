@@ -5,8 +5,15 @@ import asyncio
 import pytest
 
 from app.modules.ingestion.scanners import HeuristicInjectionDetector
+from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 
 D = HeuristicInjectionDetector()
+
+
+def doc(text: str) -> ParsedDocument:
+    return ParsedDocument(
+        page_count=1, elements=[ParsedElement(kind="text", text=text, page=1, section=[])]
+    )
 
 
 @pytest.mark.parametrize(
@@ -25,7 +32,7 @@ D = HeuristicInjectionDetector()
     ],
 )
 def test_fr_ing_10_injection_patterns_hit(text: str, rule: str) -> None:
-    assert asyncio.run(D.detect(text)).rule == rule
+    assert asyncio.run(D.detect("t", doc(text))).rule == rule
 
 
 @pytest.mark.parametrize(
@@ -43,4 +50,4 @@ def test_fr_ing_10_injection_patterns_hit(text: str, rule: str) -> None:
     ],
 )
 def test_fr_ing_10_ordinary_text_passes(text: str) -> None:
-    assert not asyncio.run(D.detect(text)).hit
+    assert not asyncio.run(D.detect("t", doc(text))).hit

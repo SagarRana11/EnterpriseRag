@@ -140,6 +140,9 @@ class DocumentVersion(Base):
         JSONB, nullable=False, server_default=text("'[]'::jsonb")
     )
     quarantine_reason: Mapped[str | None] = mapped_column(Text)
+    # FR-INJ-09: benign | suspicious | malicious; null before the scan or for older rows.
+    injection_risk: Mapped[str | None] = mapped_column(String(16))
+    injection_reason: Mapped[str | None] = mapped_column(Text)
     # FR-FIG-07: pictures found and described at parse; null before parse or for older rows.
     figures_total: Mapped[int | None] = mapped_column(Integer)
     figures_described: Mapped[int | None] = mapped_column(Integer)
