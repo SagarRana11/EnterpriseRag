@@ -2,6 +2,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, asynccontextmanager, suppress
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -52,7 +53,12 @@ from app.modules.chunking.service import (
 from app.modules.conversation.api import admin_router as conversation_admin_router
 from app.modules.conversation.api import router as conversation_router
 from app.modules.conversation.service import ConversationService
+from app.modules.evaluation import service as evaluation_service
+from app.modules.evaluation import telemetry as evaluation_telemetry
+from app.modules.evaluation.api import drafts_router as evaluation_drafts_router
+from app.modules.evaluation.api import feedback_router as evaluation_feedback_router
 from app.modules.evaluation.api import router as evaluation_router
+from app.modules.evaluation.repository import SqlEvaluationRepository
 from app.modules.guardrails.api import admin_router as guardrails_admin_router
 from app.modules.guardrails.service import GuardrailsService
 from app.modules.ingestion.api import callback_router as gdrive_callback_router
@@ -178,6 +184,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.warning(
             "department seed failed (%s); run migrations, then restart", type(exc).__name__
         )
+    try:
+        async with sessions() as session:  # FR-EVL-02: bundled fintech-eval golden set as v1
+            await evaluation_service.seed_golden(
+                SqlEvaluationRepository(session), settings.default_tenant_id
+            )
+    except Exception as exc:  # noqa: BLE001  # evaluation is optional at startup
+        logger.warning("golden set seed failed (%s)", type(exc).__name__)
     app.state.conversation_service = ConversationService(
         sessions=sessions,
         agent=AgentService(
@@ -214,6 +227,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # not pay for it (FR-RET-11, NFR-RET-01).
     warm = asyncio.create_task(redactor.warm_up())
     warm.add_done_callback(_log_warm_up_failure)
+
+    async def online_means(since: datetime) -> dict[str, float | None]:
+        async with sessions() as session:
+            return await SqlEvaluationRepository(session).online_means(since)
+
+    # FR-EVL-15, D-0160: online score gauges refreshed off the request path.
+    gauges = asyncio.create_task(evaluation_telemetry.refresh_forever(online_means))
     try:
         yield
     finally:
@@ -228,6 +248,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                     closing.push_async_callback(fast_llm.aclose)
                 with suppress(asyncio.CancelledError, Exception):
                     await warm
+                gauges.cancel()
+                with suppress(asyncio.CancelledError, Exception):
+                    await gauges
         finally:
             await app.state.redis.aclose()
             await app.state.db_engine.dispose()
@@ -259,5 +282,7 @@ for router in (
     agent_router,
     conversation_router,
     evaluation_router,
+    evaluation_feedback_router,
+    evaluation_drafts_router,
 ):
     app.include_router(router, dependencies=[Depends(require_user)])

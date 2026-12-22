@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.core.jobs import ping
 from app.core.queue import PING_JOB, redis_settings
 from app.modules.chunking.service import INDEX_JOB, MIGRATE_JOB, RETAG_JOB, UNINDEX_JOB
+from app.modules.evaluation.jobs import RUN_JOB, SYNTH_JOB
 from app.modules.ingestion.connectors import IMPORT_JOB, SYNC_JOB
 from app.modules.ingestion.service import INGEST_JOB
 
@@ -65,10 +66,18 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         UNINDEX_JOB,
         RETAG_JOB,  # FR-ACC-15
         MIGRATE_JOB,  # FR-ACC-17
+        SYNTH_JOB,  # FR-EVL-16
+        RUN_JOB,  # FR-EVL-03
     ]
     crons = [c.name for c in worker.WorkerSettings.cron_jobs]
     # cron:provision_sweep: FR-ACC-10 retry of department collections.
-    assert crons == ["cron:sweep", "cron:gdrive_poll", "cron:sweep_job", "cron:provision_sweep"]
+    assert crons == [
+        "cron:sweep",
+        "cron:gdrive_poll",
+        "cron:sweep_job",
+        "cron:provision_sweep",
+        "cron:online_sweep_job",  # FR-EVL-14
+    ]
     assert worker.WorkerSettings.max_jobs == 2  # D-0112
     assert worker.WorkerSettings.redis_settings.host == "cache"
 

@@ -9,6 +9,7 @@ from app.core.db import Base, create_engine
 from app.modules.auth import models as _auth_models  # noqa: F401  # registers tables
 from app.modules.chunking import models as _chunking_models  # noqa: F401
 from app.modules.conversation import models as _conversation_models  # noqa: F401
+from app.modules.evaluation import models as _evaluation_models  # noqa: F401
 from app.modules.guardrails import models as _guardrails_models  # noqa: F401
 from app.modules.ingestion import models as _ingestion_models  # noqa: F401
 

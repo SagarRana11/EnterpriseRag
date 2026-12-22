@@ -15,7 +15,7 @@ from app.modules.access.schemas import unassigned_id
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0012_chunker_version"
+HEAD = "0014_evaluation_feedback"
 
 
 def _versions() -> list[str]:
