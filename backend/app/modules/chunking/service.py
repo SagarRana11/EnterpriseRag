@@ -168,6 +168,14 @@ async def indexed_chunks(
     )
 
 
+async def department_chunks(
+    store: QdrantStore, tenant_id: uuid.UUID, department_id: uuid.UUID, limit: int = 256
+) -> list[ChunkPayload]:
+    """Spec 017 (FR-EVL-16): indexed chunks of one department, for synthetic drafts. The
+    caller checked the reader may manage that department."""
+    return await store.department_payloads(tenant_id, department_id, limit)
+
+
 def open_store(settings: Settings) -> QdrantStore:
     """The chunk collection store for API wiring. No I/O until first use: the client's
     server-version probe is off (Qdrant is pinned, D-0068) so the API starts with Qdrant down."""

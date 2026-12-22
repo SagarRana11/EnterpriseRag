@@ -222,6 +222,24 @@ class QdrantStore:
                 return sorted(out, key=lambda c: c.chunk_index)
         return []
 
+    async def department_payloads(
+        self, tenant_id: uuid.UUID, department_id: uuid.UUID, limit: int
+    ) -> list[ChunkPayload]:
+        """Spec 017 (FR-EVL-16): up to `limit` chunk payloads of one department collection."""
+        name = self.collection(department_id)
+        if name not in await self._collections():
+            return []
+        points, _ = await self._call(
+            self._c.scroll(
+                name,
+                scroll_filter=qm.Filter(must=[_match("tenant_id", tenant_id)]),
+                limit=limit,
+                with_payload=True,
+                with_vectors=False,
+            )
+        )
+        return [ChunkPayload.model_validate(p.payload) for p in points]
+
     async def _scroll(
         self, name: str, flt: qm.Filter | None, with_vectors: bool
     ) -> list[qm.Record]:
