@@ -8,6 +8,55 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0064 pip-audit ignores pillow CVE-2026-137940 (no fix released)
+
+- Type: security Severity: medium Introduced: 2026-12-23 (D-0155)
+- Description: pillow 13.0.0 (transitive, via docling and image handling) has CVE-2026-137940 with no fixed version; `make check-backend` passes `--ignore-vuln CVE-2026-137940`.
+- Impact: a known vulnerability stays installed; new pillow advisories are still reported.
+- Proposed fix: upgrade pillow when a fixed release ships, then drop the ignore from the Makefile.
+- Owner/target: next dependency review. Status: Open
+
+### TD-0063 Injection risk: one excerpt per event; heuristic detector still rule-only
+
+- Type: code Severity: low Introduced: 2026-12-23 (spec 015 Evaluator, D-0154)
+- Description: `RiskInjectionDetector.detect` passes only the top candidate's excerpt and rules, so a document with the same attack in many sections records one excerpt, not the capped list the edge case names. `HeuristicInjectionDetector` (not wired in production) still quarantines on any rule match, which contradicts FR-INJ-02 if someone wires it. The quarantine route has no negative-permission test.
+- Impact: less detail for the Admin reviewing an event; a trap for future wiring.
+- Proposed fix: carry the capped excerpt list into the event; delete or rewrite the heuristic detector; add a non-Manager 403 test for the route.
+- Owner/target: next ingestion change. Status: Open
+
+### TD-0062 Search p95 above NFR-RET-01 with a networked reranker
+
+- Type: performance Severity: medium Introduced: 2026-12-22 (D-0152)
+- Description: Cohere rerank over the network takes p50 1.05 s, p95 1.49 s; with `RERANK_TIMEOUT_S=2.0` search p95 is about 3 s against the 1 s target (NFR-RET-01). The trial key also rate-limits (10 calls/min) and needs internet.
+- Impact: slow searches and chat turns; offline use loses rerank.
+- Proposed fix: local reranker provider (e.g. bge-reranker-v2-m3 via FastEmbed or Ollama) behind the `Reranker` port, chosen by eval; then restore the 1 s budget.
+- Owner/target: new spec after 017. Status: Open
+
+### TD-0061 Chunking A/B comparisons deferred: semantic on/off and rerank input text
+
+- Type: test Severity: low Introduced: 2026-12-22 (D-0153, spec 016 tasks 005/006)
+- Description: semantic boundaries (`CHUNK_SEMANTIC_ENABLED`) are built but untested against the eval; whether rerank should score context + text or text only is not measured. Both need a re-index plus two eval runs each.
+- Impact: possible retrieval gains left unmeasured; semantic chunking stays off.
+- Proposed fix: add both toggles to `fintech-eval/reindex-and-eval.sh` runs during roadmap step 17 (chunking benchmark) and record the choice in a decision.
+- Owner/target: roadmap step 17. Status: Open
+
+### TD-0060 Contextual chunking: serial LLM calls, approximate budgets, document in system prompt
+
+- Type: code Severity: medium Introduced: 2026-12-22 (spec 016, Chunking2/contextualizer/004, Evaluator minors 2-5)
+- Description: `contextualize` calls the LLM once per chunk, one at a time; `_cut`/`_truncate` cut by words after a token check, so a blurb or document window can exceed its token budget; untrusted document text sits in the system prompt (worst case: a manipulated blurb skews retrieval ranking; it never reaches payload text or citations, BR-CK2-01). `CHUNKER_VERSION = 2` makes the sweep re-index every indexed document on deploy, each with LLM calls; cost per 100 pages not measured yet (NFR-CK2-02).
+- Impact: slow indexing of large documents and a burst of LLM load after deploy; small budget overruns.
+- Proposed fix: bounded concurrency (e.g. 4) for blurb calls; token-slice cuts via `tokenizer.decode`; move the document into the user turn behind a delimiter; measure cost in task 005 and document rollout throttling in getting-started.
+- Update 2026-12-22 (D-0147): bounded concurrency (`CHUNK_CONTEXT_CONCURRENCY`) and Ollama `num_ctx` added; the whole document can now fit the window. Still open: the context step has no time budget of its own inside `INDEX_TIMEOUT_S` (3600 s), so a very large document on a slow local model can still time out and loop via the sweep; token cl100k counts differ from the Qwen tokenizer, so `CHUNK_CONTEXT_NUM_CTX` needs headroom.
+- Owner/target: spec 016 tasks 005/007. Status: Open
+
+### TD-0059 PII redaction: recall limits and re-ingest of earlier documents
+
+- Type: security Severity: medium Introduced: 2026-12-20 (D-0138)
+- Description: precision fixes trade recall: a single-word name ("Ravi") and names `en_core_web_sm` misses ("Contact Ravi Kumar on ...") pass through; a UPI ID or IFSC with no context scores 0.6 and is masked even in a code-like table. Documents ingested before D-0138 keep the old over-redacted parsed.json and chunks until re-ingested.
+- Impact: some person names may reach the embedding provider and Cohere; old documents keep damaged tables.
+- Proposed fix: larger spaCy model or a name gazetteer if memory allows (D-0052, D-0055); a re-ingest job for versions parsed before D-0138; a redaction regression corpus (clean + PII docs, row-survival count).
+- Owner/target: Guardrails follow-up. Status: Open
+
 ### TD-0054 User lookup: wider auth seam and index proof on a hand-written query
 
 - Type: code Severity: low Introduced: 2026-12-20, spec 014 (D-0137)

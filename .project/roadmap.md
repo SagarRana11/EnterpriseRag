@@ -25,6 +25,7 @@ All milestones are built **tenant-ready** (D-0032): `tenant_id` on every table, 
 15. **Evaluation**: golden set (synthetic + Admin review), offline + online, feedback.
 16. **Frontend**: chat (streaming, steps, feedback, export) + admin console (users, documents, evaluation, config). May be built incrementally alongside steps 2–15.
 17. **Chunking phase 5**: benchmark and optimise strategies; backups (daily) and 90-day retention jobs.
+18. **Contextual injection risk** (unplanned, D-0097, D-0140): targeted injection rules as signals plus a contextual classifier giving Benign / Suspicious / Malicious for ingested documents ([spec 015](specs/015-injection-risk/spec.md)).
 
 ## Phase 2: multi-tenancy (D-0032)
 - Tenants and workspaces; tenant-scoped API keys; SSO (OIDC/SAML) + SCIM; per-tenant roles.

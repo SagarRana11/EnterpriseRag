@@ -1,0 +1,62 @@
+# Tasks: Chunking phase 2 and eval baseline fixes (CK2)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023). Batches share one Evaluator pass, one `make verify-integration` and one commit (D-0054). B1 and B2 run in parallel (D-0145).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [x] Chunking2/rerank-diagnose-fix/001 Rerank cause logging, 429 retry, timeout from measurement
+  - Covers: FR-CK2-01, FR-CK2-02, FR-CK2-03, NFR-CK2-01, AC-CK2-01, AC-CK2-02
+  - Depends on: -
+  - Batch: B1
+  - Seams: `Reranker` port (core/ai/rerank.py); httpx MockTransport in unit tests
+  - Output: core/ai/rerank.py, core/config.py (`rerank_retry_budget_s`), .env.example, tests/unit/test_core_ai_reranker_contract.py, decision for timeout if changed
+  - Verify: make verify; fintech-eval `run --pace 7`
+  - Evidence: 2026-12-22 code part: CohereReranker logs cause at info (type/status/wait only), one retry on 429 when Retry-After (default 0.2 s) <= RERANK_RETRY_BUDGET_S (0.3 s, D-0146); 4 new unit tests + existing contract green. Open: eval --pace 7 measurement for cause and timeout (needs owner credentials). Eval 2026-12-22: Cohere stage p50 1.05 s / p95 1.49 s → RERANK_TIMEOUT_S default 2.0 (D-0152); remaining failures HTTP 429 from the trial key when unpaced; rerank degraded 1/59 paced; cause logging confirmed in API log. Evaluator PASS (2026-12-23).
+- [~] Chunking2/redaction-leftovers/002 Re-run eval with D-0138; fix remaining false redactions
+  - Covers: FR-CK2-04, AC-CK2-03
+  - Depends on: -
+  - Batch: B1
+  - Seams: `core/guardrails/pii.py` public redact function
+  - Output: eval report; pii.py fixes if any; regression fixtures in tests/unit/test_core_guardrails_pii.py
+  - Verify: make verify; fintech-eval `run`
+  - Evidence: Eval 2026-12-22: 3 false redactions before the fix (KYC v3.1/v3.2 'the Meridora Wallet', scanned memo OCR footer). Fix: PERSON needs every word capitalised, `PII_ALLOW_TERMS` whole-word allow list (D-0153); unit tests test_fr_ck2_04_* (3). Open: fintech-eval re-ingest with PII_ALLOW_TERMS=Meridora showing 0 (reindex-and-eval.sh).
+- [x] Chunking2/eval-table-check/003 Correct fintech-eval table_header_kept check
+  - Covers: FR-CK2-05, AC-CK2-04
+  - Depends on: -
+  - Batch: B1
+  - Seams: fintech-eval/evaluate.py chunk metrics (external repo)
+  - Output: fintech-eval/evaluate.py; sample of table chunks checked by eye in Evidence
+  - Verify: fintech-eval `run`
+  - Evidence: 2026-12-22: `_header_kept` finds the first `|` row and checks the next line is the separator; checked on Qdrant sample (context-first chunk and no-section chunk) and 4 synthetic cases. Open: confirm on next eval run. 2026-12-22 pre-check: a Qdrant table chunk has 2 context lines + blank + header, so `|---|` is on line 5; the check reads line 2 only. A table without a section keeps it on line 2. Eval 2026-12-22: table_header_kept 1.000. Evaluator PASS.
+- [x] Chunking2/contextualizer/004 Contextualizer (LLM port) with heading-path fallback
+  - Covers: FR-CK2-06, FR-CK2-08, BR-CK2-02, NFR-CK2-03, AC-CK2-05
+  - Depends on: -
+  - Batch: B2
+  - Seams: `LLM` port (core/ai/llm.py) faked; chunking-internal `contextualizer.contextualize(doc, chunks)`
+  - Output: chunking/contextualizer.py, core/config.py (`chunk_context_enabled`, `chunk_context_max_tokens`), .env.example, tests/unit/test_chunking_contextualizer.py
+  - Verify: make verify
+  - Evidence: 2026-12-22: contextualizer.py (LLM port, system prefix per document for prompt caching, heading-path fallback on LLMUnavailable/LLMBadOutput/empty); settings CHUNK_CONTEXT_*; test_chunking_contextualizer 8 passed; live test_chunking_contextualizer_live passed on Ollama qwen2.5:7b. make verify backend green (806 unit). Evaluator PASS (D-0146).
+- [x] Chunking2/index-with-context/005 Indexer embeds blurb + text, `context` payload, `chunker_version` migration and sweep
+  - Covers: FR-CK2-07, FR-CK2-10, BR-CK2-01, NFR-CK2-02, AC-CK2-05
+  - Depends on: Chunking2/contextualizer/004
+  - Batch: B2
+  - Seams: `index_document` job via real Postgres + Qdrant, LLM faked (D-0071)
+  - Output: chunking/indexer.py, models.py, repository.py, sweep.py, alembic migration, unit + integration tests; rerank text A/B result; LLM cost per 100 pages
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-22: indexer embeds context+text, payload `context`, chunker_version (CHUNKER_VERSION=2) + alembic 0012, sweep re-indexes older chunker rows (INDEXED only, no loop); worker uses fast LLM if set. Unit tests 3 new; integration: e2e asserts context on all formats, schema default 1, migrations HEAD 0012 — 11 passed. Open: rerank-text A/B and cost per 100 pages (needs eval). Indexing about 1.1 min/document on qwen2.5:1.5b, 2 parallel calls, Ollama prefix cache 2892/2914 prompt tokens (D-0147); eval recall@1 0.821, mrr 0.890, ndcg@8 0.882, recall@5 0.896; cost per 100 pages replaced by indexing time and rerank-text A/B deferred to TD-0061 (D-0153). Integration green 2026-12-23. Evaluator PASS.
+- [x] Chunking2/semantic/006 Semantic boundaries inside sections (method by eval A/B)
+  - Covers: FR-CK2-09
+  - Depends on: Chunking2/index-with-context/005
+  - Batch: B3
+  - Seams: pure `chunk_document`
+  - Output: chunking/chunker.py, tests/unit/test_chunking_chunker.py, decision row naming method
+  - Verify: make verify
+  - Evidence: 2026-12-22 code part: semantic.py breaks between same-section text elements below cosine threshold; chunk_document `breaks`; indexer embeds elements first when CHUNK_SEMANTIC_ENABLED (default false); 4 + 1 unit tests. Open: A/B on fintech-eval to choose method/threshold and decision row. Closed deferred: built, off by default (CHUNK_SEMANTIC_ENABLED=false); method choice moved to roadmap step 17 / TD-0061 (D-0153). Evaluator PASS.
+- [ ] Chunking2/reindex-baseline/007 Re-index corpus, final eval, save baseline
+  - Covers: AC-CK2-02, AC-CK2-03, AC-CK2-06
+  - Depends on: Chunking2/rerank-diagnose-fix/001, Chunking2/redaction-leftovers/002, Chunking2/eval-table-check/003, Chunking2/semantic/006
+  - Batch: B3
+  - Seams: fintech-eval end to end
+  - Output: fintech-eval reports/baseline.json (new), comparison vs 2026-12-22 in Evidence
+  - Verify: fintech-eval `run --pace 7 --save-baseline`
+  - Evidence: Open: needs reindex-and-eval.sh run after the pii fix; 2026-12-22 baseline (ctx 1.5B) saved as fintech-eval reports/baseline-ctx-qwen1.5b.json predates it.

@@ -38,6 +38,10 @@ Edit `.env`:
 - First `uv sync` / image build downloads ~2.6 GB (Docling, CPU-only PyTorch on Linux, spaCy `en_core_web_sm`; D-0043, D-0052).
 
 The backend reads process env only, never `.env` implicitly; pass it with `uv run --env-file ../.env` (L-0002).
+- Contextual injection risk (spec 015, D-0142): ingestion rates each document Benign / Suspicious / Malicious. Rules and the ProtectAI score pick candidates; the chat LLM judges the uncertain band (excerpts PII-redacted when the LLM is remote; the judge's reason is always redacted before storage). Suspicious documents stay `ready` with a risk flag and a security event, and an Admin can quarantine them (`POST /documents/{id}/versions/{vid}/quarantine`); Malicious ones are quarantined. Settings: `GUARDRAIL_RISK_LOW`, `GUARDRAIL_RISK_HIGH`, `GUARDRAIL_RISK_CONTEXT_TOKENS`, `GUARDRAIL_RISK_MAX_JUDGED`, `GUARDRAIL_RISK_JUDGE_TIMEOUT_S`.
+- Contextual chunking (spec 016, D-0147): each chunk gets an LLM context note before embedding. With local Ollama, set a small model and a window that holds the whole document: `CHUNK_CONTEXT_MODEL=qwen2.5:1.5b-instruct` (`ollama pull` it), `CHUNK_CONTEXT_NUM_CTX=32768`, `CHUNK_CONTEXT_DOC_TOKENS=28000`, `CHUNK_CONTEXT_CONCURRENCY` equal to `OLLAMA_NUM_PARALLEL` (e.g. 2), `CHUNK_CONTEXT_TIMEOUT_S=300`. `CHUNK_CONTEXT_ENABLED=false` uses heading paths only (fast). `CHUNK_SEMANTIC_ENABLED` stays false (D-0153).
+- Rerank and redaction (D-0152, D-0153): `RERANK_TIMEOUT_S` defaults to 2.0 s (measured Cohere p95 1.49 s); a Cohere trial key allows 10 calls/min, so pace fintech-eval with `--pace 7`. `PII_ALLOW_TERMS` lists firm/product terms (comma-separated, whole words) never redacted as PII, e.g. `Meridora` for the fintech-eval corpus.
+- Retrieval tracing (D-0148, D-0149): each search is a Langfuse `retrieval.search` span with `encode`/`hybrid`/`rerank`/`mmr` children; with `LANGFUSE_TRACE_CONTENT=true` (refused in prod) they also carry the query, the hits and the rerank reorder.
 
 ## 2. Start the stack (day-to-day)
 Three commands, three terminals. Backend runs on the host with reload; backing services run in Docker.

@@ -159,3 +159,17 @@ What happened: Moving Qdrant to one collection per department (ADR-0009) changed
 Lesson: when a port gains a required key, change the shared fakes first (one `SCOPE`/`DEPT` constant per fakes file) and give live tests one helper for provisioning and cleanup (`tests/integration/access_live.py`). Deny-by-default means "no results" is a test smell to check, not a pass.
 Refs: Access/collections-migrate/003, Access/scoped-retrieval/004
 
+### L-0023 Presidio defaults are tuned for US prose, not tables or Indian identifiers
+Date: 2026-12-20    Area: ingestion, guardrails
+What happened: with no score threshold, context-free pattern guesses (0.01-0.05) were redacted; spaCy `en_core_web_sm` tagged codes (RSK-003) and spans across pipes ("Rs 4,99,000 | Closed") as PERSON, so anonymizing broke markdown rows. Presidio ships `InPanRecognizer`/`InAadhaarRecognizer` but does not load them by default.
+Lesson: always set `score_threshold`, sanity-filter NER entities, analyse table cells alone, and test redaction on a clean, table-heavy document (count unchanged rows), not only on PII samples.
+Refs: D-0138, tests/unit/test_core_guardrails_pii.py
+
+### L-0024 An eval metric that checks a fixed line breaks when chunk layout changes
+Date: 2026-12-22    Area: evaluation, chunking
+What happened: fintech-eval `table_header_kept` read only line 2 of each table chunk. D-0138 put context lines before the table, so the `|---|` row moved to line 5 and the metric fell to 0.000 while the chunker was correct. Separately, the eval runner needs the backend venv (`httpx`) and `RAG_EMAIL`/`RAG_PASSWORD`, and integration tests that bump Alembic HEAD must update `test_migrations_live.HEAD`.
+Lesson: inspect one real chunk before trusting a structural metric; anchor checks on content (first table row), not line numbers.
+Refs: spec 016, Chunking2/eval-table-check/003
+
+
+- 2026-12-22 (D-0147, D-0152, D-0153): Ollama's default 4096-token window silently cuts long prompts and defeats prefix caching; send `num_ctx` sized to the prompt. An index job's time limit must exceed its slowest step, and the sweep's stuck timer must exceed the job limit, or a slow document loops forever. Measure provider latency (Prometheus stage histograms) before picking timeouts. PII precision rules (capitalised multi-word PERSON, allow terms) trade recall: single-word names now pass to Cohere in queries.

@@ -2,7 +2,7 @@
 
 Task IDs: `Milestone/task-name/NNN` (D-0023).
 
-Batches: tasks sharing `Batch:` get one Evaluator pass, one `make verify-integration` and one commit (D-0054).
+Batches: tasks sharing `Batch:` get one Evalpuator pass, one `make verify-integration` and one commit (D-0054).
 
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
