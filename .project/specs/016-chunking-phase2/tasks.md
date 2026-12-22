@@ -12,14 +12,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: core/ai/rerank.py, core/config.py (`rerank_retry_budget_s`), .env.example, tests/unit/test_core_ai_reranker_contract.py, decision for timeout if changed
   - Verify: make verify; fintech-eval `run --pace 7`
   - Evidence: 2026-12-22 code part: CohereReranker logs cause at info (type/status/wait only), one retry on 429 when Retry-After (default 0.2 s) <= RERANK_RETRY_BUDGET_S (0.3 s, D-0146); 4 new unit tests + existing contract green. Open: eval --pace 7 measurement for cause and timeout (needs owner credentials). Eval 2026-12-22: Cohere stage p50 1.05 s / p95 1.49 s → RERANK_TIMEOUT_S default 2.0 (D-0152); remaining failures HTTP 429 from the trial key when unpaced; rerank degraded 1/59 paced; cause logging confirmed in API log. Evaluator PASS (2026-12-23).
-- [~] Chunking2/redaction-leftovers/002 Re-run eval with D-0138; fix remaining false redactions
+- [x] Chunking2/redaction-leftovers/002 Re-run eval with D-0138; fix remaining false redactions
   - Covers: FR-CK2-04, AC-CK2-03
   - Depends on: -
   - Batch: B1
   - Seams: `core/guardrails/pii.py` public redact function
   - Output: eval report; pii.py fixes if any; regression fixtures in tests/unit/test_core_guardrails_pii.py
   - Verify: make verify; fintech-eval `run`
-  - Evidence: Eval 2026-12-22: 3 false redactions before the fix (KYC v3.1/v3.2 'the Meridora Wallet', scanned memo OCR footer). Fix: PERSON needs every word capitalised, `PII_ALLOW_TERMS` whole-word allow list (D-0153); unit tests test_fr_ck2_04_* (3). Open: fintech-eval re-ingest with PII_ALLOW_TERMS=Meridora showing 0 (reindex-and-eval.sh).
+  - Evidence: Eval 2026-12-22: 3 false redactions before the fix (KYC v3.1/v3.2 'the Meridora Wallet', scanned memo OCR footer). Fix: PERSON needs every word capitalised, `PII_ALLOW_TERMS` whole-word allow list (D-0153); unit tests test_fr_ck2_04_* (3). Re-ingest 2026-12-23 with PII_ALLOW_TERMS=Meridora: parse.false_redactions_total 0. Closed.
 - [x] Chunking2/eval-table-check/003 Correct fintech-eval table_header_kept check
   - Covers: FR-CK2-05, AC-CK2-04
   - Depends on: -
@@ -52,11 +52,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: chunking/chunker.py, tests/unit/test_chunking_chunker.py, decision row naming method
   - Verify: make verify
   - Evidence: 2026-12-22 code part: semantic.py breaks between same-section text elements below cosine threshold; chunk_document `breaks`; indexer embeds elements first when CHUNK_SEMANTIC_ENABLED (default false); 4 + 1 unit tests. Open: A/B on fintech-eval to choose method/threshold and decision row. Closed deferred: built, off by default (CHUNK_SEMANTIC_ENABLED=false); method choice moved to roadmap step 17 / TD-0061 (D-0153). Evaluator PASS.
-- [ ] Chunking2/reindex-baseline/007 Re-index corpus, final eval, save baseline
+- [x] Chunking2/reindex-baseline/007 Re-index corpus, final eval, save baseline
   - Covers: AC-CK2-02, AC-CK2-03, AC-CK2-06
   - Depends on: Chunking2/rerank-diagnose-fix/001, Chunking2/redaction-leftovers/002, Chunking2/eval-table-check/003, Chunking2/semantic/006
   - Batch: B3
   - Seams: fintech-eval end to end
   - Output: fintech-eval reports/baseline.json (new), comparison vs 2026-12-22 in Evidence
   - Verify: fintech-eval `run --pace 7 --save-baseline`
-  - Evidence: Open: needs reindex-and-eval.sh run after the pii fix; 2026-12-22 baseline (ctx 1.5B) saved as fintech-eval reports/baseline-ctx-qwen1.5b.json predates it.
+  - Evidence: 2026-12-23 full re-ingest (PII fix, ctx qwen2.5:1.5b), run `spec016-close` saved as fintech-eval reports/baseline.json. Vs 2026-12-22 (baseline-ctx-qwen1.5b.json): indexed 0.975 → 0.965, recall@5 0.896 → 0.877, ndcg@8 0.882 → 0.868, recall@8 0.934 → 0.915, mrr 0.890 → 0.868, false redactions 0, p95 4.7 s, rerank degraded 1/59. The small drop comes from paraphrase and multi_hop questions (retrieve stage, 3 questions) and from the figure question (parse, 1); exact_id, fact, confusable and ocr are 1.000. The first attempt had 2 documents (HTML FAQ, XLSX register) fail indexing with "embedding service unavailable" while Ollama also served the 7B judge; a reindex fixed both (LEARNINGS). The encrypted PDF fails and the injection file is quarantined, both by design.

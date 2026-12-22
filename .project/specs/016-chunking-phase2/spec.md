@@ -1,7 +1,7 @@
 # Spec: Chunking phase 2 and eval baseline fixes
 
 Feature code: CK2
-Status: Approved
+Status: Implemented
 Approved by: sagar rana      Approved on: 2026-12-22
 Related ADRs: ADR-0001, ADR-0005 · HLD: [hld.md](hld.md) · Decisions: D-0144, D-0145
 

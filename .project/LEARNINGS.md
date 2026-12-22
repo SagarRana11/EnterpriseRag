@@ -173,3 +173,6 @@ Refs: spec 016, Chunking2/eval-table-check/003
 
 
 - 2026-12-22 (D-0147, D-0152, D-0153): Ollama's default 4096-token window silently cuts long prompts and defeats prefix caching; send `num_ctx` sized to the prompt. An index job's time limit must exceed its slowest step, and the sweep's stuck timer must exceed the job limit, or a slow document loops forever. Measure provider latency (Prometheus stage histograms) before picking timeouts. PII precision rules (capitalised multi-word PERSON, allow terms) trade recall: single-word names now pass to Cohere in queries.
+
+- 2026-12-23: One local Ollama serving embeddings, contextual chunking and the 7B judge at the same time made embeddings time out, so 2 documents ended `index failed` and the eval baseline fell (indexed 0.818). Lesson: don't run judge or answer evals while a re-ingest is running; check `index_status` for every document before saving a baseline. Also, the API seeds the golden set at startup, so migrate the DB before starting the API.
+Refs: spec 016 Chunking2/reindex-baseline/007, spec 017
