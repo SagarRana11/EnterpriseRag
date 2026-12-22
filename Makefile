@@ -39,7 +39,7 @@ check-backend:
 	cd backend && uv run ruff check .
 	cd backend && uv run mypy app tests
 	cd backend && uv run pytest
-	cd backend && uv run pip-audit --skip-editable
+	cd backend && uv run pip-audit --skip-editable --ignore-vuln CVE-2026-137940  # pillow, no fix yet: TD-0064
 
 # Frontend lives in its own repo (D-0028): eslint, tsc, prettier, vitest, build, npm audit.
 # Skipped when FRONTEND_DIR is absent (e.g. backend-only CI); that repo's CI runs it too.
