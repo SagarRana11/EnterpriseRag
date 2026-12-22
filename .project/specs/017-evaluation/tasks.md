@@ -1,0 +1,70 @@
+# Tasks: Evaluation (EVL)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023). Batches share one Evaluator pass, one `make verify-integration` and one commit (D-0054).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [ ] Evaluation/golden-sets/001 Golden set models, migration, JSONL import and fintech-eval seed
+  - Covers: FR-EVL-01, FR-EVL-02, BR-EVL-01, AC-EVL-01
+  - Depends on: -
+  - Batch: B1
+  - Seams: `evaluation.service` (import), repository with fake in unit tests
+  - Output: evaluation/models.py, repository.py, service.py, schemas.py, api.py (golden-set routes); alembic 0012_evaluation; seed command; tests
+  - Verify: make verify; make verify-integration
+  - Evidence:
+- [ ] Evaluation/checks-judge/002 Exact checks (citation, refusal) and local judge (faithfulness, correctness)
+  - Covers: FR-EVL-05, FR-EVL-06, FR-EVL-07, FR-EVL-08, FR-EVL-09, BR-EVL-04, NFR-EVL-04, AC-EVL-03, AC-EVL-04
+  - Depends on: -
+  - Batch: B1
+  - Seams: `LLM` port (core/ai/llm.py) with fake LLM; pure checks
+  - Output: evaluation/checks.py, judge.py; config `EVAL_JUDGE_MODEL`, `EVAL_JUDGE_TIMEOUT_S`; tests
+  - Verify: make verify
+  - Evidence:
+- [ ] Evaluation/run-job/003 Run lifecycle, runner with resume, Arq job and run routes
+  - Covers: FR-EVL-03, FR-EVL-04, FR-EVL-10, BR-EVL-02, BR-EVL-03, NFR-EVL-02, AC-EVL-02, AC-EVL-06
+  - Depends on: Evaluation/golden-sets/001, Evaluation/checks-judge/002
+  - Batch: B1
+  - Seams: `agent.service.AgentService.run_turn` (fake agent in tests), `access.service.resolve_scope`
+  - Output: evaluation/runner.py, jobs.py; worker.py registration; run routes; config `EVAL_RUN_CONCURRENCY`; tests
+  - Verify: make verify; make verify-integration
+  - Evidence:
+- [ ] Evaluation/report-gate/004 Report (JSON/Markdown), baseline deltas, gate and Langfuse experiment
+  - Covers: FR-EVL-11, FR-EVL-12, FR-EVL-13, AC-EVL-05
+  - Depends on: Evaluation/run-job/003
+  - Batch: B2
+  - Seams: `core/tracing` client (recording fake in tests)
+  - Output: evaluation/report.py; report route; config `EVAL_GATE_MAX_DROP`; tests
+  - Verify: make verify
+  - Evidence:
+- [ ] Evaluation/live-run-agreement/005 Live run on fintech-eval corpus, fintech-eval `answers` command, judge agreement
+  - Covers: FR-EVL-20, NFR-EVL-03, AC-EVL-10, AC-EVL-11
+  - Depends on: Evaluation/report-gate/004
+  - Batch: B2
+  - Seams: public `/admin/eval` API (fintech-eval, external repo)
+  - Output: fintech-eval/evaluate.py `answers`; agreement set and result recorded in Evidence; docs/getting-started.md
+  - Verify: fintech-eval `evaluate.py answers --gate`; Langfuse experiment visible
+  - Evidence:
+- [ ] Evaluation/feedback/006 Thumbs feedback, conversation reads and promotion to draft
+  - Covers: FR-EVL-18, FR-EVL-19, AC-EVL-09
+  - Depends on: Evaluation/golden-sets/001
+  - Batch: B3
+  - Seams: new `conversation.service` reads `owned_message`, `list_recent_turns`
+  - Output: conversation/service.py reads; feedback model/route; promote route; tests
+  - Verify: make verify; make verify-integration
+  - Evidence:
+- [ ] Evaluation/online-sampling/007 Online sample sweep, online scores, Prometheus gauges
+  - Covers: FR-EVL-14, FR-EVL-15, NFR-EVL-01, AC-EVL-07
+  - Depends on: Evaluation/feedback/006, Evaluation/checks-judge/002
+  - Batch: B3
+  - Seams: `conversation.service.list_recent_turns`; sweep plan/run (MD-8)
+  - Output: evaluation/sweep.py; cron in worker.py; config `EVAL_ONLINE_SAMPLE_RATE`, `EVAL_ONLINE_SWEEP_MINUTES`; metrics; tests
+  - Verify: make verify
+  - Evidence:
+- [ ] Evaluation/synthetic-drafts/008 Synthetic draft generation, review and versioned append
+  - Covers: FR-EVL-16, FR-EVL-17, AC-EVL-08
+  - Depends on: Evaluation/golden-sets/001, Evaluation/checks-judge/002
+  - Batch: B4
+  - Seams: new `chunking.service.sample_chunks`; `LLM` port
+  - Output: evaluation/synth.py; draft routes and job; chunking/service.py read; tests
+  - Verify: make verify; make verify-integration
+  - Evidence:

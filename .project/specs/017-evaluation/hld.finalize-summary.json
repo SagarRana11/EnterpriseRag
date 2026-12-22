@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "standard",
+  "specification": {
+    "path": "/Users/ggn07581/Desktop/Rag/backend/.archify/eval/candidate.json",
+    "sha256": "9dfea0408fac1b72b8e9e3346901763de4c88756a1d772069fc9ce8c99b75fd9",
+    "bytes": 3952
+  },
+  "artifact": {
+    "path": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/017-evaluation/hld.html",
+    "sha256": "33f3719044d67bdbd615dba2a94289221694165136aca3c8a25014d6bf82d2ed",
+    "bytes": 975446
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/017-evaluation/hld.finalize.json",
+    "summaryReceipt": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/017-evaluation/hld.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/017-evaluation/hld.browser-check.json"
+  },
+  "update": {
+    "status": "update_available",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.4.0",
+    "releaseNotes": "https://github.com/tt-a1i/archify/releases/tag/v3.4.0",
+    "severity": "normal",
+    "summary": "Ships offline Direct Edit, four hand-drawn presets, Direction 1 icons, .pptx/.excalidraw export, Big-3 layout upgrades, and Kotlin/TS fixes.",
+    "checkedAt": "2026-12-22T17:46:53.906Z",
+    "source": "cache",
+    "noticeRequired": true,
+    "noticeText": "Archify update: 3.3.5 → 3.4.0. A previous check at 2026-12-22T17:46:53.906Z found a newer release. Release notes: https://github.com/tt-a1i/archify/releases/tag/v3.4.0. Would you like me to update Archify?",
+    "eventKey": "archify@sha256:559015d0ad1e863ad381d6fe42c0b7362a966a5d3ac41b161681603213dfa799"
+  },
+  "visualReview": "not-requested",
+  "durationMs": 17932,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 3,
+      "routesOverSuggestedBends": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "c5",
+            "from": "runjob",
+            "to": "agent",
+            "label": "run_turn",
+            "collectionIndex": 4,
+            "artifactIndex": 5
+          },
+          "right": {
+            "id": "c12",
+            "from": "sweep",
+            "to": "judge",
+            "label": "sampled",
+            "collectionIndex": 12,
+            "artifactIndex": 13
+          },
+          "point": [
+            454,
+            632
+          ]
+        },
+        {
+          "left": {
+            "id": "c6",
+            "from": "runjob",
+            "to": "checks",
+            "label": "done event",
+            "collectionIndex": 6,
+            "artifactIndex": 7
+          },
+          "right": {
+            "id": "c12",
+            "from": "sweep",
+            "to": "judge",
+            "label": "sampled",
+            "collectionIndex": 12,
+            "artifactIndex": 13
+          },
+          "point": [
+            454,
+            652
+          ]
+        },
+        {
+          "left": {
+            "id": "c14",
+            "from": "synth",
+            "to": "pg",
+            "label": "pending drafts",
+            "collectionIndex": 14,
+            "artifactIndex": 15
+          },
+          "right": {
+            "id": "c16",
+            "from": "feedback",
+            "to": "svc",
+            "label": "store",
+            "collectionIndex": 16,
+            "artifactIndex": 17
+          },
+          "point": [
+            922,
+            353
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "c12",
+            "from": "sweep",
+            "to": "judge",
+            "label": "sampled",
+            "collectionIndex": 12,
+            "artifactIndex": 13
+          },
+          "bends": 3,
+          "stretch": 1.092
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "runjob → agent crosses sweep → judge: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "runjob → checks crosses sweep → judge: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "synth → pg crosses feedback → svc: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "sweep → judge needs 3 bends: move node sweep or judge so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}
