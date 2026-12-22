@@ -8,6 +8,22 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0065 Offline evaluation runs skip the guardrails
+
+- Type: design Severity: low Introduced: 2026-12-23 (D-0157)
+- Description: the worker's evaluation agent has no guardrails service, so a turn the API would block is answered in an offline run.
+- Impact: refusal and faithfulness scores ignore rail blocks; spec 012 measures rails separately.
+- Proposed fix: move rails behind a port the worker can load lazily, or run evaluation turns through the API.
+- Owner/target: Phase 2 (microservices). Status: Open
+
+### TD-0066 Online citation validity is weak without stored markers
+
+- Type: design Severity: low Introduced: 2026-12-23 (D-0159)
+- Description: assistant answers are stored without `[n]` markers, so the online check can only test that a turn has citations with text.
+- Impact: a wrong marker-to-citation mapping is not caught online.
+- Proposed fix: store the raw answer with markers in a non-user-facing column and check resolution.
+- Owner/target: next conversation-schema change. Status: Open
+
 ### TD-0064 pip-audit ignores pillow CVE-2026-137940 (no fix released)
 
 - Type: security Severity: medium Introduced: 2026-12-23 (D-0155)
