@@ -8,7 +8,9 @@ description of at least half of `max_tokens` is its own chunk (FR-CHK-15). Text 
 split paragraph -> line -> sentence -> word -> tokens until each piece fits, then packed
 greedily up to `max_tokens` with trailing pieces of up to `overlap` tokens repeated at the
 start of the next chunk. Tables are kept whole when they fit, otherwise split by rows with
-the header repeated in each part; tables never overlap. Overlap is chosen in whole pieces,
+the header repeated in each part; tables never overlap. Each table part starts with its
+context (D-0138): the section path and a short text just before the table (its caption or
+lead-in), so its embedding says what the table is about. Overlap is chosen in whole pieces,
 so a last piece longer than `overlap` means the next chunk starts without overlap.
 """
 
@@ -27,6 +29,8 @@ _SPLITTERS: tuple[re.Pattern[str], ...] = (
     re.compile(r"(?<= )"),
 )
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{3,}")
+# D-0138: a text this short right before a table is read as its caption or lead-in.
+_CAPTION_MAX_TOKENS = 40
 
 
 class Tokenizer(Protocol):
@@ -55,16 +59,20 @@ def chunk_document(
     max_tokens: int,
     overlap: int,
     min_section_tokens: int = 0,
+    breaks: frozenset[int] = frozenset(),
 ) -> list[Chunk]:
+    """`breaks`: indices into `doc.elements` that start a new chunk (FR-CK2-09)."""
     if overlap >= max_tokens:
         raise ValueError("overlap must be smaller than max_tokens")
     count = _counter(tokenizer)
+    starts = {id(doc.elements[i]) for i in breaks if 0 <= i < len(doc.elements)}
     chunks: list[Chunk] = []
     groups = _sections(doc.elements)
     if min_section_tokens > 0:
         groups = _merge_small(groups, count, min_section_tokens, max_tokens)
     for section, elements in groups:
         text_buf: list[ParsedElement] = []
+        prev: ParsedElement | None = None
         for el in elements:
             # FR-CHK-15: a full diagram description stands alone, like a table.
             alone = min_section_tokens > 0 and count(el.text) >= max_tokens // 2
@@ -73,11 +81,18 @@ def chunk_document(
                 text_buf = []
                 chunks += _text_chunks([el], section, tokenizer, count, max_tokens, overlap)
             elif el.kind == "table":
-                chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
+                # D-0138: headings alone before a table are already in its context line.
+                if any(e.kind != "heading" for e in text_buf):
+                    chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
                 text_buf = []
-                chunks += _table_chunks(el, section, tokenizer, count, max_tokens)
+                context = _table_context(section, prev, count, max_tokens)
+                chunks += _table_chunks(el, section, tokenizer, count, max_tokens, context)
             else:
+                if id(el) in starts and text_buf:
+                    chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
+                    text_buf = []
                 text_buf.append(el)
+            prev = el
         chunks += _text_chunks(text_buf, section, tokenizer, count, max_tokens, overlap)
     return chunks
 
@@ -249,19 +264,38 @@ def _chunk(
     )
 
 
+def _table_context(
+    section: tuple[str, ...],
+    prev: ParsedElement | None,
+    count: Callable[[str], int],
+    max_tokens: int,
+) -> str:
+    """D-0138: section path plus a short caption or lead-in; dropped when it would take more
+    than a quarter of the chunk."""
+    parts = [f"Table under: {' > '.join(section)}"] if section else []
+    if prev is not None and prev.kind == "text":
+        lead = prev.text.strip()
+        if lead and count(lead) <= _CAPTION_MAX_TOKENS:
+            parts.append(lead)
+    context = "\n".join(parts)
+    return context if count(context) <= max_tokens // 4 else ""
+
+
 def _table_chunks(
     el: ParsedElement,
     section: tuple[str, ...],
     tokenizer: Tokenizer,
     count: Callable[[str], int],
     max_tokens: int,
+    context: str = "",
 ) -> list[Chunk]:
     text = el.text.strip()
-    if count(text) <= max_tokens:
-        return [_chunk([_Piece(text, el.page)], section, "table")]
+    prefix = context + "\n\n" if context else ""
+    if count(prefix + text) <= max_tokens:
+        return [_chunk([_Piece(prefix + text, el.page)], section, "table")]
     lines = text.split("\n")
     n_header = 2 if len(lines) > 1 and _TABLE_RULE.match(lines[1]) else 1
-    header, rows = "\n".join(lines[:n_header]), lines[n_header:]
+    header, rows = prefix + "\n".join(lines[:n_header]), lines[n_header:]
     room = max_tokens - count(header + "\n")
     if room <= 0:
         # Header alone does not fit: fall back to plain token windows.

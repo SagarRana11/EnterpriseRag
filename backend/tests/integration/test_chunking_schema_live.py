@@ -77,6 +77,7 @@ def test_fr_chk_07_repository_round_trip_and_tenant_filter(migrated: None) -> No
 
     mine, other, listed, locked = asyncio.run(_session_run(read))
     assert mine is not None and mine.status == "pending" and mine.chunk_count == 0
+    assert mine.chunker_version == 1  # FR-CK2-10: rows before spec 016 count as version 1
     assert other is None
     assert [x.document_id for x in listed] == [a.document_id]
     assert locked is not None

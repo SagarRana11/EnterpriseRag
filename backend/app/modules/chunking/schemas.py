@@ -44,6 +44,8 @@ class ChunkPayload(BaseModel):
     version: int
     chunk_index: int
     text: str
+    # FR-CK2-07: context blurb used for vectors only; points before spec 016 carry none.
+    context: str = ""
     section: list[str]
     page_start: int | None
     page_end: int | None

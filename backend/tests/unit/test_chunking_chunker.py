@@ -91,9 +91,21 @@ def test_fr_chk_03_small_table_is_one_chunk() -> None:
     chunks = _chunks(doc)
     assert [(c.kind, c.text) for c in chunks] == [
         ("text", "Before."),
-        ("table", table),
+        ("table", "Table under: T\nBefore.\n\n" + table),
         ("text", "After."),
     ]
+
+
+def test_d_0138_table_context_has_section_path_and_skips_long_lead_in() -> None:
+    table = "| a | b |\n|---|---|\n| 1 | 2 |"
+    long_text = _sentences(10)
+    doc = _doc(
+        _el(long_text, ["Sheet: Risks", "Open"]), _el(table, ["Sheet: Risks", "Open"], kind="table")
+    )
+    tables = [c for c in _chunks(doc) if c.kind == "table"]
+    assert [c.text for c in tables] == ["Table under: Sheet: Risks > Open\n\n" + table]
+    [bare] = _chunks(_doc(_el(table, [], kind="table")))
+    assert bare.text == table
 
 
 def test_fr_chk_03_large_table_split_by_rows_with_header() -> None:
@@ -103,8 +115,9 @@ def test_fr_chk_03_large_table_split_by_rows_with_header() -> None:
     chunks = _chunks(_doc(_el(table, ["T"], page=2, kind="table")), max_tokens=120, overlap=20)
     assert len(chunks) > 1
     assert all(c.kind == "table" and c.page_start == 2 for c in chunks)
-    assert all(c.text.startswith(header + "\n") and _n(c.text) <= 120 for c in chunks)
-    body = [line for c in chunks for line in c.text.split("\n")[2:]]
+    head = "Table under: T\n\n" + header + "\n"
+    assert all(c.text.startswith(head) and _n(c.text) <= 120 for c in chunks)
+    body = [line for c in chunks for line in c.text.split("\n")[4:]]
     assert body == rows  # no row lost, duplicated or reordered
 
 
@@ -112,7 +125,7 @@ def test_fr_chk_03_table_without_rule_uses_first_line_as_header() -> None:
     table = "h1, h2\n" + "\n".join(f"v{i}, w{i} and some longer content" for i in range(100))
     chunks = _chunks(_doc(_el(table, ["T"], kind="table")), max_tokens=60, overlap=10)
     assert len(chunks) > 1
-    assert all(c.text.startswith("h1, h2\n") for c in chunks)
+    assert all(c.text.startswith("Table under: T\n\nh1, h2\n") for c in chunks)
 
 
 def test_fr_chk_04_page_range_spans_elements() -> None:
@@ -168,7 +181,7 @@ def test_fr_chk_03_invariants_on_mixed_input(max_tokens: int, overlap: int) -> N
     assert {c.section for c in chunks} <= sections
     tables = [c for c in chunks if c.kind == "table"]
     if max_tokens >= 20:
-        assert tables and all(c.text.startswith("| k | v |\n|---|---|") for c in tables)
+        assert tables and all("| k | v |\n|---|---|" in c.text for c in tables)
 
 
 def test_fr_fig_08_figure_indexed_as_text() -> None:
@@ -240,3 +253,12 @@ def test_ac_chk_11_long_figure_description_is_its_own_chunk() -> None:
     assert [c.text.strip()[:6] for c in chunks] == ["Intro ", "Flow: ", "Small "]
     assert "Outro text." in chunks[2].text
     assert len(chunk_document(doc, ENC, 512, 64)) == 1  # off when min_section_tokens is 0
+
+
+def test_d_0138_heading_alone_before_table_is_not_its_own_chunk() -> None:
+    table = "| a | b |\n|---|---|\n| 1 | 2 |"
+    doc = _doc(
+        _el("Sheet: Risks", ["Sheet: Risks"], kind="heading"),
+        _el(table, ["Sheet: Risks"], kind="table"),
+    )
+    assert [c.text for c in _chunks(doc)] == ["Table under: Sheet: Risks\n\n" + table]

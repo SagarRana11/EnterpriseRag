@@ -15,7 +15,7 @@ from app.modules.access.schemas import unassigned_id
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0010_user_lookup_index"
+HEAD = "0012_chunker_version"
 
 
 def _versions() -> list[str]:

@@ -15,6 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai.embedding import OpenAIEmbedder
+from app.core.ai.llm import LLM, OllamaLLM, build_fast_llm, build_llm
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import Settings
 from app.modules.chunking.indexer import (
@@ -37,10 +38,12 @@ from app.modules.chunking.sweep import plan_sweep
 from app.modules.chunking.vectorstore import QdrantStore, VectorStoreUnavailable
 from app.modules.ingestion.service import IngestionReader
 
-INDEX_TIMEOUT_S = 600
+# D-0147: local LLM context on a whole document takes tens of minutes; the sweep's
+# STUCK_AFTER must stay above this so a running job is not re-enqueued.
+INDEX_TIMEOUT_S = 3600
 # FR-CHK-08 retries plus re-reads when the active version moves during a run. Shared Arq
 # budget: if versions change faster than it allows, Arq gives up with the state `indexing`
-# and the sweep re-enqueues it after STUCK_AFTER (30 min, FR-CHK-11).
+# and the sweep re-enqueues it after STUCK_AFTER (90 min, FR-CHK-11).
 INDEX_MAX_TRIES = 10
 
 log = logging.getLogger(__name__)
@@ -53,14 +56,30 @@ async def chunking_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["sparse"] = FastEmbedBm25()
     ctx["tokenizer"] = tiktoken.get_encoding("cl100k_base")
     ctx["ingestion_reader"] = IngestionReader(ctx["db_engine"], settings)
+    # FR-CK2-06: parsed text is already redacted (BR-CK2-02), so no RedactingLLM wrapper.
+    ctx["context_llm"] = _context_llm(settings) if settings.chunk_context_enabled else None
     # FR-ACC-10: department collections are created by the access module when a department
     # is created (and retried by its sweep), not here.
+
+
+def _context_llm(settings: Settings) -> LLM:
+    if settings.llm_provider == "local":
+        return OllamaLLM(
+            settings,
+            model=settings.chunk_context_model or settings.llm_fast_model,
+            num_ctx=settings.chunk_context_num_ctx,
+            timeout_s=settings.chunk_context_timeout_s,
+        )
+    return build_fast_llm(settings) or build_llm(settings)
 
 
 async def chunking_shutdown(ctx: dict[str, Any]) -> None:
     store = ctx.get("chunk_store")
     if store is not None:
         await store.close()
+    llm = ctx.get("context_llm")
+    if llm is not None:
+        await llm.aclose()
 
 
 def _deps(ctx: dict[str, Any], session: AsyncSession) -> IndexDeps:
@@ -76,6 +95,11 @@ def _deps(ctx: dict[str, Any], session: AsyncSession) -> IndexDeps:
         chunk_overlap=s.chunk_overlap,
         chunk_min_section_tokens=s.chunk_min_section_tokens,
         max_retries=s.index_max_retries,
+        llm=ctx.get("context_llm"),
+        chunk_context_max_tokens=s.chunk_context_max_tokens,
+        chunk_context_doc_tokens=s.chunk_context_doc_tokens,
+        chunk_context_concurrency=s.chunk_context_concurrency,
+        semantic_threshold=s.chunk_semantic_threshold if s.chunk_semantic_enabled else None,
     )
 
 

@@ -51,6 +51,16 @@ JOBS: dict[str, Callable[..., Awaitable[str]]] = {
 }
 
 
+class _ContextLLM:
+    model = "fake-context"
+
+    async def complete(self, messages: Any, max_tokens: int | None = None) -> str:
+        return "Context for a sample document chunk."
+
+    async def aclose(self) -> None:
+        return None
+
+
 class Worker:
     """Worker resources wired as `app.worker.startup` wires them, on one event loop, with a
     test Qdrant collection and the fake embedder."""
@@ -77,6 +87,7 @@ class Worker:
         await chunking_jobs.chunking_startup(ctx, self.settings)
         ctx["index_notifier"] = ArqIndexNotifier(lambda: chunking_jobs._redis(ctx))
         ctx["embedder"] = FakeEmbedder(dim=8)
+        ctx["context_llm"] = _ContextLLM()  # FR-CK2-06: LLM is an external port, faked here
 
     @property
     def store(self) -> QdrantStore:
@@ -192,6 +203,7 @@ def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
         assert detail["chunk_count"] == len(pts) > 0, name
         assert all(len(ENC.encode(p["text"])) <= 512 for p in pts), name
         assert all(isinstance(p["section"], list) for p in pts), name
+        assert all(p["context"].startswith("Context for") for p in pts), name  # AC-CK2-05
         assert {p["filename"] for p in pts} == {name}
         if name in PAGED:
             assert all(p["page_start"] and p["page_end"] for p in pts), name

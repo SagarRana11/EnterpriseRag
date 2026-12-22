@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from app.modules.access.schemas import Classification
+from app.modules.chunking.indexer import CHUNKER_VERSION
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.schemas import IndexStatus
 from app.modules.chunking.service import (
@@ -139,6 +140,7 @@ def _st(
     indexed: uuid.UUID | None = None,
     target: uuid.UUID | None = None,
     age: timedelta = timedelta(minutes=1),
+    chunker_version: int = CHUNKER_VERSION,
 ) -> ChunkIndexState:
     return ChunkIndexState(
         document_id=doc,
@@ -149,6 +151,7 @@ def _st(
         chunk_count=0,
         attempts=0,
         updated_at=NOW - age,
+        chunker_version=chunker_version,
     )
 
 
@@ -160,6 +163,8 @@ async def test_ac_chk_08_sweep_plan() -> None:
         for k in (
             "missed",
             "current",
+            "old_chunker",
+            "failed_old_chunker",
             "outdated",
             "stuck",
             "busy",
@@ -174,8 +179,17 @@ async def test_ac_chk_08_sweep_plan() -> None:
     repo = FakeChunkRepo()
     for st in (
         _st(TENANT, d["current"], IndexStatus.INDEXED, v["current"]),
+        _st(TENANT, d["old_chunker"], IndexStatus.INDEXED, v["old_chunker"], chunker_version=1),
+        _st(
+            TENANT,
+            d["failed_old_chunker"],
+            IndexStatus.FAILED,
+            v["failed_old_chunker"],
+            v["failed_old_chunker"],
+            chunker_version=1,
+        ),
         _st(TENANT, d["outdated"], IndexStatus.INDEXED, old),
-        _st(TENANT, d["stuck"], IndexStatus.INDEXING, old, v["stuck"], timedelta(hours=1)),
+        _st(TENANT, d["stuck"], IndexStatus.INDEXING, old, v["stuck"], timedelta(hours=2)),
         _st(TENANT, d["busy"], IndexStatus.PENDING, old, v["busy"]),
         _st(TENANT, d["failed_same"], IndexStatus.FAILED, old, v["failed_same"]),
         _st(TENANT, d["failed_new"], IndexStatus.FAILED, old, old),
@@ -187,7 +201,7 @@ async def test_ac_chk_08_sweep_plan() -> None:
     lister = _Lister({TENANT: {d[k]: live[k] for k in live}, other: {}})
     plan = await plan_sweep(repo, lister, TENANT, now=NOW)
     assert set(plan.index) == {
-        (TENANT, d[k]) for k in ("missed", "outdated", "stuck", "failed_new")
+        (TENANT, d[k]) for k in ("missed", "old_chunker", "outdated", "stuck", "failed_new")
     }
     assert set(plan.unindex) == {(TENANT, d["gone"]), (other, d["other_t"])}
 

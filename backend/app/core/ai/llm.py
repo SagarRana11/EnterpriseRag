@@ -208,12 +208,15 @@ class OllamaLLM(_TracedLLM):
         settings: Settings,
         http_client: httpx.AsyncClient | None = None,
         model: str | None = None,
+        num_ctx: int | None = None,
+        timeout_s: float | None = None,
     ) -> None:
         self._model = model or settings.llm_model
         self._max_tokens = settings.llm_max_tokens
+        self._num_ctx = num_ctx
         base = settings.llm_base_url.rstrip("/").removesuffix("/v1")  # old OpenAI-compat URL
         self._url = f"{base}/api/chat"
-        self._client = http_client or httpx.AsyncClient(timeout=settings.llm_timeout_s)
+        self._client = http_client or httpx.AsyncClient(timeout=timeout_s or settings.llm_timeout_s)
 
     async def aclose(self) -> None:
         await self._client.aclose()
@@ -221,10 +224,13 @@ class OllamaLLM(_TracedLLM):
     def _body(
         self, messages: Sequence[ChatMessage], max_tokens: int | None, **extra: Any
     ) -> dict[str, Any]:
+        options: dict[str, Any] = {"temperature": 0, "num_predict": max_tokens or self._max_tokens}
+        if self._num_ctx:
+            options["num_ctx"] = self._num_ctx  # Ollama's default window cuts long prompts
         return {
             "model": self._model,
             "messages": self._payload(messages),
-            "options": {"temperature": 0, "num_predict": max_tokens or self._max_tokens},
+            "options": options,
             **extra,
         }
 

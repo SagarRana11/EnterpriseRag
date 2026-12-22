@@ -6,8 +6,10 @@ import uuid
 import pytest
 import tiktoken
 
+from app.core.ai.llm import LLMUnavailable
 from app.modules.access.schemas import Classification
 from app.modules.chunking.indexer import (
+    CHUNKER_VERSION,
     NO_DEPARTMENT,
     PARSED_UNAVAILABLE,
     IndexDeps,
@@ -456,3 +458,58 @@ async def test_br_acc_01_failed_index_run_still_applies_a_change_made_while_it_r
     assert {p.payload.classification for p in env.store.points.values()} == {"confidential"}
     env.store.fail = True  # a store outage here must not replace the job's own outcome
     await settle_after_failed_index(env.deps, T, doc)
+
+
+class _ContextLLM:
+    model = "fake-context"
+
+    def __init__(self, fail: bool = False) -> None:
+        self.fail, self.calls = fail, 0
+
+    async def complete(self, messages, max_tokens=None):  # type: ignore[no-untyped-def]
+        self.calls += 1
+        if self.fail:
+            raise LLMUnavailable
+        return f"Blurb {self.calls} about invoice payment terms."
+
+
+@sync
+async def test_fr_ck2_07_vectors_use_context_payload_keeps_text() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.deps.llm = _ContextLLM()  # type: ignore[assignment]
+    env.reader.put(T, doc, LONG)
+    assert await env.index(doc) == "indexed"
+    points = sorted(env.store.points.values(), key=lambda p: p.payload.chunk_index)
+    assert points[0].payload.context == "Blurb 1 about invoice payment terms."
+    assert not points[0].payload.text.startswith("Blurb")  # BR-CK2-01
+    assert env.embedder.calls[0][0] == f"{points[0].payload.context}\n\n{points[0].payload.text}"
+    assert env.repo.rows[doc].chunker_version == CHUNKER_VERSION
+
+
+@sync
+async def test_fr_ck2_08_llm_failure_still_indexes_with_heading_path() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.deps.llm = _ContextLLM(fail=True)  # type: ignore[assignment]
+    env.reader.put(T, doc, LONG)
+    assert await env.index(doc) == "indexed"
+    assert {p.payload.context for p in env.store.points.values()} == {"Doc > S"}
+
+
+@sync
+async def test_fr_ck2_10_older_chunker_version_is_reindexed() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.reader.put(T, doc, LONG)
+    await env.index(doc)
+    assert await env.index(doc) == "current"
+    env.repo.rows[doc].chunker_version = CHUNKER_VERSION - 1
+    assert await env.index(doc) == "indexed"
+    assert env.repo.rows[doc].chunker_version == CHUNKER_VERSION
+
+
+@sync
+async def test_fr_ck2_09_semantic_threshold_embeds_elements_first() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.deps.semantic_threshold = 0.99
+    env.reader.put(T, doc, LONG)
+    assert await env.index(doc) == "indexed"
+    assert len(env.embedder.calls) == 2  # elements for breaks, then chunks

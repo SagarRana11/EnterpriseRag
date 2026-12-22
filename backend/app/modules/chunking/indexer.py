@@ -8,11 +8,14 @@ from typing import Protocol
 
 from app.core import tracing
 from app.core.ai.embedding import Embedder, EmbeddingUnavailable
+from app.core.ai.llm import LLM
 from app.core.ai.sparse import SparseEncoder
-from app.modules.chunking.chunker import Tokenizer, chunk_document
+from app.modules.chunking.chunker import Chunk, Tokenizer, chunk_document
+from app.modules.chunking.contextualizer import contextualize, heading_context
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository
 from app.modules.chunking.schemas import ChunkPayload, IndexStatus
+from app.modules.chunking.semantic import semantic_breaks
 from app.modules.chunking.vectorstore import Point, VectorStore, VectorStoreUnavailable
 from app.modules.ingestion.schemas import ActiveParsed, DocumentAccess, ReadyVersionRef
 
@@ -24,6 +27,8 @@ NO_DEPARTMENT = "document has no department"
 CLEANUP_PENDING = "old chunks cleanup pending"
 # FR-CHK-08: 10/20/40 s.
 BACKOFF_BASE_S = 10.0
+# FR-CK2-10: bump when chunk text or context changes; older rows are re-indexed by the sweep.
+CHUNKER_VERSION = 2
 
 log = logging.getLogger(__name__)
 
@@ -60,6 +65,11 @@ class IndexDeps:
     chunk_overlap: int
     max_retries: int
     chunk_min_section_tokens: int = 0  # FR-CHK-13
+    llm: LLM | None = None  # FR-CK2-06; None means heading-path context only
+    chunk_context_max_tokens: int = 100
+    chunk_context_doc_tokens: int = 6000
+    chunk_context_concurrency: int = 1
+    semantic_threshold: float | None = None  # FR-CK2-09; None means structure only
 
 
 def backoff_s(attempts: int) -> float:
@@ -101,7 +111,11 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
         return await unindex_document(deps, tenant_id, document_id)
 
     state = await _state(deps, tenant_id, document_id)
-    if state.status == IndexStatus.INDEXED and state.indexed_version_id == active.version_id:
+    if (
+        state.status == IndexStatus.INDEXED
+        and state.indexed_version_id == active.version_id
+        and state.chunker_version == CHUNKER_VERSION
+    ):
         if state.error != CLEANUP_PENDING:
             await deps.repo.commit()
             return "current"
@@ -154,12 +168,14 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
             "chunk_min_section_tokens": deps.chunk_min_section_tokens,
         },
     ) as span:
+        breaks = await _semantic_breaks(deps, parsed)
         chunks = chunk_document(
             parsed.parsed,
             deps.tokenizer,
             deps.chunk_tokens,
             deps.chunk_overlap,
             deps.chunk_min_section_tokens,
+            breaks,
         )
         span.record(
             input=lambda: [
@@ -178,7 +194,11 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
                 for i, c in enumerate(chunks)
             ],
         )
-    texts = [c.text for c in chunks]
+    contexts = await _contexts(deps, parsed, chunks)
+    # FR-CK2-07: vectors see context + text; the payload keeps `text` alone (BR-CK2-01).
+    texts = [
+        f"{ctx}\n\n{c.text}" if ctx else c.text for ctx, c in zip(contexts, chunks, strict=True)
+    ]
     with tracing.step(
         "embed.dense",
         as_type="embedding",
@@ -208,6 +228,7 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
                 version=parsed.version,
                 chunk_index=i,
                 text=c.text,
+                context=contexts[i],
                 section=list(c.section),
                 page_start=c.page_start,
                 page_end=c.page_end,
@@ -220,6 +241,35 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
         )
         for i, c in enumerate(chunks)
     ]
+
+
+async def _semantic_breaks(deps: IndexDeps, parsed: ActiveParsed) -> frozenset[int]:
+    if deps.semantic_threshold is None:
+        return frozenset()
+    elements = parsed.parsed.elements
+    # Empty texts get a zero vector, which never makes a break.
+    vectors = await deps.embedder.embed([e.text or " " for e in elements]) if elements else []
+    return semantic_breaks(elements, vectors, deps.semantic_threshold)
+
+
+async def _contexts(deps: IndexDeps, parsed: ActiveParsed, chunks: list[Chunk]) -> list[str]:
+    title = parsed.title
+    if deps.llm is None:
+        return [heading_context(title, c) for c in chunks]
+    with tracing.step("chunk.context", model=deps.llm.model) as span:
+        doc = "\n\n".join(e.text for e in parsed.parsed.elements)
+        out = await contextualize(
+            deps.llm,
+            deps.tokenizer,
+            title,
+            doc,
+            chunks,
+            deps.chunk_context_max_tokens,
+            deps.chunk_context_doc_tokens,
+            deps.chunk_context_concurrency,
+        )
+        span.update(output={"chunks": len(chunks), "fallbacks": out.fallbacks})
+    return [c.context for c in out.contexts]
 
 
 async def _swap(
@@ -241,6 +291,7 @@ async def _swap(
         state.indexed_version = parsed.version
         state.target_version_id = parsed.version_id
         state.chunk_count = chunk_count
+        state.chunker_version = CHUNKER_VERSION
         state.error = CLEANUP_PENDING
         state.attempts = 0
         await deps.repo.commit()

@@ -195,3 +195,20 @@ async def test_fr_agt_01_schema_mismatch_is_bad_output() -> None:
 def test_fr_agt_01_openai_needs_key() -> None:
     with pytest.raises(ValueError, match="OPENAI_API_KEY"):
         make_settings(llm_provider="openai")
+
+
+@sync
+async def test_d0147_ollama_sends_num_ctx_only_when_set() -> None:
+    bodies: list[dict[str, object]] = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(req.content))
+        return _native("ok")
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    await OllamaLLM(make_settings(), http_client=client, num_ctx=32768).complete(
+        [ChatMessage("user", "hi")]
+    )
+    await _ollama(handler).complete([ChatMessage("user", "hi")])
+    assert bodies[0]["options"]["num_ctx"] == 32768  # type: ignore[index]
+    assert "num_ctx" not in bodies[1]["options"]  # type: ignore[operator]

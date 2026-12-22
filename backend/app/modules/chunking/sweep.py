@@ -1,17 +1,17 @@
 """Chunking sweep (FR-CHK-11): re-enqueue documents whose active version is not indexed,
-index work stuck for over 30 min, and chunks of documents that are gone. Free of Arq."""
+index work stuck for over 90 min, and chunks of documents that are gone. Free of Arq."""
 
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Protocol
 
-from app.modules.chunking.indexer import CLEANUP_PENDING
+from app.modules.chunking.indexer import CHUNKER_VERSION, CLEANUP_PENDING
 from app.modules.chunking.repository import ChunkingRepository
 from app.modules.chunking.schemas import IndexStatus
 from app.modules.ingestion.schemas import ReadyVersionRef
 
-STUCK_AFTER = timedelta(minutes=30)
+STUCK_AFTER = timedelta(minutes=90)  # above INDEX_TIMEOUT_S (D-0147)
 PAGE = 500
 
 
@@ -63,6 +63,12 @@ async def plan_sweep(
                 index.append((tenant, doc))
             elif st.indexed_version_id == version and st.error == CLEANUP_PENDING:
                 index.append((tenant, doc))  # re-run old-version cleanup (FR-CHK-06)
+            elif (
+                st.status == IndexStatus.INDEXED
+                and st.indexed_version_id == version
+                and st.chunker_version != CHUNKER_VERSION
+            ):
+                index.append((tenant, doc))  # FR-CK2-10: made by an older chunker
             elif busy or st.indexed_version_id == version:
                 continue
             elif st.status == IndexStatus.FAILED and st.target_version_id == version:
