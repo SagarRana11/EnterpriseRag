@@ -70,3 +70,20 @@ class AdminConversationOut(BaseModel):
     user_id: uuid.UUID
     created_at: datetime
     updated_at: datetime
+
+
+class TurnReview(BaseModel):
+    """Spec 017 (FR-EVL-14, FR-EVL-19): one finished assistant turn with the user message that
+    asked it, read by the evaluation module. Carries text: never logged."""
+
+    message_id: uuid.UUID
+    tenant_id: uuid.UUID
+    conversation_id: uuid.UUID
+    user_id: uuid.UUID
+    question: str
+    answer: str
+    intent: str | None
+    outcome: str | None
+    citations: list[dict[str, Any]]
+    trace_id: str | None
+    created_at: datetime

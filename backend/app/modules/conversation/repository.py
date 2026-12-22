@@ -1,12 +1,15 @@
 """Conversation persistence (FR-AGT-08, BR-AGT-05). Every read is scoped by tenant and user."""
 
 import uuid
+from datetime import datetime
 from typing import Protocol
 
 from sqlalchemy import Select, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 
 from app.modules.conversation.models import Conversation, Message
+from app.modules.conversation.schemas import MessageStatus
 
 
 class ConversationRepository(Protocol):
@@ -28,6 +31,13 @@ class ConversationRepository(Protocol):
     async def get_any(
         self, tenant_id: uuid.UUID, conversation_id: uuid.UUID
     ) -> Conversation | None: ...
+    async def assistant_turns(
+        self,
+        tenant_id: uuid.UUID | None,
+        message_ids: list[uuid.UUID] | None,
+        since: datetime | None,
+        limit: int,
+    ) -> list[tuple[Message, Message, Conversation]]: ...
     async def commit(self) -> None: ...
 
 
@@ -130,3 +140,31 @@ class SqlConversationRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+    async def assistant_turns(
+        self,
+        tenant_id: uuid.UUID | None,
+        message_ids: list[uuid.UUID] | None,
+        since: datetime | None,
+        limit: int,
+    ) -> list[tuple[Message, Message, Conversation]]:
+        """Complete assistant messages with the user message before them (seq - 1), by id or
+        created after `since`, oldest first (spec 017)."""
+        asked = aliased(Message)
+        q = (
+            select(Message, asked, Conversation)
+            .join(Conversation, Conversation.id == Message.conversation_id)
+            .join(
+                asked,
+                (asked.conversation_id == Message.conversation_id) & (asked.seq == Message.seq - 1),
+            )
+            .where(Message.role == "assistant", Message.status == MessageStatus.COMPLETE.value)
+        )
+        if tenant_id is not None:
+            q = q.where(Message.tenant_id == tenant_id)
+        if message_ids is not None:
+            q = q.where(Message.id.in_(message_ids))
+        if since is not None:
+            q = q.where(Message.created_at > since)
+        q = q.order_by(Message.created_at, Message.id).limit(limit)
+        return [(m, a, c) for m, a, c in (await self._session.execute(q)).all()]

@@ -11,6 +11,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager
+from datetime import datetime
 from typing import Protocol
 
 import anyio
@@ -41,6 +42,7 @@ from app.modules.conversation.schemas import (
     MessageOut,
     MessageStatus,
     Role,
+    TurnReview,
 )
 
 logger = logging.getLogger(__name__)
@@ -156,6 +158,49 @@ class ConversationService:
             if conv is None:
                 raise ConversationNotFound
             return [_message_out(m) for m in await repo.messages(conv)]
+
+    # --- Spec 017 evaluation reads (FR-EVL-14, FR-EVL-18, FR-EVL-19) ------------------------
+    async def owned_assistant_message(
+        self, user: CurrentUser, conversation_id: uuid.UUID, message_id: uuid.UUID
+    ) -> None:
+        """FR-EVL-18: raises ConversationNotFound unless the message is an assistant message
+        in the user's own conversation (someone else's message is a 404)."""
+        async with self._sessions() as s:
+            repo = SqlConversationRepository(s)
+            conv = await repo.get(user.tenant_id, user.id, conversation_id)
+            msg = await repo.message(user.tenant_id, conversation_id, message_id) if conv else None
+            if msg is None or msg.role != "assistant":
+                raise ConversationNotFound
+
+    async def review_turns(
+        self,
+        tenant_id: uuid.UUID | None = None,
+        message_ids: list[uuid.UUID] | None = None,
+        since: datetime | None = None,
+        limit: int = 500,
+    ) -> list[TurnReview]:
+        """Finished assistant turns with their question, by id or newer than `since`; all
+        tenants when `tenant_id` is None (the online sweep, MD-8)."""
+        async with self._sessions() as s:
+            rows = await SqlConversationRepository(s).assistant_turns(
+                tenant_id, message_ids, since, limit
+            )
+        return [
+            TurnReview(
+                message_id=m.id,
+                tenant_id=m.tenant_id,
+                conversation_id=c.id,
+                user_id=c.user_id,
+                question=a.content,
+                answer=m.content,
+                intent=m.intent,
+                outcome=m.outcome,
+                citations=list(m.citations),
+                trace_id=m.trace_id,
+                created_at=m.created_at,
+            )
+            for m, a, c in rows
+        ]
 
     async def start_turn(
         self, user: CurrentUser, conversation_id: uuid.UUID, content: str, scope: Scope
