@@ -106,6 +106,16 @@ class Settings(BaseSettings):
     chunk_semantic_enabled: bool = False
     chunk_semantic_threshold: float = Field(default=0.35, ge=-1, le=1)
     index_max_retries: int = Field(default=3, ge=0)
+    # Spec 017 evaluation: judge on local Ollama only (BR-EVL-04).
+    eval_judge_model: str = "qwen2.5:7b-instruct"
+    eval_judge_timeout_s: float = Field(default=120.0, gt=0)
+    eval_run_concurrency: int = Field(default=1, gt=0)  # NFR-EVL-02
+    eval_gate_max_drop: float = Field(default=0.05, ge=0, le=1)  # FR-EVL-12
+    # NFR-EVL-03: judge metrics gate only after the agreement check passes (D-0158).
+    eval_judge_trusted: bool = False
+    eval_online_sample_rate: float = Field(default=0.1, ge=0, le=1)  # FR-EVL-14
+    eval_online_sweep_minutes: int = Field(default=15, gt=0)
+    eval_synth_model: str | None = None  # unset = eval_judge_model (FR-EVL-16)
     index_sweep_minutes: int = Field(default=5, gt=0)
 
     # Retrieval core (spec 005, plan "Settings", D-0079, D-0080). Cohere is called over httpx
