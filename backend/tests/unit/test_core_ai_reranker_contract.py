@@ -62,9 +62,20 @@ async def test_ac_ret_03_empty_texts(reranker: Reranker) -> None:
     assert await reranker.rerank("annual leave", [], top_n=5) == []
 
 
-def _cohere(handler: httpx.MockTransport | None, key: str | None = "k") -> CohereReranker:
-    settings = _settings(cohere_api_key=SecretStr(key) if key is not None else None)
-    return CohereReranker(settings, transport=handler)
+SLEPT: list[float] = []
+
+
+async def _no_sleep(s: float) -> None:
+    SLEPT.append(s)
+
+
+def _cohere(
+    handler: httpx.MockTransport | None, key: str | None = "k", budget: float = 0.3
+) -> CohereReranker:
+    settings = _settings(
+        cohere_api_key=SecretStr(key) if key is not None else None, rerank_retry_budget_s=budget
+    )
+    return CohereReranker(settings, transport=handler, sleep=_no_sleep)
 
 
 @sync
@@ -120,3 +131,88 @@ async def test_fr_ret_04_cohere_timeout_is_unavailable() -> None:
 async def test_fr_ret_04_no_key_is_unavailable() -> None:
     with pytest.raises(RerankUnavailable):
         await _cohere(None, key=None).rerank("q", ["a"], top_n=1)
+
+
+@sync
+async def test_nfr_ret_04_failure_log_has_cause_not_query(caplog: pytest.LogCaptureFixture) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, json={"message": "echo: secret query text"})
+
+    caplog.set_level("DEBUG", logger="app.core.ai.rerank")
+    with pytest.raises(RerankUnavailable):
+        await _cohere(httpx.MockTransport(handle)).rerank("secret query text", ["a"], top_n=1)
+    assert "cause=HTTPStatusError status=429" in caplog.text
+    assert "secret" not in caplog.text
+
+
+@sync
+async def test_nfr_ret_04_timeout_log_names_timeout(caplog: pytest.LogCaptureFixture) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=req)
+
+    caplog.set_level("DEBUG", logger="app.core.ai.rerank")
+    with pytest.raises(RerankUnavailable):
+        await _cohere(httpx.MockTransport(handle)).rerank("q", ["a"], top_n=1)
+    assert "cause=ReadTimeout status=None" in caplog.text
+
+
+OK = {"results": [{"index": 0, "relevance_score": 0.5}]}
+
+
+@sync
+async def test_ac_ck2_01_429_within_budget_retried_once(caplog: pytest.LogCaptureFixture) -> None:
+    calls: list[int] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, headers={"retry-after": "0.25"})
+        return httpx.Response(200, json=OK)
+
+    SLEPT.clear()
+    caplog.set_level("INFO", logger="app.core.ai.rerank")
+    out = await _cohere(httpx.MockTransport(handle)).rerank("q", ["a"], top_n=1)
+    assert [r.index for r in out] == [0] and len(calls) == 2 and SLEPT == [0.25]
+    assert "rerank retry cause=rate_limited" in caplog.text
+
+
+@sync
+async def test_ac_ck2_01_429_over_budget_degrades_without_wait(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    calls: list[int] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, headers={"retry-after": "60"})
+
+    SLEPT.clear()
+    caplog.set_level("INFO", logger="app.core.ai.rerank")
+    with pytest.raises(RerankUnavailable):
+        await _cohere(httpx.MockTransport(handle)).rerank("q", ["a"], top_n=1)
+    assert len(calls) == 1 and SLEPT == []
+    assert "cause=HTTPStatusError status=429" in caplog.text
+
+
+@sync
+async def test_ac_ck2_01_second_429_degrades() -> None:
+    calls: list[int] = []
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429)
+
+    with pytest.raises(RerankUnavailable):
+        await _cohere(httpx.MockTransport(handle)).rerank("q", ["a"], top_n=1)
+    assert len(calls) == 2  # missing Retry-After: one 0.2 s retry, then degrade
+
+
+@sync
+async def test_fr_ck2_01_timeout_cause_logged_at_info(caplog: pytest.LogCaptureFixture) -> None:
+    def handle(req: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=req)
+
+    caplog.set_level("INFO", logger="app.core.ai.rerank")
+    with pytest.raises(RerankUnavailable):
+        await _cohere(httpx.MockTransport(handle)).rerank("q", ["a"], top_n=1)
+    assert "rerank failed cause=ReadTimeout" in caplog.text

@@ -13,7 +13,7 @@ def test_fr_ret_03_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert (s.retrieval_prefetch, s.retrieval_candidates, s.retrieval_final_k) == (50, 20, 8)
     assert s.retrieval_mmr_lambda == 0.7
     assert s.retrieval_max_query_chars == 2000
-    assert (s.rerank_provider, s.rerank_model, s.rerank_timeout_s) == ("cohere", "rerank-v3.5", 0.6)
+    assert (s.rerank_provider, s.rerank_model, s.rerank_timeout_s) == ("cohere", "rerank-v3.5", 2.0)
     assert s.cohere_api_key is None
 
 
