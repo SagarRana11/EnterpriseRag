@@ -107,7 +107,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store = open_store(settings)
     app.state.chunk_store = store  # FR-CHK-16 chunk list
     reranker = CohereReranker(settings)
-    redactor = PresidioTextRedactor()
+    redactor = PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
     app.state.search_service = SearchService(
         embedder=OpenAIEmbedder(settings),
         sparse=FastEmbedBm25(),

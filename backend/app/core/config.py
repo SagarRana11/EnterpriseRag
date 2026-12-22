@@ -92,6 +92,19 @@ class Settings(BaseSettings):
     chunk_tokens: int = Field(default=512, gt=0)
     chunk_overlap: int = Field(default=64, ge=0)
     chunk_min_section_tokens: int = Field(default=100, ge=0)  # FR-CHK-13
+    # FR-CK2-06: LLM context blurb per chunk; off falls back to the heading path.
+    chunk_context_enabled: bool = True
+    chunk_context_max_tokens: int = Field(default=100, gt=0)
+    chunk_context_doc_tokens: int = Field(default=6000, gt=0)
+    # Context model (Ollama only, D-0147): its own model, context window and parallel calls, so
+    # the whole document fits and Ollama reuses its cached prefix across a document's chunks.
+    chunk_context_model: str | None = None  # unset = llm_fast_model, then llm_model
+    chunk_context_num_ctx: int | None = Field(default=None, gt=0)  # unset = Ollama's default
+    chunk_context_concurrency: int = Field(default=1, gt=0)  # match OLLAMA_NUM_PARALLEL
+    chunk_context_timeout_s: float | None = Field(default=None, gt=0)  # unset = llm_timeout_s
+    # FR-CK2-09: off until the eval A/B picks the method; 0.35 is a starting value.
+    chunk_semantic_enabled: bool = False
+    chunk_semantic_threshold: float = Field(default=0.35, ge=-1, le=1)
     index_max_retries: int = Field(default=3, ge=0)
     index_sweep_minutes: int = Field(default=5, gt=0)
 
@@ -101,9 +114,13 @@ class Settings(BaseSettings):
     rerank_provider: Literal["cohere"] = "cohere"
     rerank_model: str = Field(default="rerank-v3.5", min_length=1)
     # D-0084: 0.6 s keeps search p95 under 1 s (NFR-RET-01); slower calls degrade rerank.
-    rerank_timeout_s: float = Field(default=0.6, gt=0)
+    rerank_timeout_s: float = Field(default=2.0, gt=0)  # D-0152: measured Cohere p95 1.49 s
+    # FR-CK2-02: longest Retry-After wait for one retry on 429; longer waits degrade at once.
+    rerank_retry_budget_s: float = Field(default=0.3, ge=0)
     # Guardrails (spec 012, D-0113, D-0116). D-0117: injection threshold 0.2 plus persona/goal
     # rules blocks 20/20 of the AC-GRD-02 sample with 0/20 benign questions flagged.
+    # FR-CK2-04: comma-separated firm, product and brand terms never redacted as PII.
+    pii_allow_terms: str = ""
     guardrail_injection_threshold: float = Field(default=0.2, gt=0, lt=1)
     guardrail_toxicity_threshold: float = Field(default=0.5, gt=0, lt=1)
     # FR-GRD-04, D-0120: NeMo topic denylist, embeddings-only similarity threshold.
@@ -119,6 +136,12 @@ class Settings(BaseSettings):
     guardrail_cooldown_s: int = Field(default=600, gt=0)
     # FR-GRD-12: ingestion classifier threshold (documents, separate from chat's 0.2).
     guardrail_document_injection_threshold: float = Field(default=0.5, gt=0, lt=1)
+    # Spec 015 (D-0142): contextual injection risk for ingested documents.
+    guardrail_risk_low: float = Field(default=0.15, gt=0, lt=1)
+    guardrail_risk_high: float = Field(default=0.9, gt=0, lt=1)
+    guardrail_risk_context_tokens: int = Field(default=512, gt=0)
+    guardrail_risk_max_judged: int = Field(default=5, ge=0)
+    guardrail_risk_judge_timeout_s: float = Field(default=30.0, gt=0)
     retrieval_prefetch: int = Field(default=50, gt=0)
     retrieval_candidates: int = Field(default=20, gt=0)
     retrieval_final_k: int = Field(default=8, gt=0)

@@ -375,6 +375,7 @@ def to_parsed(
         return shares[0] >= min_area or (min_width > 0 and shares[1] >= min_width)
 
     items = list(doc.iterate_items(traverse_pictures=True))
+    sheet_of = _sheets(doc)
     owner: dict[str, str] = {}
     for p in getattr(doc, "pictures", []):
         for c in p.children:
@@ -425,10 +426,15 @@ def to_parsed(
     pending: _Rec | None = None  # figure waiting for its leading child headings
     pending_ref = ""
     after_number = False
+    sheet: str | None = None
     for item, _ in items:
         ref = getattr(item, "self_ref", "")
         if ref in hidden:
             continue
+        if (name := sheet_of.get(ref)) is not None and name != sheet:
+            # D-0138: a workbook sheet is the outermost section of everything on it.
+            sheet = name
+            recs.append(_Rec("heading", f"Sheet: {name}", _page_box(doc, item)[0], None, -1))
         in_pic = ref in owner
         text_now = (getattr(item, "text", "") or "").strip()
         title_part = (
@@ -456,7 +462,7 @@ def to_parsed(
                 pending_ref = ref
             continue
         if isinstance(item, TableItem):
-            text = item.export_to_markdown(doc=doc)
+            text = _table_body(item.export_to_markdown(doc=doc))
         else:
             text = (getattr(item, "text", "") or "").strip()
         if not text:
@@ -482,7 +488,7 @@ def to_parsed(
     # FR-FIG-15: a display heading is a chapter title, never a figure caption.
     # FR-FIG-16: a picture's own title text is not a caption of that picture.
     titles = {
-        i for i, r in enumerate(recs) if r.kind == "heading" and (r.level == 0 or r.in_picture)
+        i for i, r in enumerate(recs) if r.kind == "heading" and (r.level <= 0 or r.in_picture)
     }
     path: list[tuple[int, str]] = []
     elements: list[ParsedElement] = []
@@ -503,6 +509,29 @@ def to_parsed(
     return ParsedDocument(
         page_count=len(doc.pages), elements=restructure(elements, context_words, titles)
     )
+
+
+def _table_body(markdown: str) -> str:
+    """D-0138: Docling prints a table's caption above its markdown; the caption is also its own
+    text element just before the table, so it is dropped here and the first line of the table
+    stays the header the chunker repeats."""
+    lines = markdown.strip().split("\n")
+    start = next((i for i, line in enumerate(lines) if line.lstrip().startswith("|")), 0)
+    return "\n".join(lines[start:])
+
+
+def _sheets(doc: Any) -> dict[str, str]:
+    """D-0138: self_ref of every item on a workbook sheet -> the sheet's name. Docling keeps
+    the name only on the sheet's group, which `iterate_items` does not yield."""
+    from docling_core.types.doc.labels import GroupLabel
+
+    out: dict[str, str] = {}
+    for group in getattr(doc, "groups", []):
+        if group.label != GroupLabel.SHEET or not group.name:
+            continue
+        for item, _ in doc.iterate_items(root=group, traverse_pictures=True):
+            out.setdefault(item.self_ref, group.name)
+    return out
 
 
 def _page_box(

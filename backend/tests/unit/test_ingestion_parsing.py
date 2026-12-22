@@ -484,3 +484,49 @@ def test_ac_fig_13_16_page_subtitle_moves_and_article_columns_are_not_a_grid() -
     heads = {e.text: e.section for e in els if e.kind == "heading"}
     assert heads["Brakes come first"] == ["05 DYNAMICS", "Brakes come first"]
     assert heads["Start with the job"] == ["05 DYNAMICS", "Start with the job"]
+
+
+def _workbook(sheets: dict[str, list[list[str]]]) -> bytes:
+    import io
+
+    from openpyxl import Workbook  # type: ignore[import-untyped]
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    for name, rows in sheets.items():
+        ws = wb.create_sheet(name)
+        for row in rows:
+            ws.append(row)
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@sync
+async def test_d_0138_excel_sheet_name_is_the_section_of_its_tables() -> None:
+    data = _workbook(
+        {
+            "Alert Rules": [["Rule", "Threshold"], ["TM-01", "10 lakh"]],
+            "Risk Register": [["Risk ID", "Rating"], ["RSK-003", "High"]],
+        }
+    )
+    doc = await parser.parse(data, "book.xlsx")
+    tables = [e for e in doc.elements if e.kind == "table"]
+    assert [t.section for t in tables] == [["Sheet: Alert Rules"], ["Sheet: Risk Register"]]
+    assert "TM-01" in tables[0].text and "RSK-003" in tables[1].text
+    heads = [e for e in doc.elements if e.kind == "heading"]
+    assert [h.text for h in heads] == ["Sheet: Alert Rules", "Sheet: Risk Register"]
+
+
+@sync
+async def test_d_0138_table_caption_is_text_before_table_not_inside_it() -> None:
+    html = (
+        b"<html><body><h1>Monitoring</h1><table><caption>Table 2: Alert thresholds</caption>"
+        b"<tr><th>Rule</th><th>Limit</th></tr><tr><td>TM-01</td><td>10 lakh</td></tr>"
+        b"</table></body></html>"
+    )
+    doc = await parser.parse(html, "t.html")
+    kinds = [(e.kind, e.text.split("\n")[0]) for e in doc.elements]
+    i = next(i for i, (k, _) in enumerate(kinds) if k == "table")
+    assert kinds[i - 1] == ("text", "Table 2: Alert thresholds")
+    assert kinds[i][1].startswith("| Rule")
