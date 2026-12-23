@@ -323,7 +323,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "wget -qO- http://$$(hostname -i):3000/api/public/health || exit 1",
+          "wget -qO- http://$$HOSTNAME:3000/api/public/health || exit 1",
         ]
       interval: 10s
       timeout: 5s
