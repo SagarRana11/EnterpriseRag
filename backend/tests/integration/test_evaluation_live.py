@@ -63,6 +63,7 @@ def test_ac_evl_02_06_run_stores_results_resumes_without_duplicates(settings: Se
                 run = await service.start_run(
                     repo, TENANT, ADMIN, "fintech-risk-golden", 1, Scope(), "live"
                 )
+                run_id = run.id
                 items = await repo.items(run.golden_set_id)
                 script = _script(items)
                 crash = FakeAgent(script, fail_on=items[10].question)
@@ -72,21 +73,21 @@ def test_ac_evl_02_06_run_stores_results_resumes_without_duplicates(settings: Se
             # A fresh session, as a retried job would open (AC-EVL-06).
             async with AsyncSession(engine, expire_on_commit=False) as s:
                 repo = SqlEvaluationRepository(s)
-                again = await service.get_run(repo, TENANT, run.id)
+                again = await service.get_run(repo, TENANT, run_id)
                 assert again.status == RunStatus.RUNNING
-                assert len(await repo.results(run.id)) == 10
+                assert len(await repo.results(run_id)) == 10
                 agent = FakeAgent(script)
                 await execute_run(repo, again, agent, Judge(ConstJudge(), 5))
                 assert len(agent.turns) == 49
             async with AsyncSession(engine, expire_on_commit=False) as s:
                 repo = SqlEvaluationRepository(s)
-                done = await service.get_run(repo, TENANT, run.id)
+                done = await service.get_run(repo, TENANT, run_id)
                 assert done.status == RunStatus.DONE and done.summary is not None
                 assert done.summary["items"] == 59 and done.summary["answered_unanswerable"] == 1
-                out = await service.run_results(repo, TENANT, run.id)
+                out = await service.run_results(repo, TENANT, run_id)
                 assert len(out) == 59 and len({o.item_key for o in out}) == 59
                 with pytest.raises(service.RunNotFound):
-                    await service.get_run(repo, uuid.uuid4(), run.id)
+                    await service.get_run(repo, uuid.uuid4(), run_id)
         finally:
             await engine.dispose()
 

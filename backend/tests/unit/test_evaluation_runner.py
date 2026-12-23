@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
 import pytest
+from arq import Retry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -225,8 +226,9 @@ async def test_job_retries_then_marks_failed_on_last_try() -> None:
     mp.setattr(jobs, "AsyncSession", lambda *a, **k: Session())
     mp.setattr(jobs, "SqlEvaluationRepository", lambda s: repo)
     try:
-        with pytest.raises(RuntimeError):
+        with pytest.raises(Retry) as retry:  # Arq re-queues only on Retry
             await jobs.run_eval_job(ctx, str(run.id), str(TENANT))
+        assert retry.value.defer_score == jobs.RUN_RETRY_BASE_S * 1000
         assert run.status == RunStatus.RUNNING
         ctx["job_try"] = jobs.RUN_MAX_TRIES
         await jobs.run_eval_job(ctx, str(run.id), str(TENANT))
@@ -387,3 +389,23 @@ async def test_md_10_last_try_reloads_run_after_rollback_then_fails_it() -> None
     finally:
         mp.undo()
     assert gets == 2 and (run.status, run.error) == (RunStatus.FAILED, "RuntimeError")
+
+
+class SlowCommitRepo(FakeEvalRepo):
+    """A real database commit yields to the loop; answers from a fast agent pile up meanwhile."""
+
+    async def commit(self) -> None:
+        await asyncio.sleep(0.01)
+        await super().commit()
+
+
+@sync
+async def test_ac_evl_06_item_failure_keeps_answered_checkpoints() -> None:
+    repo = SlowCommitRepo()
+    run, items = await _setup(repo)
+    script = _script(items)
+    agent = FakeAgent(script, fail_on=items[10].question)
+    with pytest.raises(RuntimeError):
+        await execute_run(repo, run, agent, Judge(ConstJudge(), 5))
+    assert len(agent.turns) == 11  # no item starts after the failure
+    assert len(await repo.results(run.id)) == 10 and repo.commits >= 10

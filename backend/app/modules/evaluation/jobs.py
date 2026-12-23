@@ -9,6 +9,7 @@ from arq import cron, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
+from app.core.jobs import RetryLater, backoff_s, retryable
 from app.modules.chunking.service import department_chunks
 from app.modules.evaluation import service
 from app.modules.evaluation.repository import SqlEvaluationRepository
@@ -22,12 +23,14 @@ RUN_JOB = "evaluation.run"
 SYNTH_JOB = "evaluation.synth"
 RUN_TIMEOUT_S = 4 * 3600  # 59 items x (turn + 2 judge calls) on a local LLM
 RUN_MAX_TRIES = 3  # a killed worker re-runs the job; finished items are skipped (AC-EVL-06)
+RUN_RETRY_BASE_S = 30
 
 
 def run_job_id(run_id: uuid.UUID) -> str:
     return f"eval-run:{run_id}"
 
 
+@retryable
 async def run_eval_job(ctx: dict[str, Any], run_id: str, tenant_id: str) -> None:
     async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
         repo = SqlEvaluationRepository(session)
@@ -49,7 +52,9 @@ async def run_eval_job(ctx: dict[str, Any], run_id: str, tenant_id: str) -> None
                 extra={"run_id": run_id, "cause": type(exc).__name__, "final": last_try},
             )
             if not last_try:
-                raise  # Arq retries; the next try resumes from the checkpoints
+                # Arq re-queues only on Retry; the next try resumes from the checkpoints.
+                delay = backoff_s(ctx.get("job_try", 1), RUN_RETRY_BASE_S)
+                raise RetryLater(delay) from exc
             # The rollback expired `run`; reload it before the transition (MD-10).
             run = await service.get_run(repo, uuid.UUID(tenant_id), uuid.UUID(run_id))
             await service.fail_run(repo, run, type(exc).__name__)

@@ -201,3 +201,18 @@ def test_fr_evl_13_no_keys_means_null_sink(keys: tuple[str | None, str | None]) 
 
     s = Settings.model_construct(langfuse_public_key=keys[0], langfuse_secret_key=keys[1])
     assert isinstance(experiment.build_sink(s), experiment.NullSink)
+
+
+def test_fr_evl_13_langfuse_client_gets_push_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
+    import langfuse
+    from pydantic import SecretStr
+
+    from app.core.config import Settings
+
+    seen: dict[str, Any] = {}
+    monkeypatch.setattr(langfuse, "Langfuse", lambda **kw: seen.update(kw) or object())
+    s = Settings.model_construct(
+        langfuse_public_key="pk", langfuse_secret_key=SecretStr("sk"), langfuse_host="http://lf"
+    )
+    experiment.LangfuseSink(s)._lf()
+    assert seen["timeout"] == experiment.PUSH_TIMEOUT_S

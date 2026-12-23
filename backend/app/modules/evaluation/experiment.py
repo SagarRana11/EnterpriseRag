@@ -10,6 +10,8 @@ from pydantic import BaseModel
 from app.core.config import Settings
 
 log = logging.getLogger(__name__)
+# The SDK default (5 s) times out on a busy self-hosted Langfuse during a 59-item push.
+PUSH_TIMEOUT_S = 30
 
 
 class ExperimentRow(BaseModel):
@@ -48,6 +50,7 @@ class LangfuseSink:
                 public_key=self._settings.langfuse_public_key,
                 secret_key=key.get_secret_value() if key else None,
                 host=self._settings.langfuse_host,
+                timeout=PUSH_TIMEOUT_S,
             )
         return self._client
 

@@ -87,6 +87,8 @@ async def execute_run(
     if run.status in (RunStatus.DONE, RunStatus.FAILED):
         return
     await service.mark_running(repo, run)
+    # Read once: a cancelled sibling can abort a flush and expire the session (AC-EVL-06).
+    run_id = run.id
     items = await repo.items(run.golden_set_id)
     done_ids = {r.item_id for r in await repo.results(run.id)}
     todo = [i for i in items if i.id not in done_ids]
@@ -97,10 +99,18 @@ async def execute_run(
         extra={"run_id": str(run.id), "items": len(items), "resumed": len(done_ids)},
     )
 
+    failed: list[Exception] = []
+
     async def one(item: GoldenItem) -> None:
         async with gate:
-            got = await ask(agent, run.tenant_id, run.started_by, scope, item.question)
-            metrics = await score(judge, item, got)
+            if failed:  # stop starting items once one fails; the retry resumes them
+                return
+            try:
+                got = await ask(agent, run.tenant_id, run.started_by, scope, item.question)
+                metrics = await score(judge, item, got)
+            except Exception as exc:  # noqa: BLE001  # re-raised after answered items are stored
+                failed.append(exc)
+                return
         async with write:  # one session: writes are serial
             await repo.add_result(
                 EvalResult(
@@ -116,15 +126,18 @@ async def execute_run(
             await repo.commit()  # the checkpoint (NFR-EVL-02)
 
     try:
-        # A failure cancels the other items, so no orphan task writes after the job ends
-        # (AC-EVL-06); the retry resumes from the stored results.
+        # Every task ends inside the group, so no orphan task writes after the job ends
+        # (AC-EVL-06). An item failure lets answered items store their checkpoint first;
+        # a write failure cancels the rest. The retry resumes from the stored results.
         async with asyncio.TaskGroup() as group:
             for item in todo:
                 group.create_task(one(item))
     except ExceptionGroup as eg:
-        causes = sorted({type(e).__name__ for e in eg.exceptions})
-        log.warning("eval_run_items_failed", extra={"run_id": str(run.id), "causes": causes})
-        raise eg.exceptions[0] from None
+        failed.extend(e for e in eg.exceptions if isinstance(e, Exception))
+    if failed:
+        causes = sorted({type(e).__name__ for e in failed})
+        log.warning("eval_run_items_failed", extra={"run_id": str(run_id), "causes": causes})
+        raise failed[0]
     results = await repo.results(run.id)
     by_id = {i.id: i for i in items}
     summary = summarize([(by_id[r.item_id].type, r) for r in results if r.item_id in by_id])
