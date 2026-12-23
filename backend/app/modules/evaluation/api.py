@@ -20,11 +20,14 @@ from app.modules.evaluation.schemas import (
     DraftDecision,
     DraftOut,
     DraftStatus,
+    FeedbackDetail,
     FeedbackIn,
     FeedbackOut,
+    FeedbackQueueItem,
     GoldenSetOut,
     ResultOut,
     RunCreate,
+    RunListItem,
     RunOut,
     SynthRequest,
 )
@@ -95,6 +98,13 @@ async def start_run(
     queue = await queue_from_state(request.app.state)
     await queue.enqueue_job(RUN_JOB, str(run.id), str(admin.tenant_id), _job_id=run_job_id(run.id))
     return service.run_out(run)
+
+
+@router.get("/runs")
+async def list_runs(
+    repo: Repo, admin: Admin, limit: Annotated[int, Query(ge=1, le=200)] = 100
+) -> list[RunListItem]:
+    return await service.list_runs(repo, admin.tenant_id, limit)
 
 
 @router.get("/runs/{run_id}")
@@ -171,8 +181,20 @@ async def get_feedback(
 
 
 @router.get("/feedback")
-async def list_thumbs_down(repo: Repo, admin: Admin) -> list[FeedbackOut]:
+async def list_thumbs_down(repo: Repo, admin: Admin) -> list[FeedbackQueueItem]:
     return await service.recent_thumbs_down(repo, admin.tenant_id)
+
+
+@router.get("/feedback/{message_id}")
+async def read_feedback(
+    message_id: uuid.UUID, repo: Repo, admin: Admin, conversations: Conversations, access: Access
+) -> FeedbackDetail:
+    try:
+        out = await service.feedback_detail(repo, conversations, admin, message_id)
+    except service.DraftNotFound:
+        raise _MSG_NOT_FOUND from None
+    await access.audit_chat_read(admin, out.conversation_id)  # FR-ACC-18
+    return out
 
 
 @router.post("/feedback/{message_id}/promote", status_code=status.HTTP_201_CREATED)
@@ -217,6 +239,14 @@ async def list_drafts(
 ) -> list[DraftOut]:
     try:
         return await service.list_drafts(repo, access, user, draft_status)
+    except service.DraftForbidden:
+        raise _FORBIDDEN from None
+
+
+@drafts_router.get("/golden-sets")
+async def list_golden_set_names(repo: Repo, user: User, access: Access) -> list[str]:
+    try:
+        return await service.golden_set_names(repo, access, user)
     except service.DraftForbidden:
         raise _FORBIDDEN from None
 

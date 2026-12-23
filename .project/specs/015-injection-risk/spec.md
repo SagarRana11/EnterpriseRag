@@ -20,7 +20,7 @@ A heuristic rule match on document text quarantines the document at once; the Pr
 - Security events for Suspicious and Malicious documents; Admin action to quarantine a Suspicious version.
 
 ## Non-scope
-- Chat input rails and retrieved-chunk rails (spec 012) keep their behaviour; `CHAT_RULES` unchanged.
+- Chat input rails (spec 012) keep their behaviour; the retrieved-chunk rail was later removed (D-0166); `CHAT_RULES` unchanged.
 - Automatic re-assessment of already quarantined versions.
 - Frontend screens (frontend repo plans its own spec from the API change).
 

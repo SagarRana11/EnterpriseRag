@@ -68,3 +68,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: evaluation/synth.py; draft routes and job; chunking/service.py read; tests
   - Verify: make verify; make verify-integration
   - Evidence: tests/unit/test_evaluation_drafts.py (8 passed); D-0161; Evaluator G4 PASS round 2; integration passed 2026-12-23.
+- [~] Evaluation/admin-reads/009 Run list, thumbs-down detail and golden-set names for the admin screens
+  - Covers: FR-EVL-21, FR-EVL-22, FR-EVL-23, AC-EVL-12, AC-EVL-13, AC-EVL-14
+  - Depends on: Evaluation/run-job/003, Evaluation/feedback/006, Evaluation/synthetic-drafts/008
+  - Batch: B5
+  - Seams: `evaluation` routes; `access.service.audit_chat_read`
+  - Output: evaluation/{api,service,repository,schemas}.py; tests
+  - Verify: make verify; make verify-integration
+  - Evidence: tests/unit/test_evaluation_{runner,feedback,drafts}.py (AC-EVL-12..14); tests/integration/test_evaluation_live.py 3 passed on a throwaway Postgres 2026-12-23. Evaluator pending.

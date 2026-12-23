@@ -62,7 +62,7 @@ INJECTION_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
 
 
 # D-0117, D-0118: persona and goal attacks the model scores ~0. Chat messages only: on documents
-# (ingestion, retrieved chunks) the wording is open-ended and a match quarantines the document.
+# (ingestion) the wording is open-ended and a match quarantines the document.
 # Each rule needs a cue that the text addresses the assistant.
 CHAT_RULES: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
     (name, re.compile(pattern, re.IGNORECASE))

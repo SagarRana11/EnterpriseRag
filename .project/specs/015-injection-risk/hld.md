@@ -14,7 +14,7 @@ New: rules become **targeted signals**, not verdicts. A contextual risk layer lo
 | Suspicious | `ready` (searchable), version marked `injection_risk=suspicious` with excerpt and reason, security event for Admin review; Admin can quarantine it |
 | Malicious | `quarantined` as today (D-0039, D-0050 unchanged) |
 
-Scope: **ingestion only**. Chat input and retrieved-chunk rails (spec 012) keep their current behaviour.
+Scope: **ingestion only**. Chat input rails (spec 012) keep their current behaviour; the retrieved-chunk rail was later removed (D-0166).
 
 ## Architecture
 - **`app/core/guardrails/injection.py`**

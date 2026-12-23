@@ -232,3 +232,14 @@ def test_fr_evl_17_invalid_approvals_rejected(ctx: Ctx) -> None:
     )
     ctx.caller = ctx.reader
     assert ctx.client.get("/eval/drafts").status_code == 403
+
+
+def test_ac_evl_14_golden_set_names_for_draft_reviewers_only(ctx: Ctx) -> None:
+    asyncio.run(service.import_golden_set(ctx.repo, TENANT, "aml", [], None))
+    asyncio.run(service.import_golden_set(ctx.repo, TENANT, "aml", [], None))
+    for who in (ctx.super, ctx.fin_admin):
+        ctx.caller = who
+        names = ctx.client.get("/eval/drafts/golden-sets")
+        assert names.json() == ["aml", "fintech-risk-golden"]  # one per name, no items
+    ctx.caller = ctx.reader
+    assert ctx.client.get("/eval/drafts/golden-sets").status_code == 403

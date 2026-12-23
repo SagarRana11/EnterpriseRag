@@ -77,6 +77,7 @@ class Settings(BaseSettings):
     embed_provider: Literal["local", "openai"] = "local"
     embed_base_url: str = Field(default="http://localhost:11434/v1", min_length=1)
     openai_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
     embed_model: str = Field(default="qwen3-embedding:0.6b", min_length=1)
     embed_dim: int = Field(default=1024, gt=0)
     # NFR-CHK-03: inputs per embedding request.
@@ -174,8 +175,9 @@ class Settings(BaseSettings):
     vision_context_words: int = Field(default=80, ge=0)  # FR-FIG-10
 
     # Chat LLM (spec 008, D-0100/D-0102/D-0108): `local` uses Ollama's native /api/chat at
-    # llm_base_url; `openai` uses OPENAI_API_KEY and llm_openai_model.
-    llm_provider: Literal["local", "openai"] = "local"
+    # llm_base_url; `openai` uses OPENAI_API_KEY and llm_openai_model; `anthropic` uses
+    # ANTHROPIC_API_KEY and llm_anthropic_model (D-0168).
+    llm_provider: Literal["local", "openai", "anthropic"] = "local"
     llm_base_url: str = Field(default="http://localhost:11434", min_length=1)
     llm_model: str = Field(default="qwen2.5:7b-instruct", min_length=1)
     llm_openai_model: str = Field(default="gpt-4o-mini", min_length=1)
@@ -183,6 +185,11 @@ class Settings(BaseSettings):
     # unset = the main model (latency, D-0109).
     llm_fast_model: str | None = None
     llm_openai_fast_model: str | None = None
+    llm_anthropic_model: str = Field(default="claude-opus-5-6", min_length=1)
+    llm_anthropic_fast_model: str | None = None
+    # Unset = not sent (models without effort support, e.g. Haiku 4.5).
+    llm_anthropic_effort: Literal["low", "medium", "high", "xhigh", "max"] | None = "low"
+    anthropic_base_url: str = Field(default="https://api.anthropic.com", min_length=1)
     llm_timeout_s: float = Field(default=60, gt=0)
     llm_max_tokens: int = Field(default=1024, gt=0)
     # Conversation memory (FR-AGT-09): last N turns verbatim + rolling summary of older ones,
@@ -197,6 +204,8 @@ class Settings(BaseSettings):
     agent_hyde: bool = True
     # D-0111: evidence check by rerank score per sub-question (no LLM call); starting value.
     agent_judge_min_score: float = Field(default=0.3, ge=0, le=1)
+    # D-0167: passages with a lower rerank score are not sent to the answer LLM; 0 = off.
+    agent_min_chunk_score: float = Field(default=0.3, ge=0, le=1)
 
     @property
     def gdrive_enabled(self) -> bool:
@@ -217,6 +226,9 @@ class Settings(BaseSettings):
         "gdrive_redirect_uri",
         "gdrive_token_key",
         "openai_api_key",
+        "anthropic_api_key",
+        "llm_anthropic_fast_model",
+        "llm_anthropic_effort",
         "cohere_api_key",
         mode="before",
     )
@@ -249,6 +261,8 @@ class Settings(BaseSettings):
     def _openai_llm_has_key(self) -> Self:
         if self.llm_provider == "openai" and self.openai_api_key is None:
             raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai")
+        if self.llm_provider == "anthropic" and self.anthropic_api_key is None:
+            raise ValueError("ANTHROPIC_API_KEY is required when LLM_PROVIDER=anthropic")
         return self
 
     @model_validator(mode="after")

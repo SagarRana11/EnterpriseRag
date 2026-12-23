@@ -10,12 +10,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.modules.access.service import get_access
 from app.modules.auth import service as auth
 from app.modules.auth.schemas import CurrentUser
 from app.modules.conversation.schemas import TurnReview
 from app.modules.conversation.service import ConversationNotFound
 from app.modules.evaluation import api
-from tests.unit.access_fakes import TENANT, user
+from tests.unit.access_fakes import TENANT, AccessWorld, user
 from tests.unit.evaluation_fakes import FakeEvalRepo
 
 DEPT = uuid.uuid4()
@@ -71,11 +72,13 @@ class Ctx:
         self.owner, self.other, self.admin = user(), user(), user("admin")
         self.caller = self.owner
         self.repo = FakeEvalRepo()
+        self.world = AccessWorld()
         self.convs = FakeConversations(self.owner)
         app = FastAPI()
         app.include_router(api.router)
         app.include_router(api.feedback_router)
         app.dependency_overrides[auth.require_user] = lambda: self.caller
+        app.dependency_overrides[get_access] = lambda: self.world.service
         app.dependency_overrides[api.get_repo] = lambda: self.repo
         app.dependency_overrides[api.get_conversations] = lambda: self.convs
         self.client = TestClient(app)
@@ -127,7 +130,28 @@ def test_ac_evl_09_promotion_creates_draft_from_turn(ctx: Ctx) -> None:
     assert ctx.client.post(f"/admin/eval/feedback/{uuid.uuid4()}/promote").status_code == 404
 
 
+def test_ac_evl_13_reviewer_reads_one_answer_audited_and_sees_promoted(ctx: Ctx) -> None:
+    one = f"/admin/eval/feedback/{ctx.convs.msg}"
+    ctx.caller = ctx.admin
+    assert ctx.client.get(one).status_code == 404  # not a thumbs-down: not readable here
+    ctx.caller = ctx.owner
+    ctx.client.put(ctx.url(), json={"rating": "down"})
+    ctx.caller = ctx.admin
+    (row,) = ctx.client.get("/admin/eval/feedback").json()
+    assert (row["conversation_id"], row["promoted"]) == (str(ctx.convs.conv), False)
+    assert "answer" not in row and "question" not in row
+    assert "admin_chat_read" not in ctx.world.audit.kinds()
+    got = ctx.client.get(one).json()
+    assert (got["question"], got["answer"]) == ("How often is EDD reviewed?", "Every 6 months [1]")
+    assert ctx.world.audit.kinds().count("admin_chat_read") == 1  # FR-ACC-18
+    assert ctx.client.post(f"{one}/promote").status_code == 201
+    assert ctx.client.get("/admin/eval/feedback").json()[0]["promoted"] is True
+    assert ctx.client.get(one).json()["promoted"] is True
+    assert ctx.client.get(f"/admin/eval/feedback/{uuid.uuid4()}").status_code == 404
+
+
 def test_evl_security_promotion_and_list_super_admin_only(ctx: Ctx) -> None:
+    assert ctx.client.get(f"/admin/eval/feedback/{ctx.convs.msg}").status_code == 403
     assert ctx.client.get("/admin/eval/feedback").status_code == 403
     assert ctx.client.post(f"/admin/eval/feedback/{ctx.convs.msg}/promote").status_code == 403
 

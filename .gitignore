@@ -20,3 +20,7 @@ __pycache__/
 .ruff_cache/
 docker-compose.override.yml
 .archify
+
+docs/loans-credit-real
+docs/rbi-loans-credit
+docs/loans-credit

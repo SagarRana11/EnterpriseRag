@@ -22,12 +22,15 @@ from app.modules.evaluation.schemas import (
     DraftEdit,
     DraftOut,
     DraftStatus,
+    FeedbackDetail,
     FeedbackOut,
+    FeedbackQueueItem,
     GoldenEvidence,
     GoldenItemIn,
     GoldenSetOut,
     MetricValue,
     ResultOut,
+    RunListItem,
     RunOut,
     RunStatus,
 )
@@ -207,6 +210,16 @@ async def get_run(repo: EvaluationRepository, tenant_id: uuid.UUID, run_id: uuid
     return run
 
 
+async def list_runs(
+    repo: EvaluationRepository, tenant_id: uuid.UUID, limit: int = 100
+) -> list[RunListItem]:
+    """FR-EVL-21: newest first."""
+    return [
+        RunListItem(**run_out(r).model_dump(), golden_set=g.name, golden_version=g.version)
+        for r, g in await repo.runs(tenant_id, limit)
+    ]
+
+
 async def run_results(
     repo: EvaluationRepository, tenant_id: uuid.UUID, run_id: uuid.UUID
 ) -> list[ResultOut]:
@@ -363,12 +376,36 @@ async def promote_feedback(
     return draft_out(draft)
 
 
+def _queue_item(row: Feedback, promoted: set[str]) -> FeedbackQueueItem:
+    return FeedbackQueueItem(
+        **_feedback_out(row.message_id, row).model_dump(),
+        conversation_id=row.conversation_id,
+        promoted=str(row.message_id) in promoted,
+    )
+
+
 async def recent_thumbs_down(
     repo: EvaluationRepository, tenant_id: uuid.UUID, limit: int = 100
-) -> list[FeedbackOut]:
-    return [
-        _feedback_out(f.message_id, f) for f in await repo.recent_feedback(tenant_id, -1, limit)
-    ]
+) -> list[FeedbackQueueItem]:
+    rows = await repo.recent_feedback(tenant_id, -1, limit)
+    promoted = await repo.promoted(tenant_id, [f.message_id for f in rows])
+    return [_queue_item(f, promoted) for f in rows]
+
+
+async def feedback_detail(
+    repo: EvaluationRepository,
+    conversations: ConversationService,
+    admin: CurrentUser,
+    message_id: uuid.UUID,
+) -> FeedbackDetail:
+    """FR-EVL-22: the question and answer of a thumbs-down message, so a reviewer reads it before
+    promoting. Any other message is not found. The route audits the read (FR-ACC-18)."""
+    turns = await conversations.review_turns(admin.tenant_id, [message_id], limit=1)
+    down = next((f for f in await repo.message_feedback(message_id) if f.rating < 0), None)
+    if not turns or down is None:
+        raise DraftNotFound(str(message_id))
+    item = _queue_item(down, await repo.promoted(admin.tenant_id, [message_id]))
+    return FeedbackDetail(**item.model_dump(), question=turns[0].question, answer=turns[0].answer)
 
 
 # --- Drafts (FR-EVL-16, FR-EVL-17; MD-10: the only writers of draft status) ----------------
@@ -416,6 +453,17 @@ async def list_drafts(
         raise DraftForbidden("drafts are for Super Admins and Dept Admins")
     rows = await repo.drafts(user.tenant_id, status, None if managed is None else list(managed))
     return [draft_out(d) for d in rows]
+
+
+async def golden_set_names(
+    repo: EvaluationRepository, access: AccessService, user: CurrentUser
+) -> list[str]:
+    """FR-EVL-23: names only, so a draft reviewer picks an existing set (FR-EVL-17) without
+    reading golden items or runs."""
+    managed = await managed_departments(access, user)
+    if managed is not None and not managed:
+        raise DraftForbidden("drafts are for Super Admins and Dept Admins")
+    return sorted({s.name for s, _ in await repo.sets(user.tenant_id)})
 
 
 def _edited(draft: Draft, edit: DraftEdit | None) -> GoldenItemIn:

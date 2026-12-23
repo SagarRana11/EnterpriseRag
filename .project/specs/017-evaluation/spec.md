@@ -47,6 +47,9 @@ fintech-eval measures retrieval only: whether the right chunk was found. Nothing
 - FR-EVL-18: Feedback: a chat user sets or changes a thumbs up or down on an assistant message in their own conversation. There is one rating per user and message. Rating someone else's message is 404.
 - FR-EVL-19: A Super Admin promotes a thumbs-down message to a draft. The question is the user turn, the proposed answer is the assistant answer, and the evidence is the stored citations. It then follows FR-EVL-17.
 - FR-EVL-20: fintech-eval `answers` command: starts a run through the API, polls until done, writes the answer metrics into `reports/latest.*` and, with `--gate`, applies FR-EVL-12 against the run id stored in its baseline.
+- FR-EVL-21: A Super Admin lists the tenant's runs, newest first, each with its status, summary, golden-set name and version (amendment 2026-12-23, D-0165).
+- FR-EVL-22: The thumbs-down queue shows each message's conversation and whether it already has a draft. A Super Admin reads the question and answer of one thumbs-down message at a time, and each read is audited like any other admin chat read (FR-ACC-18) (D-0165).
+- FR-EVL-23: Whoever may review drafts (FR-EVL-17) lists the names of golden sets, without their items or runs, to choose where an approved draft goes (D-0165).
 
 ## Non-functional requirements
 - NFR-EVL-01: Online evaluation adds no work to the chat request path. Sampling and judging run only in the worker.
@@ -102,6 +105,9 @@ fintech-eval measures retrieval only: whether the right chunk was found. Nothing
 - AC-EVL-09: Feedback is set, changed and read back by the owner. Another user gets 404. Promotion creates a draft with the question, answer and citations.
 - AC-EVL-10: A live run on the indexed fintech-eval corpus finishes, the Langfuse experiment shows per-item scores, and fintech-eval `answers --gate` reads the result.
 - AC-EVL-11: Judge agreement on the 20 hand-labelled answers is measured and recorded (NFR-EVL-03).
+- AC-EVL-12: Runs are listed newest first with golden-set name and version. Another tenant sees none, and a non-admin gets 403.
+- AC-EVL-13: The queue carries no question or answer text. Reading one message returns both and writes one `admin_chat_read` audit event. A message without a thumbs-down is 404. After promotion the message shows as promoted.
+- AC-EVL-14: A Super Admin and a Dept Admin get the golden-set names. Other users get 403.
 
 ## Dependencies
 - Specs 008/009 (agent `run_turn`, `Outcome`, citations), 013 (access scope), 004/016 (indexed chunks), 007 (Langfuse tracing).

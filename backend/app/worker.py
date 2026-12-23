@@ -75,7 +75,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
         ),
     )
     llm, fast = build_llm(settings), build_fast_llm(settings)
-    cloud = settings.llm_provider == "openai"  # BR-AGT-06: a provider sees redacted text only
+    cloud = settings.llm_provider != "local"  # BR-AGT-06: a provider sees redacted text only
     ctx["eval_closers"] = [reranker.aclose, llm.aclose, *([fast.aclose] if fast else [])]
     ctx["eval_agent"] = AgentService(
         RedactingLLM(llm, redactor) if cloud else llm,
@@ -91,6 +91,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
         ),
         final_k=settings.retrieval_final_k,
         fast_llm=(RedactingLLM(fast, redactor) if cloud else fast) if fast else None,
+        min_score=settings.agent_min_chunk_score,
     )
     ctx["eval_judge"] = build_judge(settings)
     ctx["eval_sink"] = build_sink(settings)  # FR-EVL-13

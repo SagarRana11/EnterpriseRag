@@ -27,7 +27,7 @@ from app.modules.agent.schemas import (
     TurnInput,
 )
 from app.modules.agent.stream_filter import AnswerFilter
-from app.modules.guardrails.schemas import ChunkIn, OutputDecision, RailDecision, TurnContext
+from app.modules.guardrails.schemas import OutputDecision, RailDecision, TurnContext
 from app.modules.retrieval.schemas import Hit, SearchFilters, SearchResult
 from app.modules.retrieval.service import SearchUnavailable
 
@@ -189,8 +189,6 @@ class Guard(Protocol):
         self, ctx: TurnContext, text: str, previous_user_turns: Sequence[str] = ()
     ) -> RailDecision: ...
 
-    async def check_chunks(self, ctx: TurnContext, chunks: Sequence[ChunkIn]) -> list[int]: ...
-
     async def check_output(self, ctx: TurnContext, text: str) -> OutputDecision: ...
 
 
@@ -198,13 +196,10 @@ def turn_context(turn: TurnInput) -> TurnContext:
     return TurnContext(turn.tenant_id, turn.user_id, turn.conversation_id)
 
 
-async def _screen(guard: Guard | None, turn: TurnInput, hits: list[Hit]) -> list[Hit]:
-    """FR-GRD-05, BR-GRD-03: flagged chunks leave the context; the turn goes on."""
-    if guard is None or not hits:
-        return hits
-    chunks = [ChunkIn(text=h.text, document_id=h.citation.document_id) for h in hits]
-    kept = await guard.check_chunks(turn_context(turn), chunks)
-    return [hits[i] for i in kept]
+def _relevant(hits: Sequence[Hit], min_score: float) -> list[Hit]:
+    """D-0167: only passages the reranker scored at `min_score` or more reach the LLM. A hit
+    without a rerank score (reranker down) is kept: RRF scores are on another scale."""
+    return [h for h in hits if h.scores.rerank is None or h.scores.rerank >= min_score]
 
 
 def build_graph(
@@ -215,6 +210,7 @@ def build_graph(
     final_k: int = 8,
     fast_llm: LLM | None = None,
     guard: Guard | None = None,
+    min_score: float = 0.0,
 ) -> Any:
     l2 = l2 or L2Params(enabled=False)
     ctl = fast_llm or llm  # control calls (route, plan, enhance, judge); answers use `llm`
@@ -308,13 +304,16 @@ def build_graph(
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
-        hits = await _screen(guard, state["turn"], result.hits)
+        # D-0166: no injection check here; documents are scanned at ingestion only.
+        hits = _relevant(result.hits, min_score)
         _trace(
             "retrieve",
             loop=0,
             queries=[state["query"] or state["turn"].message],
             hyde_count=0,
             hits=_hits_view(hits),
+            below_min_score=len(result.hits) - len(hits),
+            min_score=min_score,
             degraded=list(result.degraded),
             full_hits=hits,
         )
@@ -331,6 +330,10 @@ def build_graph(
     async def answer(state: State) -> State:
         _emit(StepEvent(name="answering"))
         turn, hits = state["turn"], state["hits"]
+        if not hits:  # weak passages only, and the retry could not be reformulated
+            _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
+            _trace("answer", outcome=Outcome.NO_INFO.value, cited=[])
+            return {"outcome": Outcome.NO_INFO, "answer": prompts.NO_INFO_TEXT}
         passages = [(i, h.citation.title, h.text) for i, h in enumerate(hits, start=1)]
         system = prompts.ANSWER_SYSTEM
         if state.get("insufficient"):  # BR-AGL-02, D-0108: allow a partial answer
@@ -461,7 +464,7 @@ def build_graph(
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
-        fresh = await _screen(guard, state["turn"], result.hits)
+        fresh = _relevant(result.hits, min_score)
         hits = _merge(state.get("hits", []), fresh, final_k)
         degraded = [*state.get("degraded", []), *result.degraded]
         _trace(
@@ -470,9 +473,13 @@ def build_graph(
             queries=list(state.get("queries", [])),
             hyde_count=len(state.get("hyde", [])),
             hits=_hits_view(hits),
+            below_min_score=len(result.hits) - len(fresh),
+            min_score=min_score,
             degraded=list(result.degraded),
             full_hits=hits,
         )
+        if not hits and result.hits and state.get("loops", 0) < l2.max_retries:
+            return {"hits": [], "degraded": degraded}  # only weak passages: let the retry run
         if not hits:
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             return {

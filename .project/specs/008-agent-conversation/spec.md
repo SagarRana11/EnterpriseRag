@@ -23,7 +23,7 @@ Query enhancement (expand, HyDE), planning, decomposition, evidence evaluation, 
 - FR-AGT-02: Each turn is classified into `small_talk`, `knowledge`, `follow_up` or `out_of_scope` by a structured LLM call using the message plus memory.
 - FR-AGT-03: `small_talk` replies without retrieval; `out_of_scope` replies with a fixed polite decline.
 - FR-AGT-04: `follow_up` and `knowledge` messages are rewritten into one standalone query using recent turns and the summary before retrieval.
-- FR-AGT-05: Retrieval calls `retrieval.service.search` once with the standalone query; top 8 hits form numbered context.
+- FR-AGT-05: Retrieval calls `retrieval.service.search` once with the standalone query; top 8 hits with a rerank score of at least `AGENT_MIN_CHUNK_SCORE` (default 0.4, D-0167) form numbered context; without rerank scores all 8 are used.
 - FR-AGT-06: The LLM cites context as `[n]` internally; cited hits are stored as citations (document, title, version, page/section, retrieval score, chunk text) on the assistant message and in the turn's Langfuse trace. `[n]` markers are stripped from the text streamed to and stored for the user; citations never reach the user (D-0101).
 - FR-AGT-12: `GET /admin/conversations/{id}/messages/{mid}/citations` (Admin only) returns the stored citations with the retrieved chunk text for review.
 - FR-AGT-07: Each knowledge answer carries an outcome `answered`, `partial`, `no_info`, `conflicting` or `retrieval_unavailable`, with wording rules per BR-AGT-01..04.

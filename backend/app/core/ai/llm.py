@@ -1,7 +1,8 @@
 """Chat LLM port and adapters (FR-AGT-01, NFR-AGT-03, C-ARCH-3).
 
 `LLM_PROVIDER=local` talks to Ollama's native `/api/chat` (default `qwen2.5:7b-instruct`,
-D-0102, D-0108); `openai` uses the OpenAI chat API with a key. Transport and provider errors
+D-0102, D-0108); `openai` uses the OpenAI chat API with a key; `anthropic` uses the Anthropic
+Messages API with a key (D-0168). Transport and provider errors
 raise `LLMUnavailable` with a safe message, because provider errors may echo the prompt.
 Output that does not match the requested schema raises `LLMBadOutput`.
 """
@@ -75,6 +76,7 @@ def parse_json[M: BaseModel](text: str, schema: type[M]) -> M:
 class _TracedLLM:
     _model: str
     _max_tokens: int
+    _sampling: dict[str, Any] = {"temperature": 0}  # noqa: RUF012
 
     @property
     def model(self) -> str:
@@ -95,7 +97,7 @@ class _TracedLLM:
             input=self._payload(messages),
             model_parameters={
                 "max_tokens": max_tokens or self._max_tokens,
-                "temperature": 0,
+                **self._sampling,
                 **params,
             },
         )
@@ -304,15 +306,163 @@ class OllamaLLM(_TracedLLM):
                 gen.update(output="".join(parts))
 
 
-def build_llm(settings: Settings) -> OllamaLLM | OpenAICompatLLM:
+class AnthropicLLM(_TracedLLM):
+    """Anthropic Messages API (`LLM_PROVIDER=anthropic`, D-0168) over httpx: system messages go
+    to the top-level `system` field; streaming reads `content_block_delta` SSE events.
+
+    Current Claude models reject `temperature` and always think; thinking counts towards
+    `max_tokens`, so THINKING_TOKENS is added to the caller's answer cap."""
+
+    VERSION = "2023-06-01"
+    THINKING_TOKENS = 4096
+
+    def __init__(
+        self,
+        settings: Settings,
+        http_client: httpx.AsyncClient | None = None,
+        model: str | None = None,
+    ) -> None:
+        key = settings.anthropic_api_key
+        self._model = model or settings.llm_anthropic_model
+        self._max_tokens = settings.llm_max_tokens
+        self._effort = settings.llm_anthropic_effort
+        self._sampling = {"effort": self._effort} if self._effort else {}
+        self._url = settings.anthropic_base_url.rstrip("/") + "/v1/messages"
+        self._headers = {
+            "x-api-key": key.get_secret_value() if key else "",
+            "anthropic-version": self.VERSION,
+            "content-type": "application/json",
+        }
+        self._client = http_client or httpx.AsyncClient(timeout=settings.llm_timeout_s)
+
+    async def aclose(self) -> None:
+        await self._client.aclose()
+
+    def _body(self, messages: Sequence[ChatMessage], max_tokens: int | None) -> dict[str, Any]:
+        system = "\n\n".join(m.content for m in messages if m.role == "system")
+        turns = [{"role": m.role, "content": m.content} for m in messages if m.role != "system"]
+        while turns and turns[0]["role"] != "user":  # the API needs a user turn first
+            turns.pop(0)
+        if not turns:
+            system, turns = "", [{"role": "user", "content": system}]
+        body: dict[str, Any] = {
+            "model": self._model,
+            "messages": turns,
+            "max_tokens": (max_tokens or self._max_tokens) + self.THINKING_TOKENS,
+        }
+        if self._effort:
+            body["output_config"] = {"effort": self._effort}
+        if system:
+            body["system"] = system
+        return body
+
+    @staticmethod
+    def _usage_anthropic(step: tracing.Step, usage: dict[str, Any] | None) -> None:
+        if usage:
+            step.update(
+                usage_details={
+                    "input": int(usage.get("input_tokens") or 0),
+                    "output": int(usage.get("output_tokens") or 0),
+                }
+            )
+
+    async def _chat(self, gen: tracing.Step, body: dict[str, Any]) -> str:
+        try:
+            resp = await self._client.post(self._url, json=body, headers=self._headers)
+            resp.raise_for_status()
+            data = resp.json()
+            if data.get("stop_reason") == "refusal":
+                raise ValueError("anthropic refusal")
+            text = "".join(
+                str(b.get("text") or "") for b in data["content"] if b.get("type") == "text"
+            )
+        except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            gen.update(level="ERROR", status_message=type(exc).__name__)
+            raise LLMUnavailable from None
+        gen.update(output=text)
+        self._usage_anthropic(gen, data.get("usage"))
+        return text
+
+    async def complete(self, messages: Sequence[ChatMessage], max_tokens: int | None = None) -> str:
+        with self._generation("llm.complete", messages, max_tokens) as gen:
+            return await self._chat(gen, self._body(messages, max_tokens))
+
+    async def complete_json[M: BaseModel](
+        self, messages: Sequence[ChatMessage], schema: type[M], max_tokens: int | None = None
+    ) -> M:
+        msgs = [ChatMessage("system", json_instruction(schema)), *messages]
+        with self._generation(f"llm.json.{schema.__name__}", msgs, max_tokens) as gen:
+            text = await self._chat(gen, self._body(msgs, max_tokens))
+            try:
+                return parse_json(_strip_fence(text), schema)
+            except LLMBadOutput:
+                gen.update(level="WARNING", status_message="output does not match schema")
+                raise
+
+    async def stream(
+        self, messages: Sequence[ChatMessage], max_tokens: int | None = None
+    ) -> AsyncIterator[str]:
+        with self._generation("llm.stream", messages, max_tokens, stream=True) as gen:
+            parts: list[str] = []
+            body = {**self._body(messages, max_tokens), "stream": True}
+            usage: dict[str, Any] = {}
+            try:
+                async with self._client.stream(
+                    "POST", self._url, json=body, headers=self._headers
+                ) as resp:
+                    resp.raise_for_status()
+                    async for line in resp.aiter_lines():
+                        if not line.startswith("data:"):
+                            continue
+                        data = json.loads(line[5:].strip())
+                        kind = data.get("type")
+                        if kind == "error":
+                            raise ValueError("anthropic stream error")
+                        if kind == "message_start":
+                            usage.update((data.get("message") or {}).get("usage") or {})
+                        elif kind == "message_delta":
+                            usage.update(data.get("usage") or {})
+                            if (data.get("delta") or {}).get("stop_reason") == "refusal":
+                                raise ValueError("anthropic refusal")
+                        elif kind == "content_block_delta":
+                            piece = (data.get("delta") or {}).get("text") or ""
+                            if piece:
+                                parts.append(piece)
+                                yield piece
+                self._usage_anthropic(gen, usage)
+            except (httpx.HTTPError, ValueError) as exc:
+                gen.update(level="ERROR", status_message=type(exc).__name__, output="".join(parts))
+                raise LLMUnavailable from None
+            finally:
+                gen.update(output="".join(parts))
+
+
+def _strip_fence(text: str) -> str:
+    """Claude may wrap JSON in a ```json fence; drop it before parsing."""
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.split("\n", 1)[1] if "\n" in t else ""
+        t = t.rsplit("```", 1)[0]
+    return t
+
+
+type AnyLLM = OllamaLLM | OpenAICompatLLM | AnthropicLLM
+
+
+def build_llm(settings: Settings) -> AnyLLM:
     if settings.llm_provider == "openai":
         return OpenAICompatLLM(settings)
+    if settings.llm_provider == "anthropic":
+        return AnthropicLLM(settings)
     return OllamaLLM(settings)
 
 
-def build_fast_llm(settings: Settings) -> OllamaLLM | OpenAICompatLLM | None:
+def build_fast_llm(settings: Settings) -> AnyLLM | None:
     """The agent's control-call model (D-0109); None when unset, so callers use the main one."""
     if settings.llm_provider == "openai":
         model = settings.llm_openai_fast_model
         return OpenAICompatLLM(settings, model=model) if model else None
+    if settings.llm_provider == "anthropic":
+        model = settings.llm_anthropic_fast_model
+        return AnthropicLLM(settings, model=model) if model else None
     return OllamaLLM(settings, model=settings.llm_fast_model) if settings.llm_fast_model else None

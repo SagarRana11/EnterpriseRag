@@ -278,7 +278,7 @@ def test_fr_evl_03_start_run_enqueues_and_returns_pending(ctx: Ctx) -> None:
     body = r.json()
     assert (body["status"], body["label"]) == ("pending", "b1")
     assert ctx.queue.jobs == [(jobs.RUN_JOB, body["id"], str(TENANT), f"eval-run:{body['id']}")]
-    stored = ctx.repo.runs[uuid.UUID(body["id"])]
+    stored = ctx.repo.runs_by_id[uuid.UUID(body["id"])]
     assert str(fin) in str(stored.scope)
     # BR-EVL-03: naming departments is a cross-department read, audited at start.
     assert "cross_department_search" in ctx.world.audit.kinds()
@@ -297,8 +297,21 @@ def test_fr_evl_03_unknown_set_404_unknown_run_404_and_bad_department_403(ctx: C
     assert r.status_code == 403 and ctx.queue.jobs == []
 
 
+def test_ac_evl_12_runs_listed_newest_first_with_golden_set_and_tenant_only(ctx: Ctx) -> None:
+    for label in ("first", "second"):
+        body = {"golden_set": "fintech-risk-golden", "label": label}
+        assert ctx.client.post("/admin/eval/runs", json=body).status_code == 202
+    listed = ctx.client.get("/admin/eval/runs").json()
+    assert [r["label"] for r in listed] == ["second", "first"]
+    assert (listed[0]["golden_set"], listed[0]["golden_version"]) == ("fintech-risk-golden", 1)
+    assert len(ctx.client.get("/admin/eval/runs", params={"limit": 1}).json()) == 1
+    ctx.caller = user("admin", tenant_id=uuid.uuid4())
+    assert ctx.client.get("/admin/eval/runs").json() == []
+
+
 def test_evl_security_run_routes_super_admin_only(ctx: Ctx) -> None:
     ctx.caller = user("user")
+    assert ctx.client.get("/admin/eval/runs").status_code == 403
     assert ctx.client.post("/admin/eval/runs", json={"golden_set": "x"}).status_code == 403
     assert ctx.client.get(f"/admin/eval/runs/{uuid.uuid4()}").status_code == 403
 
@@ -313,7 +326,7 @@ def test_evl_run_of_other_tenant_is_404(ctx: Ctx) -> None:
         status="pending",
         started_by=uuid.uuid4(),
     )
-    ctx.repo.runs[other.id] = other
+    ctx.repo.runs_by_id[other.id] = other
     assert ctx.client.get(f"/admin/eval/runs/{other.id}").status_code == 404
 
 

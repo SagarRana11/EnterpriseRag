@@ -24,7 +24,6 @@ from app.modules.guardrails import telemetry
 from app.modules.guardrails.models import SecurityEvent
 from app.modules.guardrails.repository import SqlSecurityEventRepository
 from app.modules.guardrails.schemas import (
-    ChunkIn,
     EventFilter,
     OutputDecision,
     Rail,
@@ -174,43 +173,6 @@ class GuardrailsService:
         if verdict.hit:
             await self._record(ctx, Rail.TOPIC, Verdict.BLOCK, f"topic={verdict.topic}", text)
         return verdict.hit
-
-    # --- Retrieval (FR-GRD-05, BR-GRD-03) -----------------------------------------------------
-    async def check_chunks(self, ctx: TurnContext, chunks: Sequence[ChunkIn]) -> list[int]:
-        """Indices of the chunks that may enter the prompt."""
-        if not chunks:
-            return []
-        with telemetry.measure(Rail.RETRIEVAL_INJECTION) as m:
-            try:
-                verdicts = await self._run(
-                    lambda: self._injection.classify([c.text for c in chunks])
-                )
-            except Exception:
-                log.exception("retrieval injection rail failed")
-                verdicts = None
-            if verdicts is not None:
-                hits = sum(v.hit for v in verdicts)
-                m.verdict = "drop" if hits else "pass"
-        if verdicts is None:  # BR-GRD-01: fail closed, no chunk enters the prompt
-            await self._record(ctx, Rail.RETRIEVAL_INJECTION, Verdict.DROP, "rail error", None)
-            return []
-        kept: list[int] = []
-        dropped: list[SecurityEvent] = []
-        for i, (chunk, verdict) in enumerate(zip(chunks, verdicts, strict=True)):
-            if not verdict.hit:
-                kept.append(i)
-                continue
-            refs = {
-                "document_id": str(chunk.document_id) if chunk.document_id else None,
-                "version_id": str(chunk.version_id) if chunk.version_id else None,
-                "chunk_id": chunk.chunk_id,
-            }
-            reason = f"{verdict.rule} score={verdict.score:.2f}"
-            dropped.append(
-                await self._event(ctx, Rail.RETRIEVAL_INJECTION, Verdict.DROP, reason, None, refs)
-            )
-        await self._save(dropped)
-        return kept
 
     # --- Output (FR-GRD-06, FR-GRD-07) --------------------------------------------------------
     async def check_output(self, ctx: TurnContext, text: str) -> OutputDecision:

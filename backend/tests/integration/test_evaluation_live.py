@@ -88,6 +88,13 @@ def test_ac_evl_02_06_run_stores_results_resumes_without_duplicates(settings: Se
                 assert len(out) == 59 and len({o.item_key for o in out}) == 59
                 with pytest.raises(service.RunNotFound):
                     await service.get_run(repo, uuid.uuid4(), run_id)
+                (listed,) = await service.list_runs(repo, TENANT)  # AC-EVL-12
+                assert (listed.id, listed.golden_set, listed.golden_version) == (
+                    run_id,
+                    "fintech-risk-golden",
+                    1,
+                )
+                assert await service.list_runs(repo, uuid.uuid4()) == []
         finally:
             await engine.dispose()
 
@@ -163,7 +170,11 @@ def test_ac_evl_09_08_feedback_promotion_and_draft_approval(settings: Settings) 
                 await service.set_feedback(repo, owner, conv, ans, "up")
                 fb = await service.set_feedback(repo, owner, conv, ans, "down")
                 assert fb.rating == "down" and len(await repo.message_feedback(ans)) == 1
+                (queued,) = await service.recent_thumbs_down(repo, TENANT)  # AC-EVL-13
+                assert (queued.conversation_id, queued.promoted) == (conv, False)
                 draft = await service.promote_feedback(repo, convs, admin, ans)
+                detail = await service.feedback_detail(repo, convs, admin, ans)
+                assert (detail.answer, detail.promoted) == ("Every 6 months", True)
                 assert (draft.question, draft.department_id) == ("How often is EDD reviewed?", dept)
                 decision = DraftDecision.model_validate(
                     {

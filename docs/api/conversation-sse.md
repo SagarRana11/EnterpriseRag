@@ -79,12 +79,14 @@ Sent only when the caller's role is `admin`; never persisted. `Hit` is
 | `rewrite` | `{query, rewritten: bool}` |
 | `plan` | `{subquestions: string[]}` or `{fallback: "l1"}` |
 | `enhance` | `{lanes: [{subquestion, expansions: string[], hyde: string\|null}], hyde_dropped}` or `{fallback: "l1"}` |
-| `retrieve` | L1 search: `{loop: 0, queries, hyde_count: 0, hits: Hit[], degraded}` or `{error}` |
-| `retrieve_many` | L2 merged search (all queries fused; no per-lane hits): `{loop, queries, hyde_count, hits: Hit[], degraded}` or `{loop, error}` |
+| `retrieve` | L1 search: `{loop: 0, queries, hyde_count: 0, hits: Hit[], below_min_score, min_score, degraded}` or `{error}` |
+| `retrieve_many` | L2 merged search (all queries fused; no per-lane hits): `{loop, queries, hyde_count, hits: Hit[], below_min_score, min_score, degraded}` or `{loop, error}` |
 | `evaluate` | `{loop, sufficient, missing: string[]}` or `{loop, error}` |
 | `reformulate` | `{loop, queries}` (loop counts from 1) |
 | `answer` | `{outcome, cited: number[]}` |
 | `small_talk`, `decline` | `{}` |
+
+`hits` are the passages sent to the LLM; `below_min_score` counts those left out for a rerank score under `min_score` (`AGENT_MIN_CHUNK_SCORE`, D-0167).
 
 ## Typical sequences
 

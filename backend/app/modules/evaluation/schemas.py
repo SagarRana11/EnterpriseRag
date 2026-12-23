@@ -104,6 +104,13 @@ class RunOut(BaseModel):
     finished_at: datetime | None
 
 
+class RunListItem(RunOut):
+    """FR-EVL-21: a run with the golden set it used."""
+
+    golden_set: str
+    golden_version: int
+
+
 class ResultOut(BaseModel):
     item_key: str
     type: str
@@ -123,6 +130,18 @@ class FeedbackOut(BaseModel):
     message_id: uuid.UUID
     rating: Literal["up", "down"] | None
     updated_at: datetime | None
+
+
+class FeedbackQueueItem(FeedbackOut):
+    """FR-EVL-22: ids only; the text is read one message at a time, because it is audited."""
+
+    conversation_id: uuid.UUID
+    promoted: bool
+
+
+class FeedbackDetail(FeedbackQueueItem):
+    question: str
+    answer: str
 
 
 class DraftStatus(enum.StrEnum):  # MD-10: written only by the draft transitions

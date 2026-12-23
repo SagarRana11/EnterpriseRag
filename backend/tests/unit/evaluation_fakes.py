@@ -18,7 +18,7 @@ class FakeEvalRepo:
     def __init__(self) -> None:
         self.golden: list[GoldenSet] = []
         self.golden_items: dict[uuid.UUID, list[GoldenItem]] = {}
-        self.runs: dict[uuid.UUID, EvalRun] = {}
+        self.runs_by_id: dict[uuid.UUID, EvalRun] = {}
         self.run_results: dict[uuid.UUID, list[EvalResult]] = {}
         self.commits = 0
         self.feedbacks: list[Feedback] = []
@@ -63,12 +63,18 @@ class FakeEvalRepo:
     async def add_run(self, run: EvalRun) -> None:
         run.id = run.id or uuid.uuid4()
         run.created_at = run.created_at or datetime.now(UTC)
-        self.runs[run.id] = run
+        self.runs_by_id[run.id] = run
         self.run_results.setdefault(run.id, [])
 
     async def get_run(self, tenant_id: uuid.UUID, run_id: uuid.UUID) -> EvalRun | None:
-        run = self.runs.get(run_id)
+        run = self.runs_by_id.get(run_id)
         return run if run is not None and run.tenant_id == tenant_id else None
+
+    async def runs(self, tenant_id: uuid.UUID, limit: int) -> list[tuple[EvalRun, GoldenSet]]:
+        sets = {s.id: s for s in self.golden}
+        rows = [r for r in self.runs_by_id.values() if r.tenant_id == tenant_id]
+        rows.sort(key=lambda r: r.created_at, reverse=True)
+        return [(r, sets[r.golden_set_id]) for r in rows[:limit]]
 
     async def results(self, run_id: uuid.UUID) -> list[EvalResult]:
         return list(self.run_results.get(run_id, []))
@@ -96,6 +102,14 @@ class FakeEvalRepo:
     ) -> list[Feedback]:
         rows = [f for f in self.feedbacks if f.tenant_id == tenant_id and f.rating == rating]
         return rows[::-1][:limit]
+
+    async def promoted(self, tenant_id: uuid.UUID, message_ids: list[uuid.UUID]) -> set[str]:
+        refs = {str(m) for m in message_ids}
+        return {
+            d.source_ref
+            for d in self.draft_rows
+            if d.tenant_id == tenant_id and d.source == "feedback" and d.source_ref in refs
+        }
 
     async def add(self, row: Feedback | Draft | OnlineScore) -> None:
         now = datetime.now(UTC)

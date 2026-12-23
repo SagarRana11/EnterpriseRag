@@ -18,7 +18,7 @@ class Rail(StrEnum):
     INPUT_INJECTION = "input_injection"
     CONVERSATION_INJECTION = "conversation_injection"
     TOPIC = "topic"
-    RETRIEVAL_INJECTION = "retrieval_injection"
+    RETRIEVAL_INJECTION = "retrieval_injection"  # no longer written (D-0166); stored events use it
     OUTPUT_PII = "output_pii"
     OUTPUT_TOXICITY = "output_toxicity"
     OUTPUT_PROMPT_LEAK = "output_prompt_leak"
@@ -28,7 +28,7 @@ class Rail(StrEnum):
 
 class Verdict(StrEnum):
     BLOCK = "block"  # turn ends with the refusal
-    DROP = "drop"  # retrieved chunk removed, turn continues
+    DROP = "drop"  # no longer written (D-0166); stored retrieval events use it
     ERROR = "error"  # rail failed and failed open (BR-GRD-01)
     AUDIT = "audit"  # allowed action recorded for review (FR-ACC-18)
     DENY = "deny"  # permission check refused the action (spec 013)
@@ -47,14 +47,6 @@ class TurnContext:
 class RailDecision:
     allowed: bool
     rail: Rail | None = None  # the rail that blocked
-
-
-@dataclass(frozen=True)
-class ChunkIn:
-    text: str
-    document_id: uuid.UUID | None = None
-    version_id: uuid.UUID | None = None
-    chunk_id: str | None = None
 
 
 @dataclass(frozen=True)

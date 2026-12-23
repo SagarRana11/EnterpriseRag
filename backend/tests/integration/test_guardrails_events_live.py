@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from alembic import command
 from app import main
-from app.modules.guardrails.schemas import ChunkIn, TurnContext
+from app.modules.guardrails.schemas import Rail, TurnContext, Verdict
 from app.modules.guardrails.service import GuardrailsService
 from tests.integration.access_live import tag_uploads
 from tests.integration.test_auth_schema_live import CFG
@@ -53,10 +53,17 @@ def test_ac_grd_08_events_listed_filtered_paged_and_tenant_scoped(client: TestCl
         assert not portal.call(svc.check_input, ctx, attack).allowed
     assert not portal.call(svc.check_input, other, attack).allowed
     doc = uuid.uuid4()
-    kept = portal.call(
-        svc.check_chunks, ctx, [ChunkIn("Leave is 24 days."), ChunkIn(attack, doc, None, "c-1")]
+    # D-0166: no longer written, but events stored before it must stay listable.
+    old = portal.call(
+        svc._event,
+        ctx,
+        Rail.RETRIEVAL_INJECTION,
+        Verdict.DROP,
+        "rail error",
+        None,
+        {"document_id": str(doc)},
     )
-    assert kept == [0]
+    portal.call(svc._save, [old])
 
     res = c.get("/admin/security-events")
     assert res.status_code == 200, res.text

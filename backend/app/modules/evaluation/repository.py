@@ -31,6 +31,7 @@ class EvaluationRepository(Protocol):
     async def items(self, set_id: uuid.UUID) -> list[GoldenItem]: ...
     async def add_run(self, run: EvalRun) -> None: ...
     async def get_run(self, tenant_id: uuid.UUID, run_id: uuid.UUID) -> EvalRun | None: ...
+    async def runs(self, tenant_id: uuid.UUID, limit: int) -> list[tuple[EvalRun, GoldenSet]]: ...
     async def results(self, run_id: uuid.UUID) -> list[EvalResult]: ...
     async def add_result(self, result: EvalResult) -> None: ...
     async def feedback(self, user_id: uuid.UUID, message_id: uuid.UUID) -> Feedback | None: ...
@@ -38,6 +39,7 @@ class EvaluationRepository(Protocol):
     async def recent_feedback(
         self, tenant_id: uuid.UUID, rating: int, limit: int
     ) -> list[Feedback]: ...
+    async def promoted(self, tenant_id: uuid.UUID, message_ids: list[uuid.UUID]) -> set[str]: ...
     async def add(self, row: Feedback | Draft | OnlineScore) -> None: ...
     async def drafts(
         self, tenant_id: uuid.UUID, status: str | None, department_ids: list[uuid.UUID] | None
@@ -105,6 +107,16 @@ class SqlEvaluationRepository:
         q = select(EvalRun).where(EvalRun.tenant_id == tenant_id, EvalRun.id == run_id)
         return (await self._s.scalars(q)).one_or_none()
 
+    async def runs(self, tenant_id: uuid.UUID, limit: int) -> list[tuple[EvalRun, GoldenSet]]:
+        q = (
+            select(EvalRun, GoldenSet)
+            .join(GoldenSet, GoldenSet.id == EvalRun.golden_set_id)
+            .where(EvalRun.tenant_id == tenant_id)
+            .order_by(EvalRun.created_at.desc(), EvalRun.id)
+            .limit(limit)
+        )
+        return [(r, g) for r, g in (await self._s.execute(q)).all()]
+
     async def results(self, run_id: uuid.UUID) -> list[EvalResult]:
         q = select(EvalResult).where(EvalResult.run_id == run_id).order_by(EvalResult.created_at)
         return list(await self._s.scalars(q))
@@ -135,6 +147,17 @@ class SqlEvaluationRepository:
             .limit(limit)
         )
         return list(await self._s.scalars(q))
+
+    async def promoted(self, tenant_id: uuid.UUID, message_ids: list[uuid.UUID]) -> set[str]:
+        """The given messages that already have a draft, as `source_ref` strings."""
+        if not message_ids:
+            return set()
+        q = select(Draft.source_ref).where(
+            Draft.tenant_id == tenant_id,
+            Draft.source == "feedback",
+            Draft.source_ref.in_([str(m) for m in message_ids]),
+        )
+        return {ref for ref in await self._s.scalars(q) if ref}
 
     async def add(self, row: Feedback | Draft | OnlineScore) -> None:
         self._s.add(row)

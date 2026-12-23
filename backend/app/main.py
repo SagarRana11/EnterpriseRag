@@ -130,11 +130,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Spec 008: chat LLM, agent and conversation (MD-5). BR-AGT-06: an external provider only
     # sees redacted text.
     llm = build_llm(settings)
-    agent_llm = RedactingLLM(llm, redactor) if settings.llm_provider == "openai" else llm
+    agent_llm = RedactingLLM(llm, redactor) if settings.llm_provider != "local" else llm
     fast_llm = build_fast_llm(settings)
     agent_fast_llm = (
         RedactingLLM(fast_llm, redactor)
-        if fast_llm is not None and settings.llm_provider == "openai"
+        if fast_llm is not None and settings.llm_provider != "local"
         else fast_llm
     )
     sessions = async_sessionmaker(app.state.db_engine, expire_on_commit=False)
@@ -208,6 +208,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             final_k=settings.retrieval_final_k,
             fast_llm=agent_fast_llm,
             guard=app.state.guardrails_service,
+            min_score=settings.agent_min_chunk_score,
         ),
         llm=agent_llm,
         settings=settings,

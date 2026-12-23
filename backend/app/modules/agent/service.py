@@ -39,9 +39,12 @@ class AgentService:
         final_k: int = 8,
         fast_llm: LLM | None = None,
         guard: Guard | None = None,
+        min_score: float = 0.0,
     ) -> None:
         self._guard = guard
-        self._graph = build_graph(llm, search, answer_max_tokens, l2, final_k, fast_llm, guard)
+        self._graph = build_graph(
+            llm, search, answer_max_tokens, l2, final_k, fast_llm, guard, min_score
+        )
 
     @staticmethod
     async def _input_gate(guard: Guard, turn: TurnInput) -> RailDecision:
