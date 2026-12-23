@@ -24,6 +24,22 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: store the raw answer with markers in a non-user-facing column and check resolution.
 - Owner/target: next conversation-schema change. Status: Open
 
+### TD-0067 Langfuse server 3.227 rejects SDK 5 score batches
+
+- Type: dependency Severity: medium Introduced: 2026-12-23 (D-0163)
+- Description: the backend uses langfuse SDK 5.3, which sends scores as an array to `POST /api/public/scores`; the self-hosted server (langfuse/langfuse:3.227.1) accepts only one object ("expected object, received array"). Experiment traces and dataset items land; per-item experiment scores and online trace scores (`online_faithfulness`, `online_citation_validity`) do not, and no dataset run is listed.
+- Impact: AC-EVL-10's "Langfuse experiment shows per-item scores" is not met; the scores live in Postgres (eval_results, eval_online_scores) and in the report, so gates and gauges still work.
+- Proposed fix: upgrade the Compose Langfuse web and worker images to 4.x (owner approval: infrastructure change with one-way Langfuse migrations), then replay run 8c7f585b with the repush script and confirm scores.
+- Owner/target: owner decision. Status: Open
+
+### TD-0068 Eval items have no per-item timeout
+
+- Type: design Severity: low Introduced: 2026-12-23 (Evaluator note)
+- Description: a hung agent turn or judge call blocks its eval run until the job timeout (`RUN_TIMEOUT_S`, 4 h); answered items keep their checkpoints.
+- Impact: a stuck local LLM delays a run by hours before the retry.
+- Proposed fix: wrap each item in `asyncio.timeout` (turn + 2 judge timeouts) and count a timeout as an item failure.
+- Owner/target: next evaluation change. Status: Open
+
 ### TD-0064 pip-audit ignores pillow CVE-2026-137940 (no fix released)
 
 - Type: security Severity: medium Introduced: 2026-12-23 (D-0155)
