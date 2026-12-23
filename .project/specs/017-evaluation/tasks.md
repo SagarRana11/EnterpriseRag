@@ -36,14 +36,14 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: evaluation/report.py; report route; config `EVAL_GATE_MAX_DROP`; tests
   - Verify: make verify
   - Evidence: tests/unit/test_evaluation_report.py (11 passed); D-0158; Evaluator G4 PASS round 2.
-- [!] Evaluation/live-run-agreement/005 Live run on fintech-eval corpus, fintech-eval `answers` command, judge agreement
+- [x] Evaluation/live-run-agreement/005 Live run on fintech-eval corpus, fintech-eval `answers` command, judge agreement
   - Covers: FR-EVL-20, NFR-EVL-03, AC-EVL-10, AC-EVL-11
   - Depends on: Evaluation/report-gate/004
   - Batch: B2
   - Seams: public `/admin/eval` API (fintech-eval, external repo)
   - Output: fintech-eval/evaluate.py `answers`; agreement set and result recorded in Evidence; docs/getting-started.md
   - Verify: fintech-eval `evaluate.py answers --gate`; Langfuse experiment visible
-  - Evidence: evaluate.py `answers` and judge_agreement.py with golden/judge-agreement.jsonl (20 items). AC-EVL-11: qwen2.5:7b-instruct agreement correctness 0.95, faithfulness 0.85, 0 errors (≥ 0.80, D-0162). AC-EVL-10: live run 8c7f585b on the re-indexed corpus, 59 items, 0 errors, faithfulness 0.627, correctness 0.732, citation_accuracy 0.528, refusal 0.848 (unanswerable 1.000), saved as baseline; `answers --gate` run 56ed3226 PASS (deltas −0.006/+0.006). Langfuse: first push timed out (logged, run done, FR-EVL-13), so the client got a 30 s timeout (D-0163, unit test); replay lands traces and dataset items, but the 3.227 server rejects SDK 5 score batches, so per-item scores are not in Langfuse (TD-0067, needs owner approval to upgrade the server). [!] Langfuse score part blocked on TD-0067.
+  - Evidence: evaluate.py `answers` and judge_agreement.py with golden/judge-agreement.jsonl (20 items). AC-EVL-11: qwen2.5:7b-instruct agreement correctness 0.95, faithfulness 0.85, 0 errors (≥ 0.80, D-0162). AC-EVL-10: live run 8c7f585b on the re-indexed corpus, 59 items, 0 errors, faithfulness 0.627, correctness 0.732, citation_accuracy 0.528, refusal 0.848 (unanswerable 1.000), saved as baseline; `answers --gate` run 56ed3226 PASS (deltas −0.006/+0.006). Langfuse: first push timed out (logged, run done, FR-EVL-13), so the client got a 30 s timeout (D-0163, unit test); replay lands traces and dataset items, but the 3.227 server rejects SDK 5 score batches, so per-item scores are not in Langfuse (TD-0067, needs owner approval to upgrade the server). Closed 2026-12-23 (D-0164): Compose Langfuse upgraded to 4.103.0; a push through `LangfuseSink` (experiment "v4 check", 3 items, correctness and refusal) lands with no 400: ClickHouse `scores` holds the 6 per-item scores and `events_core` the experiment (12 events). Langfuse v4 runs in events_only mode, so the old read APIs (`GET /api/public/scores`, dataset runs) return 404; check in the v4 UI (Experiments) or ClickHouse. The live answers run itself was not repeated after the upgrade (owner: not needed for the Langfuse check; the dev DB was wiped by integration tests).
 - [x] Evaluation/feedback/006 Thumbs feedback, conversation reads and promotion to draft
   - Covers: FR-EVL-18, FR-EVL-19, AC-EVL-09
   - Depends on: Evaluation/golden-sets/001
@@ -59,7 +59,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Seams: `conversation.service.list_recent_turns`; sweep plan/run (MD-8)
   - Output: evaluation/sweep.py; cron in worker.py; config `EVAL_ONLINE_SAMPLE_RATE`, `EVAL_ONLINE_SWEEP_MINUTES`; metrics; tests
   - Verify: make verify
-  - Evidence: tests/unit/test_evaluation_sweep.py (7 passed, incl. no evaluation import on the chat path); D-0159, D-0160; Evaluator G4 PASS round 2. Live: online scores are stored in Postgres; their Langfuse trace scores wait on TD-0067.
+  - Evidence: tests/unit/test_evaluation_sweep.py (7 passed, incl. no evaluation import on the chat path); D-0159, D-0160; Evaluator G4 PASS round 2. Live: online scores are stored in Postgres; their Langfuse trace scores land since the v4 upgrade (D-0164).
 - [x] Evaluation/synthetic-drafts/008 Synthetic draft generation, review and versioned append
   - Covers: FR-EVL-16, FR-EVL-17, AC-EVL-08
   - Depends on: Evaluation/golden-sets/001, Evaluation/checks-judge/002

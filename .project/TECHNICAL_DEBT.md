@@ -30,7 +30,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: the backend uses langfuse SDK 5.3, which sends scores as an array to `POST /api/public/scores`; the self-hosted server (langfuse/langfuse:3.227.1) accepts only one object ("expected object, received array"). Experiment traces and dataset items land; per-item experiment scores and online trace scores (`online_faithfulness`, `online_citation_validity`) do not, and no dataset run is listed.
 - Impact: AC-EVL-10's "Langfuse experiment shows per-item scores" is not met; the scores live in Postgres (eval_results, eval_online_scores) and in the report, so gates and gauges still work.
 - Proposed fix: upgrade the Compose Langfuse web and worker images to 4.x (owner approval: infrastructure change with one-way Langfuse migrations), then replay run 8c7f585b with the repush script and confirm scores.
-- Owner/target: owner decision. Status: Open
+- Owner/target: owner decision. Status: Resolved 2026-12-23 (D-0164: Langfuse 4.103.0; scores land, checked in ClickHouse)
 
 ### TD-0068 Eval items have no per-item timeout
 

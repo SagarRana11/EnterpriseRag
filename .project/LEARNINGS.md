@@ -176,3 +176,6 @@ Refs: spec 016, Chunking2/eval-table-check/003
 
 - 2026-12-23: One local Ollama serving embeddings, contextual chunking and the 7B judge at the same time made embeddings time out, so 2 documents ended `index failed` and the eval baseline fell (indexed 0.818). Lesson: don't run judge or answer evals while a re-ingest is running; check `index_status` for every document before saving a baseline. Also, the API seeds the golden set at startup, so migrate the DB before starting the API.
 Refs: spec 016 Chunking2/reindex-baseline/007, spec 017
+
+- 2026-12-23 (D-0164): Langfuse SDK 5 needs a v4 server (score batches as arrays). Langfuse v4 runs in events_only mode: `GET /api/public/scores` and dataset-run reads return 404 while writes still work, and experiments live in ClickHouse `events_core` (`experiment_name`), not `dataset_run_items_rmt`. Lesson: check SDK/server version pairs when bumping the SDK, and verify v4 data in the UI or ClickHouse, not the old read APIs.
+Refs: spec 017 Evaluation/live-run-agreement/005

@@ -1,13 +1,13 @@
 # Progress
 
 ## Current state
-Phase:  Phase 1, specs 016 Chunking phase 2 Implemented and 017 Evaluation built (2026-12-23); next roadmap step after evaluation (planning)
+Phase: Phase 1, spec 016 Chunking phase 2 Implemented; spec 017 Evaluation tasks 001-008 [x] (2026-12-23), amendment D-0165 task 009 in progress; next roadmap step after evaluation (planning)
 Active spec: [005-retrieval-core](specs/005-retrieval-core/spec.md) Implemented (D-0086); 004 Implemented (D-0078); 003 Implemented; [004-frontend-auth](../../frontend/.project/specs/004-frontend-auth/spec.md) (frontend records live in frontend/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
 Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task:  spec 017 Evaluation: tasks 001-004, 006-008 [x] (Evaluator PASS, integration green 2026-12-23); 005 [!]: live run, gate and judge agreement done (D-0162), Langfuse per-item scores blocked on TD-0067 (Langfuse server 3.227 vs SDK 5). Spec 015 awaiting owner confirm for Implemented.
-Blockers:  TD-0067 needs owner approval to upgrade Compose Langfuse images to 4.x (one-way Langfuse migrations). Frontend `npm audit` flags mammoth (high), frontend repo.
+Active task: spec 017 Evaluation/admin-reads/009 (D-0165, frontend screens); tasks 001-008 [x] (task 005 closed after the Langfuse 4.x upgrade, D-0164). Spec 015 awaiting owner confirm for Implemented.
+Blockers: none. Frontend `npm audit` flags mammoth (high), frontend repo.
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); Whisper hosted vs local; BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action:  owner: approve or reject the Langfuse 4.x upgrade (TD-0067); if approved, upgrade, replay run 8c7f585b, close task 005 and mark spec 017 Implemented. Optionally set EVAL_JUDGE_TRUSTED=true in .env (D-0162).
+Next action: re-ingest fintech-eval (dev DB wiped by integration tests) before the next eval; optionally set EVAL_JUDGE_TRUSTED=true in .env (D-0162); plan the next roadmap step.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-23 (session 22, close 016, build and test 017)

@@ -1,5 +1,5 @@
 # Core stack (FR-FND-07, FR-FND-11): api, worker, frontend + backing services.
-# Profile `observability`: self-hosted Langfuse v3 (ADR-0004). Profile `monitoring`: Prometheus,
+# Profile `observability`: self-hosted Langfuse v4 (ADR-0004). Profile `monitoring`: Prometheus,
 # Grafana, Loki, cAdvisor, OTel collector (FR-FND-12). Both opt-in, not counted in the budget.
 # Every core service has a memory limit; the sum must stay <= 10 GiB (AC-FND-15, D-0044,
 # `make check-compose`). Host ports come from .env (see .env.example) to avoid clashes.
@@ -295,10 +295,10 @@ services:
       start_period: 60s # first start downloads the model
     mem_limit: 1g
 
-  # --- profile: observability (Langfuse v3) ---
+  # --- profile: observability (Langfuse v4) ---
   langfuse-web:
     profiles: [observability]
-    image: langfuse/langfuse:3.227.1
+    image: langfuse/langfuse:4.103.0
     environment:
       <<: *langfuse-env
       NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3010}
@@ -332,7 +332,7 @@ services:
 
   langfuse-worker:
     profiles: [observability]
-    image: langfuse/langfuse-worker:3.227.1
+    image: langfuse/langfuse-worker:4.103.0
     environment: *langfuse-env
     depends_on:
       postgres: { condition: service_healthy }
