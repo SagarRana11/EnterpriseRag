@@ -130,6 +130,9 @@ class ReadyVersionRef(BaseModel):
     version_id: uuid.UUID
     version: int
     changed_at: datetime
+    # Where the document belongs now, so a sweep can spot a missed re-tag (specs 018, 019).
+    department_ids: list[uuid.UUID] = Field(default_factory=list)
+    classification: Classification = Classification.INTERNAL
 
 
 class DocumentAccess(BaseModel):

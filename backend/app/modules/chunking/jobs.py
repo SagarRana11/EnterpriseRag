@@ -4,20 +4,19 @@ Resources (Qdrant, OpenAI, FastEmbed, tokenizer, ingestion reader) are created o
 
 import logging
 import uuid
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager
 from typing import Any
 
 import tiktoken
 from arq import Retry, cron
 from arq.worker import func
-from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.ai.embedding import OpenAIEmbedder
 from app.core.ai.llm import LLM, OllamaLLM, build_fast_llm, build_llm
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import Settings
+from app.core.jobs import document_lock
 from app.modules.chunking.indexer import (
     IndexDeps,
     RetryLater,
@@ -106,26 +105,11 @@ def _deps(ctx: dict[str, Any], session: AsyncSession) -> IndexDeps:
     )
 
 
-LOCK_BUSY_DEFER_S = 15
-
-
-@asynccontextmanager
-async def _document_lock(ctx: dict[str, Any], document_id: str) -> AsyncIterator[None]:
+def _document_lock(ctx: dict[str, Any], document_id: str) -> AbstractAsyncContextManager[None]:
     """BR-ACC-01: index, unindex and re-tag of one document never run at the same time (two
     re-tags interleaved can delete every chunk; a re-tag beside an index run can leave chunks
-    in a department the document left). A Postgres advisory lock held on its own connection
-    for the whole job, released if the worker dies. Busy: the job is retried later."""
-    async with ctx["db_engine"].connect() as conn:
-        key = {"k": f"chunk-index:{document_id}"}
-        got = await conn.scalar(text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"), key)
-        await conn.commit()  # the lock belongs to the connection, not to a transaction
-        if not got:
-            raise Retry(defer=LOCK_BUSY_DEFER_S)
-        try:
-            yield
-        finally:
-            await conn.execute(text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"), key)
-            await conn.commit()
+    in a department the document left)."""
+    return document_lock(ctx["db_engine"], "chunk-index", document_id)
 
 
 async def index_job(ctx: dict[str, Any], tenant_id: str, document_id: str) -> str:

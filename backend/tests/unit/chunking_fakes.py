@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 
 from app.core.ai.embedding import EmbeddingUnavailable
 from app.core.ai.sparse import SparseVector
+from app.modules.access.schemas import Scope
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.schemas import ChunkPayload
 from app.modules.chunking.vectorstore import Point, VectorStoreUnavailable
@@ -254,7 +255,25 @@ class FakeReader:
             version_id=ap.version_id,
             version=ap.version,
             changed_at=datetime(2026, 1, 1, tzinfo=UTC),
+            department_ids=ap.department_ids,
+            classification=ap.classification,
         )
+
+    async def is_current(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID, scope: Scope
+    ) -> bool:
+        ref = await self.get_active_version(tenant_id, document_id)
+        return (
+            ref is not None
+            and ref.version_id == version_id
+            and scope.allows(ref.department_ids, ref.classification.value)
+        )
+
+    async def list_ready_versions(
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int = 500
+    ) -> list[ReadyVersionRef]:
+        refs = [await self.get_active_version(t, d) for t, d in self.active if t == tenant_id]
+        return [r for r in refs if r is not None]
 
     async def get_document_access(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID

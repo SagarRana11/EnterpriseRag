@@ -27,6 +27,9 @@ from app.modules.ingestion.notify import (
     NULL_STATUS_READER as NULL_STATUS_READER,
 )
 from app.modules.ingestion.notify import (
+    FanOutNotifier as FanOutNotifier,
+)
+from app.modules.ingestion.notify import (
     IndexNotifier as IndexNotifier,
 )
 from app.modules.ingestion.notify import (
@@ -532,7 +535,12 @@ async def _ready_versions(
     rows = await repo.active_versions(tenant_id, after, max(1, min(limit, READY_PAGE)))
     return [
         ReadyVersionRef(
-            document_id=d.id, version_id=v.id, version=v.version, changed_at=d.updated_at
+            document_id=d.id,
+            version_id=v.id,
+            version=v.version,
+            changed_at=d.updated_at,
+            department_ids=list(d.department_ids),
+            classification=Classification(d.classification),
         )
         for d, v in rows
     ]
@@ -552,6 +560,8 @@ async def _active_version(
         version_id=version.id,
         version=version.version,
         changed_at=document.updated_at,
+        department_ids=list(document.department_ids),
+        classification=Classification(document.classification),
     )
 
 
@@ -623,6 +633,19 @@ class IngestionReader:
         tells a deleted or version-less document apart from unreadable parsed output)."""
         async with AsyncSession(self._engine, expire_on_commit=False) as session:
             return await _active_version(SqlIngestionRepository(session), tenant_id, document_id)
+
+    async def is_current(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID, scope: Scope
+    ) -> bool:
+        """BR-TSQ-01, BR-GRF-02: data derived from this version may be shown to the caller:
+        the document is live, the version is still the active one, and its departments and
+        classification are inside the scope now. Derived stores can lag behind; this cannot."""
+        ref = await self.get_active_version(tenant_id, document_id)
+        return (
+            ref is not None
+            and ref.version_id == version_id
+            and scope.allows(ref.department_ids, ref.classification.value)
+        )
 
     async def get_document_access(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID

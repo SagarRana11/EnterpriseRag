@@ -1,12 +1,17 @@
 """Shared job runtime for module jobs (D-0070): the retry signal, backoff policy and the
 translation to Arq. Module logic raises `RetryLater` and stays free of Arq."""
 
-from collections.abc import Callable, Coroutine
+from collections.abc import AsyncIterator, Callable, Coroutine
+from contextlib import asynccontextmanager
 from functools import wraps
 from typing import Any
 
 from arq import Retry
 from arq.constants import default_queue_name
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+LOCK_BUSY_DEFER_S = 15
 
 
 def index_queue(queue: Any) -> str:
@@ -40,6 +45,23 @@ def retryable[**P, R](
             raise Retry(defer=retry.defer_s) from None
 
     return job
+
+
+@asynccontextmanager
+async def document_lock(engine: AsyncEngine, name: str, document_id: str) -> AsyncIterator[None]:
+    """One job per (name, document) at a time: a Postgres advisory lock held on its own
+    connection for the whole job, released if the worker dies. Busy: the job is retried."""
+    async with engine.connect() as conn:
+        key = {"k": f"{name}:{document_id}"}
+        got = await conn.scalar(text("SELECT pg_try_advisory_lock(hashtextextended(:k, 0))"), key)
+        await conn.commit()  # the lock belongs to the connection, not to a transaction
+        if not got:
+            raise Retry(defer=LOCK_BUSY_DEFER_S)
+        try:
+            yield
+        finally:
+            await conn.execute(text("SELECT pg_advisory_unlock(hashtextextended(:k, 0))"), key)
+            await conn.commit()
 
 
 async def ping(ctx: dict[str, Any]) -> str:

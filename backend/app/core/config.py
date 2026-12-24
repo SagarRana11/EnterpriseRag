@@ -114,6 +114,12 @@ class Settings(BaseSettings):
     # D-0175: jobs the worker runs at once per queue. Each parse job needs Docling memory.
     worker_parse_jobs: int = Field(default=1, gt=0)
     worker_index_jobs: int = Field(default=1, gt=0)
+    # Table questions (spec 018, ADR-0010).
+    table_query_enabled: bool = True
+    table_candidates: int = Field(default=5, gt=0, le=20)
+    table_max_rows: int = Field(default=50, gt=0)
+    table_max_stored_rows: int = Field(default=20_000, gt=0)
+    table_query_timeout_ms: int = Field(default=3000, gt=0)
     # Spec 017 evaluation: judge on local Ollama only (BR-EVL-04).
     eval_judge_model: str = "qwen2.5:7b-instruct"
     eval_judge_timeout_s: float = Field(default=120.0, gt=0)

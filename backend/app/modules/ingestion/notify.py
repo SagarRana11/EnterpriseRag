@@ -4,6 +4,7 @@ dependency stays one-way (C-ARCH-1). Public via `ingestion.service`."""
 
 import logging
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Protocol
 
 from app.modules.ingestion.schemas import IndexSummary
@@ -29,6 +30,34 @@ class NullNotifier:
 
 
 NULL_NOTIFIER = NullNotifier()
+
+
+class FanOutNotifier:
+    """One event to every module that derives data from documents (chunks, tables, graph). A
+    module that cannot be reached does not keep the event from the others; its own sweep
+    recovers it. The first error is raised at the end, for the caller to log."""
+
+    def __init__(self, *targets: IndexNotifier) -> None:
+        self._targets = targets
+
+    async def _all(self, send: Callable[[IndexNotifier], Awaitable[None]]) -> None:
+        first: Exception | None = None
+        for target in self._targets:
+            try:
+                await send(target)
+            except Exception as exc:  # noqa: BLE001  # raised below
+                first = first or exc
+        if first is not None:
+            raise first
+
+    async def document_activated(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        await self._all(lambda t: t.document_activated(tenant_id, document_id))
+
+    async def document_deleted(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        await self._all(lambda t: t.document_deleted(tenant_id, document_id))
+
+    async def document_retagged(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
+        await self._all(lambda t: t.document_retagged(tenant_id, document_id))
 
 
 async def notify_activated(
