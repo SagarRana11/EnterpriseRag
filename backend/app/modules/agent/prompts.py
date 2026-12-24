@@ -2,7 +2,7 @@
 
 from pydantic import BaseModel
 
-from app.modules.agent.schemas import LLM_DOWN_TEXT, Intent
+from app.modules.agent.schemas import LLM_DOWN_TEXT, Intent, SourceKind
 
 __all__ = ["LLM_DOWN_TEXT"]
 
@@ -24,6 +24,8 @@ OUTCOME_SENTINEL = "<<OUTCOME:"
 class Classification(BaseModel):
     intent: Intent
     complex: bool = False  # FR-AGL-01
+    needs_table: bool = False  # FR-TSQ-08
+    needs_graph: bool = False  # FR-GRF-09
 
 
 class Route(Classification):
@@ -62,6 +64,21 @@ CLASSIFY_SYSTEM = (
     "pieces of information: comparisons, multi-part questions, or questions that combine "
     "facts from different topics or documents; otherwise false."
 )
+
+# Added to CLASSIFY_SYSTEM only when the source is wired in.
+SOURCE_HINTS = {
+    SourceKind.TABLE: (
+        "\nAlso set needs_table to true when the answer must be calculated or looked up over the "
+        "rows of a table: totals, averages, counts, highest or lowest, ranking, filtering by a "
+        "value, or one figure of a named row (for example 'which branch has the largest "
+        "exposure'); otherwise false."
+    ),
+    SourceKind.GRAPH: (
+        "\nAlso set needs_graph to true when the answer is how things are connected: who is "
+        "responsible for or approves something, which documents refer to or replace another, "
+        "what a rule applies to, or everything related to a named item; otherwise false."
+    ),
+}
 
 # Rewrites see no corpus, so a synonym can change meaning (bike -> bicycle) and miss every document.
 KEEP_TERMS = (
@@ -132,6 +149,19 @@ ANSWER_SYSTEM = (
     f"6. End with a new line: {OUTCOME_SENTINEL} X>> where X is one of answered, partial, "
     "no_info, conflicting."
 )
+
+EVIDENCE_HINTS = {
+    SourceKind.TABLE: (
+        "A passage that starts with 'Result of a database query' was calculated over every row "
+        "of its table. Use its figures as they are, with their units; do not recalculate them "
+        "from other passages. Check that its calculation and filter fit the question; if they "
+        "do not, ignore it."
+    ),
+    SourceKind.GRAPH: (
+        "A passage that starts with 'Connections found' lists links between items and the text "
+        "they come from. State a link only when that text supports it."
+    ),
+}
 
 PARTIAL_HINT = (
     "Evidence check: the passages do not cover everything asked. Answer the parts they do "

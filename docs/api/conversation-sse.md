@@ -57,6 +57,8 @@ stream reader (or `@microsoft/fetch-event-source`), and split on blank lines.
 |---|---|---|
 | `classifying` | L1, L2 | Intent (and complexity) classification |
 | `rewriting` | L1, L2 | Follow-up rewritten to a standalone query |
+| `querying_tables` | L1, L2 | A stored table is queried for an exact figure ([spec 018](../../.project/specs/018-tables-sql/spec.md)); passage search follows |
+| `exploring_graph` | L1, L2 | Links between documents and entities are followed ([spec 019](../../.project/specs/019-graphrag/spec.md)); passage search follows |
 | `planning` | L2 | Question split into sub-questions (≤ 3) |
 | `expanding` | L2 | Query expansions and HyDE |
 | `searching` | L1, L2 | Retrieval |
@@ -84,6 +86,7 @@ Sent only when the caller's role is `admin`; never persisted. `Hit` is
 | `evaluate` | `{loop, sufficient, missing: string[]}` or `{loop, error}` |
 | `reformulate` | `{loop, queries}` (loop counts from 1) |
 | `answer` | `{outcome, cited: number[]}` |
+| `lookup` | `{sources, used, hits: Hit[], degraded: string[]}`; `sources` and `used` hold `table`, `graph`. Sent only when the question needs one; `classify` then also has `needs` |
 | `small_talk`, `decline` | `{}` |
 
 `hits` are the passages sent to the LLM; `below_min_score` counts those left out for a rerank score under `min_score` (`AGENT_MIN_CHUNK_SCORE`, D-0167).

@@ -70,6 +70,8 @@ class StepEvent(BaseModel):
         "rewriting",
         "planning",
         "expanding",
+        "querying_tables",  # FR-TSQ-12
+        "exploring_graph",  # FR-GRF-09
         "searching",
         "evaluating",
         "retrying",
@@ -110,6 +112,13 @@ class ErrorEvent(BaseModel):
 
 
 AgentEvent = StepEvent | TokenEvent | TraceEvent | DoneEvent | ErrorEvent
+
+
+class SourceKind(enum.StrEnum):
+    """Evidence beside passage search; the classifier says which ones a question needs."""
+
+    TABLE = "table"  # spec 018
+    GRAPH = "graph"  # spec 019
 
 
 class L2Params(BaseModel):

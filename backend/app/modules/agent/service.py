@@ -2,14 +2,14 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import aclosing
 from typing import Any
 
 from app.core import tracing
 from app.core.ai.llm import LLM
 from app.modules.agent import telemetry
-from app.modules.agent.graph import Guard, Search, build_graph, turn_context
+from app.modules.agent.graph import EvidenceSource, Guard, Search, build_graph, turn_context
 from app.modules.agent.prompts import LLM_DOWN_TEXT
 from app.modules.agent.schemas import (
     AgentEvent,
@@ -18,6 +18,7 @@ from app.modules.agent.schemas import (
     Intent,
     L2Params,
     Outcome,
+    SourceKind,
     StepEvent,
     TokenEvent,
     TraceEvent,
@@ -40,10 +41,11 @@ class AgentService:
         fast_llm: LLM | None = None,
         guard: Guard | None = None,
         min_score: float = 0.0,
+        sources: Mapping[SourceKind, EvidenceSource] | None = None,
     ) -> None:
         self._guard = guard
         self._graph = build_graph(
-            llm, search, answer_max_tokens, l2, final_k, fast_llm, guard, min_score
+            llm, search, answer_max_tokens, l2, final_k, fast_llm, guard, min_score, sources
         )
 
     @staticmethod

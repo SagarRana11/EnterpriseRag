@@ -1,4 +1,5 @@
-"""L1 agent graph (FR-AGT-11): classify -> small talk | decline | rewrite -> retrieve -> answer.
+"""L1 agent graph (FR-AGT-11): classify -> small talk | decline | rewrite -> retrieve -> answer;
+with `sources`, rewrite -> lookup -> retrieve when the question needs one (specs 018, 019).
 
 Nodes push user-facing events through LangGraph's custom stream writer; the final state carries
 intent, outcome, answer and internal citations. Spec 009 adds L2 nodes on the same state.
@@ -6,7 +7,7 @@ intent, outcome, answer and internal citations. Spec 009 adds L2 nodes on the sa
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from contextvars import ContextVar
 from typing import Any, Protocol, TypedDict
 
@@ -15,12 +16,14 @@ from langgraph.graph import END, START, StateGraph
 
 from app.core import tracing
 from app.core.ai.llm import LLM, ChatMessage, LLMBadOutput, LLMUnavailable
+from app.modules.access.schemas import Scope
 from app.modules.agent import prompts
 from app.modules.agent.schemas import (
     AgentCitation,
     Intent,
     L2Params,
     Outcome,
+    SourceKind,
     StepEvent,
     TokenEvent,
     TraceEvent,
@@ -51,11 +54,30 @@ class Search(Protocol):
     ) -> list[float] | None: ...
 
 
+class EvidenceSource(Protocol):
+    """A second way to find evidence (`tables.service`, `graphrag.service`). Hits are already
+    checked against the scope; it raises when it cannot work."""
+
+    async def available(self, tenant_id: Any, scope: Scope) -> bool: ...
+
+    async def answer(self, tenant_id: Any, question: str, scope: Scope) -> list[Hit]: ...
+
+
+_SOURCE_STEPS: dict[SourceKind, StepEvent] = {
+    SourceKind.TABLE: StepEvent(name="querying_tables"),
+    SourceKind.GRAPH: StepEvent(name="exploring_graph"),
+}
+
+
 class State(TypedDict, total=False):
     turn: TurnInput
     intent: Intent
     query: str | None
     hits: list[Hit]
+    needs: list[SourceKind]
+    # Kept apart from `hits`: never cut by the score threshold, the merge or the cap.
+    evidence: list[Hit]
+    evidence_from: list[SourceKind]
     degraded: list[str]
     outcome: Outcome | None
     answer: str
@@ -68,6 +90,11 @@ class State(TypedDict, total=False):
     loops: int
     missing: list[str]
     insufficient: bool
+
+
+def _passages(state: State) -> list[Hit]:
+    """Everything the answer may use; the citation numbers index this list."""
+    return [*state.get("evidence", []), *state.get("hits", [])]
 
 
 def _recent(turn: TurnInput) -> list[tuple[str, str]]:
@@ -119,6 +146,8 @@ def _node_input(name: str, state: State) -> dict[str, Any]:
             return {"question": question}
         case "enhance":
             return {"subquestions": state.get("subquestions", [])}
+        case "lookup":
+            return {"question": question, "sources": [k.value for k in state.get("needs", [])]}
         case "retrieve":
             return {"query": question}
         case "retrieve_many":
@@ -130,13 +159,13 @@ def _node_input(name: str, state: State) -> dict[str, Any]:
                 "hits_so_far": len(state.get("hits", [])),
             }
         case "evaluate":
-            return {"question": question, "loop": loop, "passages": len(state.get("hits", []))}
+            return {"question": question, "loop": loop, "passages": len(_passages(state))}
         case "reformulate":
             return {"question": question, "loop": loop, "missing": state.get("missing", [])}
         case "answer":
             return {
                 "question": question,
-                "passages": len(state.get("hits", [])),
+                "passages": len(_passages(state)),
                 "insufficient": state.get("insufficient", False),
             }
     return {}
@@ -211,7 +240,9 @@ def build_graph(
     fast_llm: LLM | None = None,
     guard: Guard | None = None,
     min_score: float = 0.0,
+    sources: Mapping[SourceKind, EvidenceSource] | None = None,
 ) -> Any:
+    sources = sources or {}
     l2 = l2 or L2Params(enabled=False)
     ctl = fast_llm or llm  # control calls (route, plan, enhance, judge); answers use `llm`
 
@@ -220,6 +251,21 @@ def build_graph(
             return intent.value
         return "l2" if l2.enabled and complex_ else "l1"
 
+    async def _offered(turn: TurnInput) -> list[SourceKind]:
+        """Sources this caller can use now; asking the classifier about others costs quality."""
+        out = []
+        for kind, source in sources.items():
+            try:
+                if await source.available(turn.tenant_id, turn.scope):
+                    out.append(kind)
+            except Exception as exc:  # noqa: BLE001  # passage search still answers
+                logger.warning(
+                    "agent evidence source unavailable source=%s error=%s",
+                    kind.value,
+                    type(exc).__name__,
+                )
+        return out
+
     async def classify(state: State) -> State:
         """One call routes the turn and, when there is history, also rewrites the message as a
         standalone query (latency: replaces the separate rewrite call)."""
@@ -227,6 +273,8 @@ def build_graph(
         turn = state["turn"]
         history = bool(turn.recent or turn.summary)
         system = prompts.CLASSIFY_SYSTEM + (prompts.ROUTE_REWRITE if history else "")
+        offered = await _offered(turn)
+        system += "".join(prompts.SOURCE_HINTS[k] for k in offered)
         schema: type[prompts.Classification] = prompts.Route if history else prompts.Classification
         msgs = [
             ChatMessage("system", system),
@@ -236,18 +284,31 @@ def build_graph(
                 f"Latest message:\n{turn.message}",
             ),
         ]
+        max_tokens = (160 if history else 60) + 15 * len(offered)
         try:
             for attempt in range(2):  # one retry on invalid JSON, then default (edge cases)
                 try:
-                    out = await ctl.complete_json(msgs, schema, max_tokens=160 if history else 60)
+                    out = await ctl.complete_json(msgs, schema, max_tokens=max_tokens)
                     query = getattr(out, "query", "").strip().strip('"') or None
-                    _trace(
-                        "classify",
-                        intent=out.intent.value,
-                        complex=out.complex,
-                        route=_route(out.intent, out.complex),
-                    )
-                    return {"intent": out.intent, "complex": out.complex, "query": query}
+                    flags = {
+                        SourceKind.TABLE: out.needs_table,
+                        SourceKind.GRAPH: out.needs_graph,
+                    }
+                    needs = [k for k in offered if flags[k]]
+                    decided: dict[str, Any] = {
+                        "intent": out.intent.value,
+                        "complex": out.complex,
+                        "route": _route(out.intent, out.complex),
+                    }
+                    if needs:
+                        decided["needs"] = [k.value for k in needs]
+                    _trace("classify", **decided)
+                    return {
+                        "intent": out.intent,
+                        "complex": out.complex,
+                        "query": query,
+                        "needs": needs,
+                    }
                 except LLMBadOutput:
                     logger.warning("agent classify invalid output attempt=%d", attempt + 1)
             _trace(
@@ -289,6 +350,48 @@ def build_graph(
         _trace("rewrite", query=query or turn.message, rewritten=query is not None)
         return {"query": query or turn.message}
 
+    async def lookup(state: State) -> State:
+        """FR-TSQ-12, FR-GRF-09: ask the flagged sources at the same time. Passage search still
+        runs after this, so a source that finds nothing or fails costs only its evidence
+        (BR-TSQ-03, BR-GRF-04)."""
+        turn = state["turn"]
+        needs = state.get("needs", [])
+        for kind in needs:
+            _emit(_SOURCE_STEPS[kind])
+        found = await asyncio.gather(
+            *(sources[k].answer(turn.tenant_id, _question(state), turn.scope) for k in needs),
+            return_exceptions=True,
+        )
+        evidence: list[Hit] = []
+        used: list[SourceKind] = []
+        failed: list[str] = []
+        for kind, result in zip(needs, found, strict=True):
+            if isinstance(result, Exception):
+                logger.warning(
+                    "agent evidence source failed source=%s error=%s",
+                    kind.value,
+                    type(result).__name__,
+                )
+                failed.append(kind.value)
+            elif isinstance(result, BaseException):
+                raise result
+            elif result:
+                used.append(kind)
+                evidence += result
+        _trace(
+            "lookup",
+            sources=[k.value for k in needs],
+            used=[k.value for k in used],
+            hits=_hits_view(evidence),
+            degraded=failed,
+            full_hits=evidence,
+        )
+        return {
+            "evidence": evidence,
+            "evidence_from": used,
+            "degraded": [*state.get("degraded", []), *failed],
+        }
+
     async def retrieve(state: State) -> State:
         _emit(StepEvent(name="searching"))
         try:
@@ -299,6 +402,8 @@ def build_graph(
             )
         except SearchUnavailable:
             _trace("retrieve", error="retrieval_unavailable")
+            if state.get("evidence"):
+                return {"hits": [], "degraded": [*state.get("degraded", []), "retrieval"]}
             _emit(TokenEvent(text=prompts.RETRIEVAL_DOWN_TEXT))
             return {
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
@@ -317,7 +422,7 @@ def build_graph(
             degraded=list(result.degraded),
             full_hits=hits,
         )
-        if not hits:
+        if not hits and not state.get("evidence"):
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             return {
                 "hits": [],
@@ -329,13 +434,18 @@ def build_graph(
 
     async def answer(state: State) -> State:
         _emit(StepEvent(name="answering"))
-        turn, hits = state["turn"], state["hits"]
+        turn, hits = state["turn"], _passages(state)
         if not hits:  # weak passages only, and the retry could not be reformulated
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             _trace("answer", outcome=Outcome.NO_INFO.value, cited=[])
             return {"outcome": Outcome.NO_INFO, "answer": prompts.NO_INFO_TEXT}
         passages = [(i, h.citation.title, h.text) for i, h in enumerate(hits, start=1)]
-        system = prompts.ANSWER_SYSTEM
+        system = "\n\n".join(
+            [
+                prompts.ANSWER_SYSTEM,
+                *(prompts.EVIDENCE_HINTS[k] for k in state.get("evidence_from", [])),
+            ]
+        )
         if state.get("insufficient"):  # BR-AGL-02, D-0108: allow a partial answer
             missing = "; ".join(state.get("missing") or []) or "unspecified parts"
             system = f"{system}\n\n{prompts.PARTIAL_HINT.format(missing=missing)}"
@@ -459,6 +569,11 @@ def build_graph(
             )
         except SearchUnavailable:
             _trace("retrieve_many", loop=state.get("loops", 0), error="retrieval_unavailable")
+            if state.get("evidence"):
+                return {
+                    "hits": state.get("hits", []),
+                    "degraded": [*state.get("degraded", []), "retrieval"],
+                }
             _emit(TokenEvent(text=prompts.RETRIEVAL_DOWN_TEXT))
             return {
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
@@ -480,7 +595,7 @@ def build_graph(
         )
         if not hits and result.hits and state.get("loops", 0) < l2.max_retries:
             return {"hits": [], "degraded": degraded}  # only weak passages: let the retry run
-        if not hits:
+        if not hits and not state.get("evidence"):
             _emit(TokenEvent(text=prompts.NO_INFO_TEXT))
             return {
                 "hits": [],
@@ -495,7 +610,7 @@ def build_graph(
         reaches `judge_min_score`; the uncovered ones are what the retry searches for. The LLM
         judge runs only when scores are unavailable."""
         _emit(StepEvent(name="evaluating"))
-        hits = state["hits"]
+        hits = _passages(state)
         loop = state.get("loops", 0)
         parts = state.get("subquestions") or [_question(state)]
         best = await search.coverage(state["turn"].tenant_id, parts, [h.text for h in hits])
@@ -548,6 +663,11 @@ def build_graph(
         return {"loops": loops, "queries": queries or missing, "hyde": []}
 
     def after_rewrite(state: State) -> str:
+        if state.get("outcome") is None and state.get("needs"):
+            return "lookup"
+        return after_lookup(state)
+
+    def after_lookup(state: State) -> str:
         if state.get("outcome") is not None:
             return END
         if (
@@ -609,7 +729,9 @@ def build_graph(
     g.add_node("retrieve_many", _spanned("retrieve_many", retrieve_many))
     g.add_node("evaluate", _spanned("evaluate", evaluate))
     g.add_node("reformulate", _spanned("reformulate", reformulate))
-    g.add_conditional_edges("rewrite", after_rewrite, ["plan", "retrieve", END])
+    g.add_node("lookup", _spanned("lookup", lookup))
+    g.add_conditional_edges("rewrite", after_rewrite, ["lookup", "plan", "retrieve", END])
+    g.add_conditional_edges("lookup", after_lookup, ["plan", "retrieve", END])
     g.add_conditional_edges("plan", after_l2_step("enhance"), ["enhance", "retrieve"])
     g.add_conditional_edges(
         "enhance", after_l2_step("retrieve_many"), ["retrieve_many", "retrieve"]
