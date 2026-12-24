@@ -21,6 +21,18 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0026 Evidence made from another record must be checked against that record
+Date: 2026-12-24    Area: security
+What happened: the graph route checked that the document supplying a passage was still readable, but printed the title of a second document beside its code. After a re-tag to confidential that title was still shown. The first tests missed it because they only re-tagged the document that owned the passage.
+Lesson: for every string in an answer, ask which record it came from and check access to that record. Write the leak test for the second-hand value, not only for the main one.
+Refs: Graph/agent-route/005, test_graph_live (BR-GRF-02)
+
+### L-0025 Derived stores: record what is written, not what is wanted
+Date: 2026-12-24    Area: architecture
+What happened: the graph state row saved the wanted departments even when the Neo4j write had failed, so the sweep saw no difference and never repaired it. A row written only after the Neo4j commit left nodes behind when the worker stopped in between.
+Lesson: with two stores and no shared transaction, save the state before the write (naming all places that may hold data), save the final place after it, and store a fingerprint of the input so a rebuilt input counts as a change.
+Refs: Graph/jobs/003, test_graph_live (FR-GRF-08)
+
 ### L-0020 Live tests that read queued Arq jobs need their own queue
 Date: 2026-12-11    Area: testing
 What happened: the chunking API and e2e live tests read jobs from the shared `arq:queue`. The owner's dev worker (`arq app.worker.WorkerSettings`), running on the same Redis, sometimes took the index job first, so the tests failed intermittently with "index:<id> not queued". Separately, an old 1536-dim `chunks` Qdrant collection, left over from before D-0075, made worker startup fail the EMBED_DIM check; it was empty and recreated with owner approval.
@@ -179,3 +191,7 @@ Refs: spec 016 Chunking2/reindex-baseline/007, spec 017
 
 - 2026-12-23 (D-0164): Langfuse SDK 5 needs a v4 server (score batches as arrays). Langfuse v4 runs in events_only mode: `GET /api/public/scores` and dataset-run reads return 404 while writes still work, and experiments live in ClickHouse `events_core` (`experiment_name`), not `dataset_run_items_rmt`. Lesson: check SDK/server version pairs when bumping the SDK, and verify v4 data in the UI or ClickHouse, not the old read APIs.
 Refs: spec 017 Evaluation/live-run-agreement/005
+
+- 2026-12-24 (spec 019): a graph test failed once with a Neo4j `ClientError`. Neo4j's debug log showed JVM pauses of 6.0 s and 4.1 s without garbage collection at that moment, against a 5 s query limit: the machine was starved by parallel test runs and local LLMs. Lesson: check `/logs/debug.log` in the container for `stop-the-world` before looking for a code fault, and run at most two container-backed test runs beside a local LLM.
+
+- 2026-12-24 (D-0172): an embedding batch of 100 chunks takes 35 to 57 s on the local model, so with two documents at once it passed the 60 s request timeout, and the retry repeated chunking and all LLM contexts. Lesson: size `EMBED_BATCH` so a batch takes a small part of the timeout (16 took 3 to 6 s), and retry the failed request, not the whole job.

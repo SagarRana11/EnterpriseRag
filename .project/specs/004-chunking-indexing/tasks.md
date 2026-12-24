@@ -106,3 +106,27 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: chunking/{api,service,schemas,vectorstore}.py, main.py, tests/unit/{chunking_fakes,test_chunking_list}.py, tests/integration/test_chunking_{qdrant,api}_live.py; RAG_FRONTEND app/api/documents/[id]/chunks/route.ts, lib/upload/chunk-preview.ts, components/upload/pipeline-workspace.tsx
   - Verify: make verify && make verify-integration
   - Evidence: 2026-12-13. Unit test_chunking_list 3 passed; ruff/mypy clean; test_chunking_qdrant_live 5 passed (real Qdrant). Frontend vitest 135 passed, lint/typecheck clean. Pending: test_chunking_api_live (wipes the DB, needs owner OK), Evaluator, full make verify.
+
+- [~] Chunking/embed-batch-retry/013 Retry only the failed embedding batch (D-0172)
+  - Covers: FR-CHK-17, AC-CHK-13
+  - Depends on: Chunking/index-job/005
+  - Seams: `index_document` over fake `Embedder`, `VectorStore` and `sleep` (unit)
+  - Output: chunking/{indexer,jobs}.py, tests/unit/test_chunking_indexer.py
+  - Verify: make check-backend; tests/integration/test_chunking_e2e_live.py
+  - Evidence: 2026-12-24. AC-CHK-13 (3 tests); unit 1012 passed, ruff and mypy clean, pip-audit clean; test_chunking_e2e_live 2 passed on a throwaway database. Live Ollama, 48 chunks in batches of 16 with the second request made to time out: batches sent 0, 16, 16, 32. Pending: Evaluator.
+
+- [~] Chunking/list-index-state/014 Index state in the document list (D-0173)
+  - Covers: FR-CHK-18, AC-CHK-14
+  - Depends on: Chunking/api/007
+  - Seams: `ingestion.service.list_documents` with a fake `IndexStatusReader` (unit); `GET /documents` (integration)
+  - Output: ingestion/{api,notify,schemas,service}.py, chunking/service.py, tests
+  - Verify: make check-backend; tests/integration/test_chunking_api_live.py
+  - Evidence: 2026-12-24. Unit 1013 passed, ruff and mypy clean; test_chunking_api_live 5 passed on a throwaway database; read-only run over the 21 dev documents gave the expected states. Pending: Evaluator.
+
+- [~] Chunking/index-queue/015 One worker process, separate parse and index queues (D-0175)
+  - Covers: FR-CHK-19, AC-CHK-15
+  - Depends on: Chunking/ingestion-hooks/006
+  - Seams: `worker.run_worker` over a real Redis pool (integration); queue name at the notifiers (unit)
+  - Output: app/worker.py, core/{jobs,config}.py, chunking/service.py, tables/{service,jobs}.py, Makefile, docker-compose.yml, .env.example, docs/getting-started.md, tests
+  - Verify: make check-backend; tests/integration/test_{worker,chunking_api,chunking_e2e,tables}_live.py
+  - Evidence: 2026-12-24. Unit 1013 passed, ruff and mypy clean; integration on throwaway stores: worker + chunking API 8, chunking e2e 2, tables + ingestion pipeline 17 passed. Real `python -m app.worker`: ran one job from each queue, stopped on SIGINT with both health keys removed. Pending: Evaluator.

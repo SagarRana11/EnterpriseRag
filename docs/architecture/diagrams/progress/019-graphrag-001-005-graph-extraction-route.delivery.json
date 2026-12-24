@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "f9d89427-9cd9-430c-921c-7f0893e0581b",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/Rag/backend/.archify/architecture-graphrag-20261224-041518/snap.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/docs/architecture/diagrams/progress/019-graphrag-001-005-graph-extraction-route.html",
+  "specification": {
+    "sha256": "abb8e310abdcd3b7b0dd025b1499c63e22021fef050ff8f242290ed051b7878c",
+    "bytes": 4940
+  },
+  "artifact": {
+    "sha256": "a6a63f2a3c46d4222dcdc4a8c4c67e85e18429610ce4156eb097c8cfb91f2068",
+    "bytes": 970356
+  }
+}

@@ -8,6 +8,54 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0069 Graph extraction is slow on the local model
+
+- Type: design Severity: medium Introduced: 2026-12-24 (spec 019)
+- Description: 41 to 43 s per chunk for 39 chunks of the loans documents with `qwen2.5:7b-instruct`, on a machine that was also running other local models.
+- Impact: turning the graph on for a department with 1,000 chunks takes about half a day; chat and embeddings on the same Ollama are slower meanwhile.
+- Proposed fix: a smaller or hosted extraction model, or several chunks per call, each measured on the link questions.
+- Owner/target: before the graph is switched on for a large department. Status: Open
+
+### TD-0070 Table and graph lookups run before passage search, one after the other
+
+- Type: design Severity: low Introduced: 2026-12-24 (specs 018, 019)
+- Description: the `lookup` node finishes before retrieval starts, and a table question needs one more LLM call for its plan.
+- Impact: table questions take longer to answer; other questions are not affected.
+- Proposed fix: run `lookup` and retrieval at the same time in the agent graph.
+- Owner/target: next agent latency work. Status: Open
+
+### TD-0071 Table typing is conservative
+
+- Type: design Severity: low Introduced: 2026-12-24 (spec 018)
+- Description: partial dates such as `Jun 2027` and day-month dates such as `03/04/2026` stay text; percent cells hold the precision the sheet displays (Docling reads the formatted value). Two tables of text columns only that follow each other directly with the same width are both left to passage search. A currency in a question is not checked against a column that shows none.
+- Impact: such dates cannot be filtered by range, and averages of percent columns use rounded values.
+- Proposed fix: a month type, a date format per document, and raw percent values from openpyxl.
+- Owner/target: when a real question needs it. Status: Open
+
+### TD-0072 Document codes are recognised by shape
+
+- Type: design Severity: low Introduced: 2026-12-24 (spec 019)
+- Description: any text of the form `AA-BB-01` counts as a document code, so a product code such as `PL-SC-07` becomes a document in the graph.
+- Impact: some `references` relations point to things that are not documents.
+- Proposed fix: match codes against the codes of ingested documents, or a pattern per tenant.
+- Owner/target: when graph answers show it. Status: Open
+
+### TD-0073 A passage that always times out keeps its document out of the graph
+
+- Type: design Severity: low Introduced: 2026-12-24 (spec 019, Evaluator round 3)
+- Description: a timeout looks the same as a model that is down, so the document is tried again every hour and is not finished without that passage. The spec wants such a passage skipped and counted.
+- Impact: one document has no graph; passage search and other documents are not affected.
+- Proposed fix: when a later passage of the batch is answered, count the one that timed out as failed.
+- Owner/target: when it is seen in use. Status: Open
+
+### TD-0074 Two gaps in the graph's housekeeping
+
+- Type: design Severity: low Introduced: 2026-12-24 (spec 019, Diagrammer review)
+- Description: (a) the first search for entities filters tenant and department but not classification, so names the caller may not see can use up its 40 places (they are never returned: relations are filtered); (b) when a department is switched off and the event of a later deletion is lost, the document's extraction cache in Postgres stays.
+- Impact: (a) an entity can be missed in a department with many confidential names; (b) redacted extraction results outlive the document.
+- Proposed fix: (a) keep only candidates with a readable relation; (b) let the sweep compare `graph_extracts` with the existing documents.
+- Owner/target: next graph work. Status: Open
+
 ### TD-0065 Offline evaluation runs skip the guardrails
 
 - Type: design Severity: low Introduced: 2026-12-23 (D-0157)
