@@ -95,6 +95,7 @@ def _deps(ctx: dict[str, Any], session: AsyncSession) -> IndexDeps:
         chunk_overlap=s.chunk_overlap,
         chunk_min_section_tokens=s.chunk_min_section_tokens,
         max_retries=s.index_max_retries,
+        embed_batch=s.embed_batch,
         llm=ctx.get("context_llm"),
         chunk_context_max_tokens=s.chunk_context_max_tokens,
         chunk_context_doc_tokens=s.chunk_context_doc_tokens,

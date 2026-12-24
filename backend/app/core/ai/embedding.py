@@ -1,7 +1,7 @@
 """Dense embedding adapter (FR-CHK-05, C-ARCH-3) over the OpenAI embeddings API, in batches
 (NFR-CHK-03). Shared by indexing and retrieval so both use one model (NFR-RET-06). D-0075: `local`
 points it at Ollama's OpenAI-compatible endpoint (Qwen3-Embedding), `openai` at OpenAI. Retries
-belong to the index job (FR-CHK-08), so the SDK retries are off."""
+belong to the index job (FR-CHK-08, FR-CHK-17), so the SDK retries are off."""
 
 from collections.abc import Sequence
 from typing import Protocol

@@ -35,6 +35,7 @@ class Env:
     def __init__(self) -> None:
         self.repo, self.reader = FakeChunkRepo(), FakeReader()
         self.embedder, self.store = FakeEmbedder(), FakeStore()
+        self.slept: list[float] = []
         self.deps = IndexDeps(
             repo=self.repo,
             reader=self.reader,
@@ -45,7 +46,11 @@ class Env:
             chunk_tokens=128,
             chunk_overlap=16,
             max_retries=3,
+            sleep=self._sleep,
         )
+
+    async def _sleep(self, seconds: float) -> None:
+        self.slept.append(seconds)
 
     async def index(self, doc: uuid.UUID) -> str:
         return await index_document(self.deps, T, doc)
@@ -115,14 +120,8 @@ async def test_ac_chk_04_embedding_failure_retries_then_fails_keeping_old_chunks
     await env.index(doc)
     env.reader.put(T, doc, "new text", version=2)
     env.embedder.fail = True
-    delays = []
-    for _ in range(3):
-        with pytest.raises(RetryLater) as r:
-            await env.index(doc)
-        delays.append(r.value.defer_s)
-        assert env.repo.rows[doc].status == IndexStatus.PENDING
-    assert delays == [10.0, 20.0, 40.0]
     assert await env.index(doc) == "failed"
+    assert env.slept == [10.0, 20.0, 40.0]
     st = env.repo.rows[doc]
     assert (st.status, st.error, st.indexed_version_id) == (
         IndexStatus.FAILED,
@@ -330,7 +329,7 @@ class _Lister:
 async def test_fr_chk_08_new_trigger_after_failed_gets_fresh_budget() -> None:
     env, doc = Env(), uuid.uuid4()
     env.reader.put(T, doc, "text")
-    env.embedder.fail = True
+    env.store.fail = True
     for _ in range(3):
         with pytest.raises(RetryLater):
             await env.index(doc)
@@ -338,6 +337,62 @@ async def test_fr_chk_08_new_trigger_after_failed_gets_fresh_budget() -> None:
     with pytest.raises(RetryLater) as r:  # re-trigger: backoff again, not instant failure
         await env.index(doc)
     assert r.value.defer_s == 10.0
+
+
+class _FlakyEmbedder(FakeEmbedder):
+    """Fails the listed calls (1-based), as a timed-out request does."""
+
+    def __init__(self, *failing: int) -> None:
+        super().__init__()
+        self.failing = failing
+
+    async def embed(self, texts):  # type: ignore[no-untyped-def]
+        self.fail = len(self.calls) + 1 in self.failing
+        return await super().embed(texts)
+
+
+@sync
+async def test_ac_chk_13_failed_batch_is_retried_alone() -> None:
+    env, doc = Env(), uuid.uuid4()
+    llm = _ContextLLM()
+    env.deps.llm = llm  # type: ignore[assignment]
+    env.deps.embed_batch = 4
+    env.deps.embedder = flaky = _FlakyEmbedder(2, 3)
+    env.reader.put(T, doc, LONG)
+    assert await env.index(doc) == "indexed"
+    count = env.repo.rows[doc].chunk_count
+    assert count > 8 and llm.calls == count  # contexts written once
+    first, second, again, third_try, *rest = flaky.calls
+    assert second == again == third_try != first  # only the failed batch is sent again
+    sent = [*first, *second, *(t for batch in rest for t in batch)]
+    assert len(sent) == len(set(sent)) == count
+    assert all(len(batch) <= 4 for batch in flaky.calls)
+    assert env.slept == [10.0, 20.0]
+    # Each chunk holds the vector of its own text, in order, across batches.
+    expected = await FakeEmbedder().embed(sent)
+    points = sorted(env.store.points.values(), key=lambda p: p.payload.chunk_index)
+    assert [p.dense for p in points] == expected
+
+
+@sync
+async def test_ac_chk_13_each_batch_has_its_own_retries() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.deps.embed_batch = 4
+    env.deps.embedder = _FlakyEmbedder(1, 2, 3, 5, 6, 7)  # three failures on two batches
+    env.reader.put(T, doc, LONG)
+    assert await env.index(doc) == "indexed"
+    assert env.slept == [10.0, 20.0, 40.0, 10.0, 20.0, 40.0]
+
+
+@sync
+async def test_ac_chk_13_batch_out_of_retries_fails_and_stores_nothing() -> None:
+    env, doc = Env(), uuid.uuid4()
+    env.deps.embed_batch = 4
+    env.deps.embedder = flaky = _FlakyEmbedder(2, 3, 4, 5)
+    env.reader.put(T, doc, LONG)
+    assert await env.index(doc) == "failed"
+    assert len(flaky.calls) == 5 and not env.store.points
+    assert env.repo.rows[doc].error == "embedding service unavailable"
 
 
 # --- Spec 013: departments (FR-ACC-09, FR-ACC-15) ------------------------------------------------

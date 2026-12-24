@@ -1,8 +1,10 @@
 """Index and unindex one document (FR-CHK-01..08). Free of Arq: `RetryLater` tells the job
 wrapper to run again after a delay. Logs carry ids and counts only (NFR-CHK-04)."""
 
+import asyncio
 import logging
 import uuid
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -70,6 +72,8 @@ class IndexDeps:
     chunk_context_doc_tokens: int = 6000
     chunk_context_concurrency: int = 1
     semantic_threshold: float | None = None  # FR-CK2-09; None means structure only
+    embed_batch: int = 100  # NFR-CHK-03
+    sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
 
 
 def backoff_s(attempts: int) -> float:
@@ -153,7 +157,10 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
             # elsewhere. Reconcile with the tags as they are now, or the chunks stay searchable
             # where the document no longer is (BR-ACC-01).
             await _settle_tags(deps, tenant_id, document_id)
-    except (EmbeddingUnavailable, VectorStoreUnavailable) as exc:
+    except EmbeddingUnavailable as exc:
+        # FR-CHK-17: the batch used up its own retries; a new run would redo every step.
+        return await _fail(deps, tenant_id, document_id, str(exc))
+    except VectorStoreUnavailable as exc:
         return await _retry_or_fail(deps, tenant_id, document_id, str(exc))
 
     return await _swap(deps, tenant_id, document_id, parsed, len(points))
@@ -205,7 +212,7 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
         model=getattr(deps.embedder, "model", None),
         input=texts,
     ) as span:
-        dense = await deps.embedder.embed(texts)
+        dense = await _embed(deps, parsed.document_id, texts)
         span.record(
             output=lambda: [
                 {"index": i, "dim": len(v), "head": [round(x, 5) for x in v[:8]]}
@@ -243,12 +250,41 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
     ]
 
 
+async def _embed(
+    deps: IndexDeps, document_id: uuid.UUID, texts: Sequence[str]
+) -> list[list[float]]:
+    """FR-CHK-17: a failed batch is sent again alone, so the contexts and the batches already
+    embedded are kept. Each batch has the FR-CHK-08 retries."""
+    out: list[list[float]] = []
+    for start in range(0, len(texts), deps.embed_batch):
+        batch = texts[start : start + deps.embed_batch]
+        attempts = 0
+        while True:
+            try:
+                out += await deps.embedder.embed(batch)
+                break
+            except EmbeddingUnavailable:
+                attempts += 1
+                if attempts > deps.max_retries:
+                    raise
+                log.warning(
+                    "embed_batch_retry",
+                    extra={
+                        "document_id": str(document_id),
+                        "first_chunk": start,
+                        "attempts": attempts,
+                    },
+                )
+                await deps.sleep(backoff_s(attempts))
+    return out
+
+
 async def _semantic_breaks(deps: IndexDeps, parsed: ActiveParsed) -> frozenset[int]:
     if deps.semantic_threshold is None:
         return frozenset()
     elements = parsed.parsed.elements
     # Empty texts get a zero vector, which never makes a break.
-    vectors = await deps.embedder.embed([e.text or " " for e in elements]) if elements else []
+    vectors = await _embed(deps, parsed.document_id, [e.text or " " for e in elements])
     return semantic_breaks(elements, vectors, deps.semantic_threshold)
 
 
