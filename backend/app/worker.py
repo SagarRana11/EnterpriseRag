@@ -1,7 +1,12 @@
-"""Arq worker entrypoint: `arq app.worker.WorkerSettings`. Importing loads settings."""
+"""Worker entrypoint: `python -m app.worker` serves both queues. Importing loads settings."""
 
+import asyncio
+import logging
+import signal
 from typing import Any, ClassVar
 
+from arq import ArqRedis, create_pool
+from arq.worker import Worker
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.core.ai.embedding import OpenAIEmbedder
@@ -10,7 +15,7 @@ from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import Settings, load_settings
 from app.core.guardrails.pii import PresidioTextRedactor
-from app.core.jobs import ping
+from app.core.jobs import index_queue, ping
 from app.core.logging import configure_logging
 from app.core.queue import redis_settings
 from app.core.telemetry import configure_telemetry, shutdown_telemetry
@@ -121,21 +126,96 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
+    """Main queue: parsing, and the long jobs that may wait (Drive, evaluation)."""
+
     functions: ClassVar[list[Any]] = [
         ping,
         *INGEST_FUNCTIONS,
-        *CHUNKING_FUNCTIONS,
         *EVALUATION_FUNCTIONS,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         *INGEST_CRON,
-        *chunking_cron(_settings),
-        *access_cron(_settings),
         *evaluation_cron(_settings),
     ]
-    # D-0112 (supersedes D-0055): two jobs at once so a long parse does not block the queue;
-    # worker memory sized for two Docling + Presidio jobs.
-    max_jobs = 2
-    on_startup = startup
-    on_shutdown = shutdown
+    max_jobs = _settings.worker_parse_jobs
     redis_settings = redis_settings(_settings)
+
+
+class IndexWorkerSettings:
+    """Index queue: what makes a parsed document searchable, or stops it from being."""
+
+    functions: ClassVar[list[Any]] = CHUNKING_FUNCTIONS
+    cron_jobs: ClassVar[list[Any]] = [
+        *chunking_cron(_settings),
+        *access_cron(_settings),
+    ]
+    max_jobs = _settings.worker_index_jobs
+
+
+async def _stop(workers: list[Worker], loops: list[asyncio.Task[None]]) -> None:
+    """Cancelled jobs go back to their queue (Arq), as when one worker is stopped."""
+    for task in loops:
+        task.cancel()
+    await asyncio.gather(*loops, return_exceptions=True)
+    jobs = [t for w in workers for t in w.tasks.values()]
+    for job in jobs:
+        job.cancel()
+    await asyncio.gather(*jobs, return_exceptions=True)
+
+
+async def run_worker(pool: ArqRedis, *, burst: bool = False) -> None:
+    """D-0175: one process, one Arq worker per queue, sharing the pool, the models and the
+    database engine. If one of them breaks, the process ends instead of serving half the work."""
+    ctx: dict[str, Any] = {"redis": pool}
+    workers = [
+        Worker(
+            functions=cls.functions,
+            cron_jobs=cls.cron_jobs,
+            max_jobs=cls.max_jobs,
+            queue_name=queue_name,
+            redis_pool=pool,
+            ctx=ctx,
+            burst=burst,
+            handle_signals=False,
+        )
+        for cls, queue_name in (
+            (WorkerSettings, pool.default_queue_name),
+            (IndexWorkerSettings, index_queue(pool)),
+        )
+    ]
+    try:
+        await startup(ctx)
+        loops = [asyncio.create_task(w.main()) for w in workers]
+        try:
+            await asyncio.gather(*loops)
+        finally:
+            await _stop(workers, loops)
+    finally:
+        for w in workers:
+            await pool.delete(w.health_check_key)
+        await shutdown(ctx)
+
+
+async def main() -> None:
+    task = asyncio.current_task()
+    assert task is not None  # noqa: S101  # always set inside a coroutine
+    loop = asyncio.get_running_loop()
+
+    def stop() -> None:
+        # Ctrl+C can arrive twice (terminal and `uv run`); a second one must not cut the cleanup.
+        if not task.cancelling():
+            task.cancel()
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(sig, stop)
+    pool = await create_pool(WorkerSettings.redis_settings)
+    try:
+        await run_worker(pool)
+    except asyncio.CancelledError:
+        logging.getLogger(__name__).info("worker_stopped")
+    finally:
+        await pool.aclose()
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

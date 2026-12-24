@@ -16,6 +16,7 @@ from app.modules.chunking.service import (
     UNINDEX_JOB,
     ArqIndexNotifier,
     index_job_id,
+    request_legacy_migration,
     unindex_job_id,
 )
 from app.modules.chunking.sweep import plan_sweep
@@ -87,9 +88,17 @@ async def test_fr_chk_01_notifier_failure_does_not_fail_ingestion() -> None:
 class _Queue:
     def __init__(self) -> None:
         self.jobs: list[tuple[str, tuple[Any, ...], str | None]] = []
+        self.queues: set[str | None] = set()
 
-    async def enqueue_job(self, function: str, *args: Any, _job_id: str | None = None) -> Any:
+    async def enqueue_job(
+        self,
+        function: str,
+        *args: Any,
+        _job_id: str | None = None,
+        _queue_name: str | None = None,
+    ) -> Any:
         self.jobs.append((function, args, _job_id))
+        self.queues.add(_queue_name)
 
 
 @sync
@@ -107,6 +116,9 @@ async def test_fr_chk_01_arq_notifier_job_ids() -> None:
         (INDEX_JOB, (str(TENANT), str(doc)), index_job_id(doc)),
         (UNINDEX_JOB, (str(TENANT), str(doc)), unindex_job_id(doc)),
     ]
+    await n.document_retagged(TENANT, doc)
+    await request_legacy_migration(q)
+    assert q.queues == {"arq:queue:index"}  # FR-CHK-19: never behind parse jobs
 
 
 # --- sweep (FR-CHK-11, AC-CHK-08) ---

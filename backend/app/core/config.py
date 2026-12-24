@@ -111,6 +111,9 @@ class Settings(BaseSettings):
     chunk_parent_tokens: int = Field(default=1024, gt=0)
     chunk_child_tokens: int = Field(default=128, gt=0)
     index_max_retries: int = Field(default=3, ge=0)
+    # D-0175: jobs the worker runs at once per queue. Each parse job needs Docling memory.
+    worker_parse_jobs: int = Field(default=1, gt=0)
+    worker_index_jobs: int = Field(default=1, gt=0)
     # Spec 017 evaluation: judge on local Ollama only (BR-EVL-04).
     eval_judge_model: str = "qwen2.5:7b-instruct"
     eval_judge_timeout_s: float = Field(default=120.0, gt=0)

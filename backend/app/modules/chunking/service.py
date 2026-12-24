@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.core.ai.sparse import SparseVector
 from app.core.config import Settings
+from app.core.jobs import index_queue
 from app.modules.access.schemas import ScopeEntry
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.models import ChunkIndexState
@@ -47,7 +48,13 @@ def retag_job_id(document_id: uuid.UUID) -> str:
 
 
 class Queue(Protocol):
-    async def enqueue_job(self, function: str, *args: Any, _job_id: str | None = None) -> Any: ...
+    async def enqueue_job(
+        self,
+        function: str,
+        *args: Any,
+        _job_id: str | None = None,
+        _queue_name: str | None = None,
+    ) -> Any: ...
 
 
 class ArqIndexNotifier:
@@ -60,19 +67,31 @@ class ArqIndexNotifier:
     async def document_activated(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         queue = await self._get_queue()
         await queue.enqueue_job(
-            INDEX_JOB, str(tenant_id), str(document_id), _job_id=index_job_id(document_id)
+            INDEX_JOB,
+            str(tenant_id),
+            str(document_id),
+            _job_id=index_job_id(document_id),
+            _queue_name=index_queue(queue),
         )
 
     async def document_deleted(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         queue = await self._get_queue()
         await queue.enqueue_job(
-            UNINDEX_JOB, str(tenant_id), str(document_id), _job_id=unindex_job_id(document_id)
+            UNINDEX_JOB,
+            str(tenant_id),
+            str(document_id),
+            _job_id=unindex_job_id(document_id),
+            _queue_name=index_queue(queue),
         )
 
     async def document_retagged(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
         queue = await self._get_queue()
         await queue.enqueue_job(
-            RETAG_JOB, str(tenant_id), str(document_id), _job_id=retag_job_id(document_id)
+            RETAG_JOB,
+            str(tenant_id),
+            str(document_id),
+            _job_id=retag_job_id(document_id),
+            _queue_name=index_queue(queue),
         )
 
 
@@ -256,4 +275,5 @@ class QdrantProvisioner:
 async def request_legacy_migration(queue: Queue) -> bool:
     """FR-ACC-17: queue the copy of the pre-department collection. One run at a time: False
     when one is already queued or running."""
-    return await queue.enqueue_job(MIGRATE_JOB, _job_id=MIGRATE_JOB) is not None
+    job = await queue.enqueue_job(MIGRATE_JOB, _job_id=MIGRATE_JOB, _queue_name=index_queue(queue))
+    return job is not None

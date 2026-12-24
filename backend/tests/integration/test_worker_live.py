@@ -5,10 +5,13 @@ import uuid
 from typing import Any
 
 import pytest
-from arq import Worker
+from arq import Worker, create_pool
+from arq.worker import func
 from fastapi.testclient import TestClient
+from redis.exceptions import ResponseError
 
 from app.core import queue as queue_mod
+from app.core.jobs import index_queue
 from tests.integration.test_auth_schema_live import migrated
 from tests.integration.test_ingestion_upload_live import EMAIL, PASSWORD
 
@@ -62,3 +65,60 @@ def test_ac_fnd_05_api_enqueues_worker_executes_api_reads_result(
 
         resp = client.get(f"/internal/jobs/{job_id}")
     assert resp.json() == {"status": "complete", "result": "pong"}
+
+
+@pytest.mark.parametrize("breaks", [False, True])
+def test_ac_chk_15_indexing_runs_while_parse_jobs_wait(
+    monkeypatch: pytest.MonkeyPatch, breaks: bool
+) -> None:
+    """One process serves both queues: an index job sent last finishes while parse jobs still
+    wait, and one broken worker ends the process."""
+    from app import worker
+
+    done: list[str] = []
+
+    async def parse(ctx: dict[str, Any], n: int) -> None:
+        await asyncio.sleep(0.3)
+        done.append(f"parse {n}")
+
+    async def index(ctx: dict[str, Any]) -> None:
+        done.append("index")
+
+    async def startup(ctx: dict[str, Any]) -> None:
+        ctx["started"] = ctx.get("started", 0) + 1
+        assert ctx["started"] == 1  # models are loaded once for both queues
+
+    async def shutdown(ctx: dict[str, Any]) -> None:
+        done.append("shutdown")
+
+    monkeypatch.setattr(worker, "startup", startup)
+    monkeypatch.setattr(worker, "shutdown", shutdown)
+    monkeypatch.setattr(worker.WorkerSettings, "functions", [func(parse, name="parse")])
+    monkeypatch.setattr(worker.WorkerSettings, "cron_jobs", [])
+    monkeypatch.setattr(worker.IndexWorkerSettings, "functions", [func(index, name="index")])
+    monkeypatch.setattr(worker.IndexWorkerSettings, "cron_jobs", [])
+
+    async def run() -> None:
+        pool = await create_pool(worker.WorkerSettings.redis_settings)
+        pool.default_queue_name = f"test:{uuid.uuid4()}"
+        queues = (pool.default_queue_name, index_queue(pool))
+        try:
+            for n in range(4):
+                await pool.enqueue_job("parse", n)
+            if breaks:
+                await pool.set(queues[1], "not a queue")
+                with pytest.raises(ResponseError):
+                    await asyncio.wait_for(worker.run_worker(pool), 10)
+                assert await pool.zcard(queues[0]) > 0  # unfinished jobs stay queued
+                return
+            await pool.enqueue_job("index", _queue_name=queues[1])
+            await asyncio.wait_for(worker.run_worker(pool, burst=True), 20)
+        finally:
+            await pool.delete(*queues)
+            await pool.aclose()
+
+    asyncio.run(run())
+    assert done[-1] == "shutdown"
+    if not breaks:
+        assert done.index("index") <= 1
+        assert done[:-1].count("index") == 1 and len(done) == 6

@@ -55,30 +55,37 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
     for k, v in ENV.items():
         monkeypatch.setenv(k, v)
     worker = importlib.reload(importlib.import_module("app.worker"))
+
     # Plain coroutines or arq `func` wrappers (ingestion job, Ingestion/008).
-    names = [getattr(f, "name", None) or f.__name__ for f in worker.WorkerSettings.functions]
-    assert names == [
+    def names(cls: type) -> list[str]:
+        return [getattr(f, "name", None) or f.__name__ for f in cls.functions]  # type: ignore[attr-defined]
+
+    # AC-CHK-15: each job is served by exactly one queue.
+    assert names(worker.WorkerSettings) == [
         PING_JOB,
         INGEST_JOB,
         SYNC_JOB,
         IMPORT_JOB,
+        SYNTH_JOB,  # FR-EVL-16
+        RUN_JOB,  # FR-EVL-03
+    ]
+    assert names(worker.IndexWorkerSettings) == [
         INDEX_JOB,
         UNINDEX_JOB,
         RETAG_JOB,  # FR-ACC-15
         MIGRATE_JOB,  # FR-ACC-17
-        SYNTH_JOB,  # FR-EVL-16
-        RUN_JOB,  # FR-EVL-03
     ]
-    crons = [c.name for c in worker.WorkerSettings.cron_jobs]
-    # cron:provision_sweep: FR-ACC-10 retry of department collections.
-    assert crons == [
+    assert [c.name for c in worker.WorkerSettings.cron_jobs] == [
         "cron:sweep",
         "cron:gdrive_poll",
-        "cron:sweep_job",
-        "cron:provision_sweep",
         "cron:online_sweep_job",  # FR-EVL-14
     ]
-    assert worker.WorkerSettings.max_jobs == 2  # D-0112
+    assert [c.name for c in worker.IndexWorkerSettings.cron_jobs] == [
+        "cron:sweep_job",
+        "cron:provision_sweep",  # FR-ACC-10 retry of department collections
+    ]
+    # D-0175: one job at a time per queue unless set otherwise.
+    assert (worker.WorkerSettings.max_jobs, worker.IndexWorkerSettings.max_jobs) == (1, 1)
     assert worker.WorkerSettings.redis_settings.host == "cache"
 
 

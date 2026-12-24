@@ -13,8 +13,8 @@ api:            ## migrate, then run the API on the host with reload
 	cd backend && uv sync && uv run --env-file $(ENV_FILE) alembic upgrade head
 	cd backend && uv run --env-file $(ENV_FILE) uvicorn app.main:app --reload
 
-worker:         ## Arq worker on the host
-	cd backend && uv run --env-file $(ENV_FILE) arq app.worker.WorkerSettings
+worker:         ## worker on the host: one process, parse queue + index queue
+	cd backend && uv run --env-file $(ENV_FILE) python -m app.worker
 
 up:             ## everything in Docker (api, worker, frontend + backing services)
 	docker compose up -d --build --wait

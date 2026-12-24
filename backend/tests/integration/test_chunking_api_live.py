@@ -25,6 +25,7 @@ pytestmark = pytest.mark.integration
 EMAIL, PASSWORD = "admin@example.com", "initial-admin-pass"  # test-only
 # Isolated queue so a running dev worker cannot take the re-index job.
 QUEUE = f"test:{uuid.uuid4()}"
+INDEX_QUEUE = f"{QUEUE}:index"
 
 
 @pytest.fixture
@@ -65,14 +66,16 @@ def _redis(op: str, *args: Any) -> Any:
 
 def _drop_queue() -> None:
     """No worker runs here: remove every job this test queued (ingest and index)."""
-    for job_id in _redis("zrange", QUEUE, 0, -1):
-        _redis("delete", f"arq:job:{job_id.decode()}")
-    _redis("delete", QUEUE)
+    for queue in (QUEUE, INDEX_QUEUE):
+        for job_id in _redis("zrange", queue, 0, -1):
+            _redis("delete", f"arq:job:{job_id.decode()}")
+        _redis("delete", queue)
 
 
 def _drop_job(job_id: str) -> None:
     _redis("delete", f"arq:job:{job_id}")
     _redis("zrem", QUEUE, job_id)
+    _redis("zrem", INDEX_QUEUE, job_id)
 
 
 def _upload(client: TestClient) -> tuple[uuid.UUID, uuid.UUID, uuid.UUID]:

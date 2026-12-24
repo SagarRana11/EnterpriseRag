@@ -6,6 +6,14 @@ from functools import wraps
 from typing import Any
 
 from arq import Retry
+from arq.constants import default_queue_name
+
+
+def index_queue(queue: Any) -> str:
+    """D-0175: name of the queue that makes parsed documents searchable. Apart from the main
+    queue, so waiting parse jobs never hold it up. `queue` is the pool the job is sent with; its
+    default queue is the main one."""
+    return f"{getattr(queue, 'default_queue_name', default_queue_name)}:index"
 
 
 class RetryLater(Exception):  # noqa: N818  # a signal, not an error

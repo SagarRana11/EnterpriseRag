@@ -43,7 +43,7 @@ pytestmark = pytest.mark.integration
 EMAIL, PASSWORD = "admin@example.com", "initial-admin-pass"  # test-only
 ENC = tiktoken.get_encoding("cl100k_base")
 PAGED = {"sample.pdf", "scanned.pdf"}
-JOBS: dict[str, Callable[..., Awaitable[str]]] = {
+JOBS: dict[str, Callable[..., Awaitable[Any]]] = {
     INGEST_JOB: jobs.ingest_version,
     INDEX_JOB: chunking_jobs.index_job,
     UNINDEX_JOB: chunking_jobs.unindex_job,
@@ -73,6 +73,7 @@ class Worker:
         self.ctx: dict[str, Any] = {}
         # Isolated queue so a running dev worker cannot take the test's jobs.
         self.queue = f"test:{uuid.uuid4()}"
+        self.queues = (self.queue, f"{self.queue}:index")
         self.dept = uuid.uuid4()  # the department uploads go to; set by the fixture
         self.run(self._start())
 
@@ -94,23 +95,25 @@ class Worker:
         store: QdrantStore = self.ctx["chunk_store"]
         return store
 
-    def job(self, job_id: str) -> str:
+    def job(self, job_id: str) -> Any:
         """Take the queued job `job_id` off Redis and run it; fails if it was not queued."""
         return self.run(self._job(job_id))
 
     def queued(self, prefix: str) -> str:
         """Id of the one queued job whose id starts with `prefix`."""
-        ids = [i.decode() for i in self.run(self.ctx["redis"].zrange(self.queue, 0, -1))]
+        redis = self.ctx["redis"]
+        ids = [i.decode() for q in self.queues for i in self.run(redis.zrange(q, 0, -1))]
         (found,) = [i for i in ids if i.startswith(prefix)]
         return str(found)
 
-    async def _job(self, job_id: str) -> str:
+    async def _job(self, job_id: str) -> Any:
         redis: ArqRedis = self.ctx["redis"]
         raw = await redis.get(f"arq:job:{job_id}")
         assert isinstance(raw, bytes), f"{job_id} not queued"
         job = deserialize_job(raw)
         await redis.delete(f"arq:job:{job_id}")
-        await redis.zrem(self.queue, job_id)
+        for queue in self.queues:
+            await redis.zrem(queue, job_id)
         return await JOBS[job.function](self.ctx, *job.args)
 
     def close(self) -> None:
@@ -121,10 +124,10 @@ class Worker:
             await chunking_jobs.chunking_shutdown(self.ctx)
             await jobs.ingest_shutdown(self.ctx)
             redis: ArqRedis = self.ctx["redis"]
-            job_ids = cast(list[bytes], await redis.zrange(self.queue, 0, -1))
-            for job_id in job_ids:
-                await redis.delete(b"arq:job:" + job_id)
-            await redis.delete(self.queue)
+            for queue in self.queues:
+                for job_id in cast(list[bytes], await redis.zrange(queue, 0, -1)):
+                    await redis.delete(b"arq:job:" + job_id)
+                await redis.delete(queue)
             await redis.aclose()
 
         self.run(stop())
