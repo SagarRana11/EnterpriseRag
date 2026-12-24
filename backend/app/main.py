@@ -27,6 +27,7 @@ from app.core.queue import close_queue, queue_from_state, require_non_prod
 from app.core.queue import router as jobs_router
 from app.core.telemetry import configure_telemetry, instrument_app, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
+from app.evidence import FanOutProvisioner, document_notifier, evidence_sources
 from app.modules.access.api import router as access_router
 from app.modules.access.service import DEFAULT_SEED, AccessService, sql_repo_factory
 from app.modules.agent.api import router as agent_router
@@ -44,8 +45,8 @@ from app.modules.auth.service import (
 )
 from app.modules.chunking.api import router as chunking_router
 from app.modules.chunking.service import (
-    ArqIndexNotifier,
     ChunkIndexStatusReader,
+    ChunkReader,
     QdrantIndexSearch,
     QdrantProvisioner,
     open_store,
@@ -59,12 +60,14 @@ from app.modules.evaluation.api import drafts_router as evaluation_drafts_router
 from app.modules.evaluation.api import feedback_router as evaluation_feedback_router
 from app.modules.evaluation.api import router as evaluation_router
 from app.modules.evaluation.repository import SqlEvaluationRepository
+from app.modules.graphrag.api import router as graph_router
+from app.modules.graphrag.service import GraphAdmin, open_graph_store
 from app.modules.guardrails.api import admin_router as guardrails_admin_router
 from app.modules.guardrails.service import GuardrailsService
 from app.modules.ingestion.api import callback_router as gdrive_callback_router
 from app.modules.ingestion.api import connectors_router as gdrive_router
 from app.modules.ingestion.api import router as ingestion_router
-from app.modules.ingestion.service import DepartmentPurger
+from app.modules.ingestion.service import DepartmentPurger, IngestionReader
 from app.modules.ingestion.storage import S3ObjectStore
 from app.modules.retrieval.api import router as retrieval_router
 from app.modules.retrieval.service import SearchParams, SearchService
@@ -107,7 +110,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.queue = None
     app.state.queue_lock = asyncio.Lock()
     # FR-CHK-01/02: ingestion sends index events through this (C-ARCH-1 wiring).
-    app.state.index_notifier = ArqIndexNotifier(lambda: queue_from_state(app.state))
+    app.state.index_notifier = document_notifier(lambda: queue_from_state(app.state))
     app.state.index_status_reader = ChunkIndexStatusReader(app.state.db_engine)  # FR-CHK-09
     # Spec 005: retrieval ports wired here (MD-5); no I/O until the first search.
     store = open_store(settings)
@@ -164,11 +167,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         # FR-GRD-13, D-0121: input hits feed the auth chat cooldown.
         on_input_block=lambda ctx: record_input_block(app.state.redis, settings, ctx.user_id),
     )
+    # Spec 019: the graph switch; Neo4j connects on first use, so the API starts without it.
+    graph = open_graph_store(settings)
+    documents = IngestionReader(app.state.db_engine, settings)
+    app.state.graph_admin = GraphAdmin(sessions, documents, lambda: queue_from_state(app.state))
     # Spec 013: departments, memberships and scope (MD-5). Audit events go to the guardrails
     # security events (FR-ACC-18); chunking owns the collections; ingestion owns documents.
     app.state.access_service = AccessService(
         repos=sql_repo_factory(sessions),
-        provisioner=QdrantProvisioner(store),
+        provisioner=FanOutProvisioner(QdrantProvisioner(store), app.state.graph_admin),
         purger=DepartmentPurger(app.state.db_engine, app.state.index_notifier),
         audit=app.state.guardrails_service,
         cache_ttl_s=settings.access_cache_ttl_s,
@@ -209,6 +216,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             fast_llm=agent_fast_llm,
             guard=app.state.guardrails_service,
             min_score=settings.agent_min_chunk_score,
+            sources=evidence_sources(
+                settings,
+                sessions,
+                documents,
+                ChunkReader(app.state.db_engine, store),
+                graph,
+                agent_llm,
+            ),
         ),
         llm=agent_llm,
         settings=settings,
@@ -242,6 +257,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             async with AsyncExitStack() as closing:  # each close runs even if one fails
                 closing.push_async_callback(close_queue, app.state)
                 closing.push_async_callback(store.close)
+                closing.push_async_callback(graph.close)
                 closing.push_async_callback(reranker.aclose)
                 closing.push_async_callback(llm.aclose)
                 closing.push_async_callback(app.state.conversation_service.aclose)
@@ -274,6 +290,7 @@ app.include_router(jobs_router, dependencies=[Depends(require_non_prod), Depends
 app.include_router(chunking_router)  # require_admin (Super Admin) on the router (BR-CHK-04)
 app.include_router(conversation_admin_router, dependencies=[Depends(require_admin)])  # D-0101
 app.include_router(guardrails_admin_router, dependencies=[Depends(require_admin)])  # FR-GRD-10
+app.include_router(graph_router)  # Super Admin on every route (FR-GRF-01)
 app.include_router(gdrive_callback_router)  # D-0057: public, state-authenticated
 for router in (
     access_router,  # spec 013: each route checks its own permission in AccessService

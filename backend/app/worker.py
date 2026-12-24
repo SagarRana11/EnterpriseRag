@@ -20,6 +20,7 @@ from app.core.logging import configure_logging
 from app.core.queue import redis_settings
 from app.core.telemetry import configure_telemetry, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
+from app.evidence import document_notifier, evidence_sources
 from app.modules.access.jobs import access_cron
 from app.modules.agent.redacting_llm import RedactingLLM
 from app.modules.agent.schemas import L2Params
@@ -30,12 +31,14 @@ from app.modules.chunking.jobs import (
     chunking_shutdown,
     chunking_startup,
 )
-from app.modules.chunking.service import ArqIndexNotifier, QdrantIndexSearch, QdrantProvisioner
+from app.modules.chunking.service import ChunkReader, QdrantIndexSearch, QdrantProvisioner
 from app.modules.conversation.service import ConversationService
 from app.modules.evaluation.experiment import build_sink
 from app.modules.evaluation.jobs import EVALUATION_FUNCTIONS, evaluation_cron
 from app.modules.evaluation.judge import build_judge
 from app.modules.evaluation.synth import build_synth_llm
+from app.modules.graphrag.jobs import GRAPH_FUNCTIONS, extract_llm, graph_cron
+from app.modules.graphrag.service import ArqGraphNotifier, open_graph_store
 from app.modules.ingestion.jobs import (
     INGEST_CRON,
     INGEST_FUNCTIONS,
@@ -43,6 +46,7 @@ from app.modules.ingestion.jobs import (
     ingest_startup,
 )
 from app.modules.retrieval.service import SearchParams, SearchService
+from app.modules.tables.jobs import TABLES_FUNCTIONS, tables_cron
 
 _settings = load_settings()  # fails fast, naming missing keys (FR-FND-03)
 
@@ -53,11 +57,30 @@ async def startup(ctx: dict[str, Any]) -> None:
     configure_tracing(_settings)  # after telemetry: Langfuse reuses its provider
     await ingest_startup(ctx, _settings)
     await chunking_startup(ctx, _settings)  # reuses ctx["db_engine"] from ingestion
-    ctx["index_notifier"] = ArqIndexNotifier(lambda: _redis(ctx))  # FR-CHK-01, read by ingestion
+    ctx["index_notifier"] = document_notifier(lambda: _redis(ctx))  # FR-CHK-01, read by ingestion
+    ctx["tables_settings"] = _settings
     # FR-ACC-10: the provisioning sweep creates department collections through chunking.
     ctx["access_settings"] = _settings
     ctx["collection_provisioner"] = QdrantProvisioner(ctx["chunk_store"])
+    _graph_startup(ctx, _settings)
     _evaluation_startup(ctx, _settings)
+
+
+def _graph_startup(ctx: dict[str, Any], settings: Settings) -> None:
+    """Spec 019. No I/O: Neo4j connects on first use (NFR-GRF-03)."""
+    ctx["graph_settings"] = settings
+    ctx["graph_store"] = open_graph_store(settings)
+    llm = extract_llm(settings)
+    ctx["graph_llm_close"] = llm.aclose
+    ctx["graph_llm"] = (
+        llm
+        if settings.llm_provider == "local"
+        else RedactingLLM(
+            llm, PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
+        )
+    )
+    ctx["chunk_reader"] = ChunkReader(ctx["db_engine"], ctx["chunk_store"])
+    ctx["on_indexed"] = ArqGraphNotifier(lambda: _redis(ctx)).indexed  # FR-GRF-03
 
 
 def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
@@ -82,8 +105,10 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
     llm, fast = build_llm(settings), build_fast_llm(settings)
     cloud = settings.llm_provider != "local"  # BR-AGT-06: a provider sees redacted text only
     ctx["eval_closers"] = [reranker.aclose, llm.aclose, *([fast.aclose] if fast else [])]
+    agent_llm = RedactingLLM(llm, redactor) if cloud else llm
+    sessions = async_sessionmaker(ctx["db_engine"], expire_on_commit=False)
     ctx["eval_agent"] = AgentService(
-        RedactingLLM(llm, redactor) if cloud else llm,
+        agent_llm,
         search,
         settings.llm_max_tokens,
         l2=L2Params(
@@ -97,6 +122,14 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
         final_k=settings.retrieval_final_k,
         fast_llm=(RedactingLLM(fast, redactor) if cloud else fast) if fast else None,
         min_score=settings.agent_min_chunk_score,
+        sources=evidence_sources(
+            settings,
+            sessions,
+            ctx["ingestion_reader"],
+            ctx["chunk_reader"],
+            ctx["graph_store"],
+            agent_llm,
+        ),
     )
     ctx["eval_judge"] = build_judge(settings)
     ctx["eval_sink"] = build_sink(settings)  # FR-EVL-13
@@ -104,7 +137,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["eval_concurrency"] = settings.eval_run_concurrency
     # FR-EVL-14: the online sweep reads finished turns through conversation.service.
     ctx["eval_turns"] = ConversationService(
-        sessions=async_sessionmaker(ctx["db_engine"], expire_on_commit=False),
+        sessions=sessions,
         agent=ctx["eval_agent"],
         llm=llm,
         settings=settings,
@@ -119,6 +152,9 @@ async def _redis(ctx: dict[str, Any]) -> Any:
 async def shutdown(ctx: dict[str, Any]) -> None:
     for close in ctx.get("eval_closers", []):
         await close()
+    if "graph_store" in ctx:
+        await ctx["graph_store"].close()
+        await ctx["graph_llm_close"]()
     await chunking_shutdown(ctx)
     await ingest_shutdown(ctx)
     shutdown_tracing()
@@ -126,15 +162,17 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    """Main queue: parsing, and the long jobs that may wait (Drive, evaluation)."""
+    """Main queue: parsing, and the long jobs that may wait (Drive, graph, evaluation)."""
 
     functions: ClassVar[list[Any]] = [
         ping,
         *INGEST_FUNCTIONS,
+        *GRAPH_FUNCTIONS,
         *EVALUATION_FUNCTIONS,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         *INGEST_CRON,
+        *graph_cron(_settings),
         *evaluation_cron(_settings),
     ]
     max_jobs = _settings.worker_parse_jobs
@@ -144,9 +182,10 @@ class WorkerSettings:
 class IndexWorkerSettings:
     """Index queue: what makes a parsed document searchable, or stops it from being."""
 
-    functions: ClassVar[list[Any]] = CHUNKING_FUNCTIONS
+    functions: ClassVar[list[Any]] = [*CHUNKING_FUNCTIONS, *TABLES_FUNCTIONS]
     cron_jobs: ClassVar[list[Any]] = [
         *chunking_cron(_settings),
+        *tables_cron(_settings),
         *access_cron(_settings),
     ]
     max_jobs = _settings.worker_index_jobs

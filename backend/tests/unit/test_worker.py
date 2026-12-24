@@ -11,8 +11,10 @@ from app.core.jobs import ping
 from app.core.queue import PING_JOB, redis_settings
 from app.modules.chunking.service import INDEX_JOB, MIGRATE_JOB, RETAG_JOB, UNINDEX_JOB
 from app.modules.evaluation.jobs import RUN_JOB, SYNTH_JOB
+from app.modules.graphrag.service import GRAPH_BACKFILL_JOB, GRAPH_DEPARTMENT_JOB, GRAPH_JOB
 from app.modules.ingestion.connectors import IMPORT_JOB, SYNC_JOB
 from app.modules.ingestion.service import INGEST_JOB
+from app.modules.tables.service import TABLES_JOB
 
 ENV = {
     "DATABASE_URL": "postgresql+asyncpg://u:p@db/rag",
@@ -66,6 +68,9 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         INGEST_JOB,
         SYNC_JOB,
         IMPORT_JOB,
+        GRAPH_JOB,  # FR-GRF-03
+        GRAPH_BACKFILL_JOB,  # FR-GRF-03
+        GRAPH_DEPARTMENT_JOB,  # FR-GRF-02
         SYNTH_JOB,  # FR-EVL-16
         RUN_JOB,  # FR-EVL-03
     ]
@@ -74,14 +79,17 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         UNINDEX_JOB,
         RETAG_JOB,  # FR-ACC-15
         MIGRATE_JOB,  # FR-ACC-17
+        TABLES_JOB,  # FR-TSQ-01
     ]
     assert [c.name for c in worker.WorkerSettings.cron_jobs] == [
         "cron:sweep",
         "cron:gdrive_poll",
+        "cron:graph_sweep_job",  # FR-GRF-08
         "cron:online_sweep_job",  # FR-EVL-14
     ]
     assert [c.name for c in worker.IndexWorkerSettings.cron_jobs] == [
         "cron:sweep_job",
+        "cron:tables_sweep_job",  # FR-TSQ-01
         "cron:provision_sweep",  # FR-ACC-10 retry of department collections
     ]
     # D-0175: one job at a time per queue unless set otherwise.
