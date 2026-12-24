@@ -10,7 +10,7 @@ import pytest
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion import service
 from app.modules.ingestion.models import VersionStatus
-from app.modules.ingestion.schemas import UploadAccepted
+from app.modules.ingestion.schemas import IndexSummary, UploadAccepted
 from app.modules.ingestion.storage import original_key
 from app.modules.ingestion.validation import validate_upload
 from tests.unit.auth_fakes import TENANT, sync
@@ -126,6 +126,40 @@ async def test_fr_ing_05_list_and_get_show_versions() -> None:
     assert listed.latest_version is not None and listed.latest_version.version == 2
     detail = await service.get_document(env.repo, ADMIN, r.document_id)
     assert [v.version for v in detail.versions] == [1, 2]
+
+
+class _IndexReader:
+    def __init__(self, fail: bool = False) -> None:
+        self.rows: dict[uuid.UUID, IndexSummary] = {}
+        self.fail, self.calls = fail, 0
+
+    async def index_summaries(
+        self, tenant_id: uuid.UUID, document_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, IndexSummary]:
+        self.calls += 1
+        if self.fail:
+            raise RuntimeError("db down")
+        return {d: self.rows[d] for d in document_ids if d in self.rows}
+
+
+@sync
+async def test_ac_chk_14_list_and_detail_show_the_index_state() -> None:
+    env, reader = Env(), _IndexReader()
+    a, b = await env.upload(b"a"), await env.upload(b"b")
+    reader.rows[a.document_id] = IndexSummary(
+        index_status="indexed", indexed_version=1, chunk_count=7
+    )
+    listed = {
+        d.id: (d.index_status, d.indexed_version, d.chunk_count)
+        for d in await service.list_documents(env.repo, ADMIN, SCOPE, reader)
+    }
+    assert listed == {a.document_id: ("indexed", 1, 7), b.document_id: (None, None, None)}
+    assert reader.calls == 1  # one read for the whole list
+    detail = await service.get_document(env.repo, ADMIN, a.document_id, reader)
+    assert (detail.index_status, detail.indexed_version, detail.chunk_count) == ("indexed", 1, 7)
+    # The list still loads when the index state cannot be read.
+    broken = await service.list_documents(env.repo, ADMIN, SCOPE, _IndexReader(fail=True))
+    assert [d.index_status for d in broken] == [None, None]
 
 
 @sync

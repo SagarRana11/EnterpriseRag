@@ -38,7 +38,7 @@ from app.modules.ingestion.notify import (
 from app.modules.ingestion.notify import (
     notify_activated,
     notify_deleted,
-    read_index_summary,
+    read_index_summaries,
 )
 from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
@@ -47,6 +47,7 @@ from app.modules.ingestion.schemas import (
     DocumentAccess,
     DocumentDetail,
     DocumentOut,
+    IndexSummary,
     ParsedDocument,
     ReadyVersionRef,
     UploadAccepted,
@@ -118,7 +119,9 @@ def _version_out(v: DocumentVersion) -> VersionOut:
     )
 
 
-def _document_out(d: Document, versions: list[DocumentVersion]) -> DocumentOut:
+def _document_out(
+    d: Document, versions: list[DocumentVersion], index: IndexSummary | None = None
+) -> DocumentOut:
     latest = max(versions, key=lambda v: v.version, default=None)
     return DocumentOut(
         id=d.id,
@@ -131,6 +134,7 @@ def _document_out(d: Document, versions: list[DocumentVersion]) -> DocumentOut:
         created_by=d.created_by,
         created_at=d.created_at,
         updated_at=d.updated_at,
+        **(index.model_dump() if index is not None else {}),
     )
 
 
@@ -282,7 +286,10 @@ async def update_access(
 
 
 async def list_documents(
-    repo: IngestionRepository, admin: CurrentUser, scope: Scope
+    repo: IngestionRepository,
+    admin: CurrentUser,
+    scope: Scope,
+    status_reader: IndexStatusReader = NULL_STATUS_READER,
 ) -> list[DocumentOut]:
     """Only documents inside the caller's scope (BR-ACC-01)."""
     documents = [
@@ -290,11 +297,13 @@ async def list_documents(
         for d in await repo.list_documents(admin.tenant_id)
         if scope.allows(list(d.department_ids), d.classification)
     ]
-    versions = await repo.versions(admin.tenant_id, [d.id for d in documents])
+    ids = [d.id for d in documents]
+    versions = await repo.versions(admin.tenant_id, ids)
+    index = await read_index_summaries(status_reader, admin.tenant_id, ids)
     by_doc: dict[uuid.UUID, list[DocumentVersion]] = {}
     for v in versions:
         by_doc.setdefault(v.document_id, []).append(v)
-    return [_document_out(d, by_doc.get(d.id, [])) for d in documents]
+    return [_document_out(d, by_doc.get(d.id, []), index.get(d.id)) for d in documents]
 
 
 async def get_document(
@@ -307,12 +316,11 @@ async def get_document(
     if document is None:
         raise NotFoundError(document_id)
     versions = await repo.versions(admin.tenant_id, [document_id])
-    out = _document_out(document, versions)
-    summary = await read_index_summary(status_reader, admin.tenant_id, document_id)
+    index = await read_index_summaries(status_reader, admin.tenant_id, [document_id])
+    out = _document_out(document, versions, index.get(document_id))
     return DocumentDetail(
         **out.model_dump(),
         versions=[_version_out(v) for v in versions],
-        **(summary.model_dump() if summary is not None else {}),
     )
 
 

@@ -51,29 +51,30 @@ async def notify_deleted(
 
 
 class IndexStatusReader(Protocol):
-    """FR-CHK-09: index state for document detail, implemented by chunking and injected."""
+    """FR-CHK-09, FR-CHK-18: index state of documents, implemented by chunking and injected.
+    Documents without a state are left out."""
 
-    async def index_summary(
-        self, tenant_id: uuid.UUID, document_id: uuid.UUID
-    ) -> IndexSummary | None: ...
+    async def index_summaries(
+        self, tenant_id: uuid.UUID, document_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, IndexSummary]: ...
 
 
 class NullStatusReader:
-    async def index_summary(
-        self, tenant_id: uuid.UUID, document_id: uuid.UUID
-    ) -> IndexSummary | None:
-        return None
+    async def index_summaries(
+        self, tenant_id: uuid.UUID, document_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, IndexSummary]:
+        return {}
 
 
 NULL_STATUS_READER = NullStatusReader()
 
 
-async def read_index_summary(
-    reader: IndexStatusReader, tenant_id: uuid.UUID, document_id: uuid.UUID
-) -> IndexSummary | None:
-    # Detail must still load when the index state cannot be read.
+async def read_index_summaries(
+    reader: IndexStatusReader, tenant_id: uuid.UUID, document_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, IndexSummary]:
+    # Documents must still load when the index state cannot be read.
     try:
-        return await reader.index_summary(tenant_id, document_id)
+        return await reader.index_summaries(tenant_id, document_ids)
     except Exception:
-        log.warning("index_status_unavailable", extra={"document_id": str(document_id)})
-        return None
+        log.warning("index_status_unavailable", extra={"documents": len(document_ids)})
+        return {}

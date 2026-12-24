@@ -258,8 +258,10 @@ async def upload_version(
 
 
 @router.get("")
-async def list_documents(repo: Repo, admin: User, access: Access) -> list[DocumentOut]:
-    return await service.list_documents(repo, admin, await access.reach(admin))
+async def list_documents(
+    repo: Repo, admin: User, access: Access, status_reader: StatusReader
+) -> list[DocumentOut]:
+    return await service.list_documents(repo, admin, await access.reach(admin), status_reader)
 
 
 @router.get("/{document_id}")

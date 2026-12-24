@@ -77,24 +77,26 @@ class ArqIndexNotifier:
 
 
 class ChunkIndexStatusReader:
-    """`ingestion.service.IndexStatusReader` (FR-CHK-09). The cleanup-pending marker is an
-    internal detail of an `indexed` document and is not an error, so it is not exposed."""
+    """`ingestion.service.IndexStatusReader` (FR-CHK-09, FR-CHK-18). The cleanup-pending
+    marker is an internal detail of an `indexed` document and is not an error, so it is not
+    exposed."""
 
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
-    async def index_summary(
-        self, tenant_id: uuid.UUID, document_id: uuid.UUID
-    ) -> IndexSummary | None:
+    async def index_summaries(
+        self, tenant_id: uuid.UUID, document_ids: list[uuid.UUID]
+    ) -> dict[uuid.UUID, IndexSummary]:
         async with AsyncSession(self._engine, expire_on_commit=False) as session:
-            state = await SqlChunkingRepository(session).state(tenant_id, document_id)
-        if state is None:
-            return None
-        return IndexSummary(
-            index_status=IndexStatus(state.status).value,
-            indexed_version=state.indexed_version,
-            chunk_count=state.chunk_count,
-        )
+            states = await SqlChunkingRepository(session).states(tenant_id, document_ids)
+        return {
+            state.document_id: IndexSummary(
+                index_status=IndexStatus(state.status).value,
+                indexed_version=state.indexed_version,
+                chunk_count=state.chunk_count,
+            )
+            for state in states
+        }
 
 
 class NoActiveVersionError(Exception):

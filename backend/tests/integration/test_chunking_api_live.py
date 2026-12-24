@@ -114,6 +114,13 @@ def test_fr_chk_09_detail_index_fields(client: TestClient) -> None:
         7,
     )
     assert CLEANUP_PENDING not in str(body)
+    # FR-CHK-18: the list carries the same fields.
+    [listed] = [d for d in client.get("/documents").json() if d["id"] == str(doc)]
+    assert (listed["index_status"], listed["indexed_version"], listed["chunk_count"]) == (
+        "indexed",
+        1,
+        7,
+    )
 
 
 def test_fr_chk_10_reindex_resets_budget_and_enqueues(client: TestClient) -> None:
