@@ -4,6 +4,7 @@ this file and `schemas`."""
 import logging
 import uuid
 from collections.abc import Awaitable, Callable
+from datetime import datetime
 from typing import Any, Protocol
 
 from pydantic import ValidationError
@@ -17,7 +18,14 @@ from app.modules.access.schemas import ScopeEntry
 from app.modules.chunking.indexer import CLEANUP_PENDING
 from app.modules.chunking.models import ChunkIndexState
 from app.modules.chunking.repository import ChunkingRepository, SqlChunkingRepository
-from app.modules.chunking.schemas import ChunkList, ChunkPayload, ChunkView, IndexStatus
+from app.modules.chunking.schemas import (
+    ChunkList,
+    ChunkPayload,
+    ChunkView,
+    DocumentPassages,
+    IndexStatus,
+    PassageText,
+)
 from app.modules.chunking.vectorstore import QdrantStore, VectorStore, VectorStoreUnavailable
 from app.modules.ingestion.schemas import IndexSummary, ReadyVersionRef
 from app.modules.retrieval.schemas import IndexedChunk, IndexHit, SearchFilters
@@ -118,6 +126,10 @@ class ChunkIndexStatusReader:
         }
 
 
+class ChunksUnavailable(Exception):  # noqa: N818
+    pass
+
+
 class NoActiveVersionError(Exception):
     pass
 
@@ -187,6 +199,57 @@ async def indexed_chunks(
         version=state.indexed_version,
         chunks=[ChunkView.model_validate(p.model_dump()) for p in payloads],
     )
+
+
+class ChunkReader:
+    """Spec 019: the passages of a document's indexed version, for modules that build on them."""
+
+    def __init__(self, engine: AsyncEngine, store: VectorStore) -> None:
+        self._engine = engine
+        self._store = store
+
+    async def indexed_at(self, tenant_id: uuid.UUID) -> dict[uuid.UUID, datetime]:
+        """Changes whenever a document's passages may have changed; equal to the `indexed_at`
+        of `passages`."""
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            return await SqlChunkingRepository(session).indexed_at(tenant_id)
+
+    async def passages(
+        self, tenant_id: uuid.UUID, document_id: uuid.UUID
+    ) -> DocumentPassages | None:
+        """None while nothing is indexed. Raises `ChunksUnavailable` when Qdrant is down."""
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            state = await SqlChunkingRepository(session).state(tenant_id, document_id)
+        if state is None or state.indexed_version_id is None:
+            return None
+        try:
+            found = await self._store.payloads(tenant_id, document_id, state.indexed_version_id)
+        except VectorStoreUnavailable:
+            raise ChunksUnavailable from None
+        if not found:
+            return None
+        passages: dict[int, PassageText] = {}
+        for p in found:
+            index = p.chunk_index if p.parent_index is None else p.parent_index
+            passages.setdefault(
+                index,
+                PassageText(
+                    index=index,
+                    text=p.parent_text or p.text,
+                    section=p.section,
+                    page_start=p.page_start,
+                    page_end=p.page_end,
+                ),
+            )
+        first = found[0]
+        return DocumentPassages(
+            version_id=first.version_id,
+            version=first.version,
+            title=first.title,
+            filename=first.filename,
+            indexed_at=state.updated_at,
+            passages=list(passages.values()),
+        )
 
 
 async def department_chunks(

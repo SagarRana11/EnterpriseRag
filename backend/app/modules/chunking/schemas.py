@@ -79,3 +79,22 @@ class ChunkList(BaseModel):
     version_id: uuid.UUID | None
     version: int | None
     chunks: list[ChunkView]
+
+
+class PassageText(BaseModel):
+    """One passage as the answer would show it: a chunk, or the parent of child chunks."""
+
+    index: int
+    text: str
+    section: list[str]
+    page_start: int | None
+    page_end: int | None
+
+
+class DocumentPassages(BaseModel):
+    version_id: uuid.UUID
+    version: int
+    title: str
+    filename: str
+    indexed_at: datetime
+    passages: list[PassageText]

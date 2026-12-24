@@ -125,7 +125,24 @@ async def index_job(ctx: dict[str, Any], tenant_id: str, document_id: str) -> st
             raise Retry(defer=retry.defer_s) from None
         if outcome == "failed":
             await settle_after_failed_index(deps, tenant, document)
-        return outcome
+    if outcome != "failed":
+        await _tell_indexed(ctx, tenant, document)
+    return outcome
+
+
+async def _tell_indexed(ctx: dict[str, Any], tenant: uuid.UUID, document: uuid.UUID) -> None:
+    """FR-GRF-03: set by the wiring in worker.py, so chunking does not know who builds on its
+    chunks. A lost call is recovered by the listener's own sweep."""
+    listener = ctx.get("on_indexed")
+    if listener is None:
+        return
+    try:
+        await listener(tenant, document)
+    except Exception as exc:  # noqa: BLE001
+        log.warning(
+            "on_indexed_failed",
+            extra={"document_id": str(document), "error": type(exc).__name__},
+        )
 
 
 async def unindex_job(ctx: dict[str, Any], tenant_id: str, document_id: str) -> str:

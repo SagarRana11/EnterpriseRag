@@ -120,6 +120,15 @@ class Settings(BaseSettings):
     table_max_rows: int = Field(default=50, gt=0)
     table_max_stored_rows: int = Field(default=20_000, gt=0)
     table_query_timeout_ms: int = Field(default=3000, gt=0)
+    # Graph questions (spec 019, ADR-0011); extraction is switched on per department.
+    graph_extract_model: str | None = None  # Ollama only; unset = llm_model
+    graph_extract_timeout_s: float = Field(default=120, gt=0)
+    graph_batch_chunks: int = Field(default=20, gt=0)
+    graph_max_chunks: int = Field(default=400, gt=0)
+    graph_max_hops: int = Field(default=2, ge=1, le=2)
+    graph_max_evidence: int = Field(default=4, gt=0)
+    graph_max_relations: int = Field(default=60, gt=0)
+    graph_query_timeout_s: float = Field(default=5, gt=0)
     # Spec 017 evaluation: judge on local Ollama only (BR-EVL-04).
     eval_judge_model: str = "qwen2.5:7b-instruct"
     eval_judge_timeout_s: float = Field(default=120.0, gt=0)
@@ -243,6 +252,7 @@ class Settings(BaseSettings):
         "llm_anthropic_fast_model",
         "llm_anthropic_effort",
         "cohere_api_key",
+        "graph_extract_model",
         mode="before",
     )
     @classmethod

@@ -15,7 +15,7 @@ from app.modules.access.schemas import unassigned_id
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0015_data_tables"
+HEAD = "0016_graphrag"
 
 
 def _versions() -> list[str]:

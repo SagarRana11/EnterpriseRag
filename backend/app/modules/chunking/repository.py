@@ -34,6 +34,15 @@ class SqlChunkingRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._s = session
 
+    async def indexed_at(self, tenant_id: uuid.UUID) -> dict[uuid.UUID, datetime]:
+        rows = await self._s.execute(
+            select(ChunkIndexState.document_id, ChunkIndexState.updated_at).where(
+                ChunkIndexState.tenant_id == tenant_id,
+                ChunkIndexState.indexed_version_id.is_not(None),
+            )
+        )
+        return {document_id: at for document_id, at in rows}
+
     async def state(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> ChunkIndexState | None:
         return await self._s.scalar(
             select(ChunkIndexState).where(
