@@ -36,6 +36,9 @@ class IndexedChunk(BaseModel):
     version: int
     chunk_index: int
     text: str
+    # FR-TSQ-14: the larger chunk to answer from; None when the chunk stands alone.
+    parent_index: int | None = None
+    parent_text: str | None = None
     section: list[str]
     page_start: int | None
     page_end: int | None

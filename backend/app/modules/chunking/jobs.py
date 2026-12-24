@@ -21,6 +21,7 @@ from app.core.config import Settings
 from app.modules.chunking.indexer import (
     IndexDeps,
     RetryLater,
+    chunker_version,
     index_document,
     retag_document,
     settle_after_failed_index,
@@ -91,7 +92,8 @@ def _deps(ctx: dict[str, Any], session: AsyncSession) -> IndexDeps:
         sparse=ctx["sparse"],
         store=ctx["chunk_store"],
         tokenizer=ctx["tokenizer"],
-        chunk_tokens=s.chunk_tokens,
+        chunk_tokens=s.chunk_parent_tokens if s.chunk_parent_child_enabled else s.chunk_tokens,
+        child_tokens=s.chunk_child_tokens if s.chunk_parent_child_enabled else None,
         chunk_overlap=s.chunk_overlap,
         chunk_min_section_tokens=s.chunk_min_section_tokens,
         max_retries=s.index_max_retries,
@@ -211,7 +213,10 @@ async def sweep_job(ctx: dict[str, Any]) -> dict[str, int]:
     settings: Settings = ctx["chunk_settings"]
     async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
         plan = await plan_sweep(
-            SqlChunkingRepository(session), ctx["ingestion_reader"], settings.default_tenant_id
+            SqlChunkingRepository(session),
+            ctx["ingestion_reader"],
+            settings.default_tenant_id,
+            chunker_version=chunker_version(settings.chunk_parent_child_enabled),
         )
     notifier = ArqIndexNotifier(lambda: _redis(ctx))
     for tenant, doc in plan.index:

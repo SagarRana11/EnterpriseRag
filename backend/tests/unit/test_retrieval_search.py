@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from app.modules.retrieval.schemas import SearchFilters
+from app.modules.retrieval.schemas import IndexHit, SearchFilters
 from app.modules.retrieval.service import SearchParams, SearchService, SearchUnavailable
 from tests.unit.ai_fakes import FakeReranker
 from tests.unit.auth_fakes import sync
@@ -300,3 +300,37 @@ async def test_fr_acc_11_document_in_two_departments_does_not_outrank_a_better_m
     await svc.search(TENANT, QUERY, SearchFilters(scope=scope(DEPT, DEPT_2)))
     (_, texts), *_ = parts["reranker"].calls  # type: ignore[attr-defined]
     assert texts == ["best match", "in both departments"]  # fused order handed to the reranker
+
+
+@sync
+async def test_ac_tsq_07_best_child_per_parent_answers_with_the_parent_text() -> None:
+    doc, version = uuid.uuid4(), uuid.uuid4()
+
+    def child(text: str, parent: int | None, dense: list[float], score: float) -> IndexHit:
+        h = hit(text, dense, score, doc)
+        update = {
+            "version_id": version,
+            "chunk_index": int(score * 100),
+            "parent_index": parent,
+            "parent_text": None if parent is None else f"parent {parent}",
+        }
+        return h.model_copy(update={"chunk": h.chunk.model_copy(update=update)})
+
+    hits = [
+        child("annual", 0, [1.0, 0.0], 0.9),
+        child("annual leave days", 0, [0.9, 0.1], 0.8),
+        child("annual leave", 1, [0.0, 1.0], 0.7),
+        child("alone", None, [0.5, 0.5], 0.6),
+        child("alone too", None, [0.4, 0.6], 0.5),
+    ]
+    svc = SearchService(
+        params=SearchParams(prefetch=50, candidates=20, final_k=5, mmr_lambda=0.7),
+        embedder=FakeEmbedder(dim=2),
+        sparse=FakeSparse(),
+        index=FakeIndexSearch(hits),
+        reranker=FakeReranker(),
+        redactor=FakeTextRedactor(),
+    )
+    out = await svc.search(TENANT, "annual leave days", SearchFilters(scope=SCOPE))
+    assert out.hits[0].text == "parent 0"
+    assert sorted(h.text for h in out.hits) == ["alone", "alone too", "parent 0", "parent 1"]

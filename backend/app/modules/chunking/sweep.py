@@ -45,6 +45,7 @@ async def plan_sweep(
     reader: ReadyLister,
     default_tenant: uuid.UUID,
     now: datetime | None = None,
+    chunker_version: int = CHUNKER_VERSION,
 ) -> SweepPlan:
     now = now or datetime.now(UTC)
     index: list[tuple[uuid.UUID, uuid.UUID]] = []
@@ -66,9 +67,9 @@ async def plan_sweep(
             elif (
                 st.status == IndexStatus.INDEXED
                 and st.indexed_version_id == version
-                and st.chunker_version != CHUNKER_VERSION
+                and st.chunker_version != chunker_version
             ):
-                index.append((tenant, doc))  # FR-CK2-10: made by an older chunker
+                index.append((tenant, doc))  # FR-CK2-10, FR-TSQ-15: made by another chunker
             elif busy or st.indexed_version_id == version:
                 continue
             elif st.status == IndexStatus.FAILED and st.target_version_id == version:

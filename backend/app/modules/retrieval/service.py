@@ -245,6 +245,7 @@ class SearchService:
         order = list(range(len(hits)))
         if rerank_scores is not None:
             order.sort(key=lambda i: -rerank_scores[i])
+        order = _one_per_parent(hits, order)
 
         vectors = [hits[i].dense for i in order]
         mmr_ranks: dict[int, int] = {}
@@ -321,7 +322,7 @@ class SearchService:
     def _hit(h: IndexHit, rerank: float | None, mmr_rank: int | None) -> Hit:
         c = h.chunk
         return Hit(
-            text=c.text,
+            text=c.parent_text or c.text,
             citation=Citation(
                 document_id=c.document_id,
                 department_id=h.department_id,
@@ -368,6 +369,21 @@ def _fuse(lists: Sequence[list[IndexHit]], limit: int, once: bool = False) -> li
                 best[key] = h
     order = sorted(scores, key=lambda k: -scores[k])[:limit]
     return [best[k].model_copy(update={"score": scores[k]}) for k in order]
+
+
+def _one_per_parent(hits: list[IndexHit], order: list[int]) -> list[int]:
+    """FR-TSQ-14: children of one parent give the same text, so only the best-ranked stays."""
+    seen: set[tuple[uuid.UUID, uuid.UUID, int]] = set()
+    out: list[int] = []
+    for i in order:
+        c = hits[i].chunk
+        if c.parent_index is not None:
+            key = (c.document_id, c.version_id, c.parent_index)
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(i)
+    return out
 
 
 def _rerank_view(hits: list[IndexHit], scores: dict[int, float] | None) -> dict[str, object]:

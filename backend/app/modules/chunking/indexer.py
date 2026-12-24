@@ -12,6 +12,7 @@ from app.core import tracing
 from app.core.ai.embedding import Embedder, EmbeddingUnavailable
 from app.core.ai.llm import LLM
 from app.core.ai.sparse import SparseEncoder
+from app.modules.chunking.children import split_children
 from app.modules.chunking.chunker import Chunk, Tokenizer, chunk_document
 from app.modules.chunking.contextualizer import contextualize, heading_context
 from app.modules.chunking.models import ChunkIndexState
@@ -31,6 +32,8 @@ CLEANUP_PENDING = "old chunks cleanup pending"
 BACKOFF_BASE_S = 10.0
 # FR-CK2-10: bump when chunk text or context changes; older rows are re-indexed by the sweep.
 CHUNKER_VERSION = 2
+# FR-TSQ-15: chunks made with parent-child on; switching the setting makes the others outdated.
+PARENT_CHILD_VERSION = 3
 
 log = logging.getLogger(__name__)
 
@@ -72,8 +75,17 @@ class IndexDeps:
     chunk_context_doc_tokens: int = 6000
     chunk_context_concurrency: int = 1
     semantic_threshold: float | None = None  # FR-CK2-09; None means structure only
+    child_tokens: int | None = None  # FR-TSQ-13; None means chunks have no children
     embed_batch: int = 100  # NFR-CHK-03
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+
+    @property
+    def chunker_version(self) -> int:
+        return chunker_version(self.child_tokens is not None)
+
+
+def chunker_version(parent_child: bool) -> int:
+    return PARENT_CHILD_VERSION if parent_child else CHUNKER_VERSION
 
 
 def backoff_s(attempts: int) -> float:
@@ -118,7 +130,7 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
     if (
         state.status == IndexStatus.INDEXED
         and state.indexed_version_id == active.version_id
-        and state.chunker_version == CHUNKER_VERSION
+        and state.chunker_version == deps.chunker_version
     ):
         if state.error != CLEANUP_PENDING:
             await deps.repo.commit()
@@ -202,6 +214,13 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
             ],
         )
     contexts = await _contexts(deps, parsed, chunks)
+    parents: list[tuple[int | None, str | None]] = [(None, None)] * len(chunks)
+    if deps.child_tokens is not None:
+        # One blurb per parent, shared by its children, so children add no LLM calls.
+        pairs = split_children(chunks, deps.tokenizer, deps.child_tokens)
+        parents = [(p, None if c.text == chunks[p].text else chunks[p].text) for p, c in pairs]
+        contexts = [contexts[p] for p, _ in pairs]
+        chunks = [c for _, c in pairs]
     # FR-CK2-07: vectors see context + text; the payload keeps `text` alone (BR-CK2-01).
     texts = [
         f"{ctx}\n\n{c.text}" if ctx else c.text for ctx, c in zip(contexts, chunks, strict=True)
@@ -236,6 +255,8 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
                 chunk_index=i,
                 text=c.text,
                 context=contexts[i],
+                parent_index=parents[i][0],
+                parent_text=parents[i][1],
                 section=list(c.section),
                 page_start=c.page_start,
                 page_end=c.page_end,
@@ -327,7 +348,7 @@ async def _swap(
         state.indexed_version = parsed.version
         state.target_version_id = parsed.version_id
         state.chunk_count = chunk_count
-        state.chunker_version = CHUNKER_VERSION
+        state.chunker_version = deps.chunker_version
         state.error = CLEANUP_PENDING
         state.attempts = 0
         await deps.repo.commit()

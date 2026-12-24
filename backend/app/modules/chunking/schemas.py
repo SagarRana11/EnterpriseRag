@@ -46,6 +46,9 @@ class ChunkPayload(BaseModel):
     text: str
     # FR-CK2-07: context blurb used for vectors only; points before spec 016 carry none.
     context: str = ""
+    # FR-TSQ-13: the larger chunk this one was cut from; `parent_text` is None when they are equal.
+    parent_index: int | None = None
+    parent_text: str | None = None
     section: list[str]
     page_start: int | None
     page_end: int | None
@@ -61,6 +64,7 @@ class ChunkView(BaseModel):
     """One indexed chunk as the Admin chunk list shows it (FR-CHK-16)."""
 
     chunk_index: int
+    parent_index: int | None = None  # FR-TSQ-13
     text: str
     section: list[str]
     page_start: int | None

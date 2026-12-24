@@ -106,6 +106,10 @@ class Settings(BaseSettings):
     # FR-CK2-09: off until the eval A/B picks the method; 0.35 is a starting value.
     chunk_semantic_enabled: bool = False
     chunk_semantic_threshold: float = Field(default=0.35, ge=-1, le=1)
+    # FR-TSQ-13: search small child chunks, answer from the larger parent they came from.
+    chunk_parent_child_enabled: bool = False
+    chunk_parent_tokens: int = Field(default=1024, gt=0)
+    chunk_child_tokens: int = Field(default=128, gt=0)
     index_max_retries: int = Field(default=3, ge=0)
     # Spec 017 evaluation: judge on local Ollama only (BR-EVL-04).
     eval_judge_model: str = "qwen2.5:7b-instruct"
@@ -269,6 +273,13 @@ class Settings(BaseSettings):
     def _overlap_below_chunk(self) -> Self:
         if self.chunk_overlap >= self.chunk_tokens:
             raise ValueError("CHUNK_OVERLAP must be smaller than CHUNK_TOKENS")
+        if self.chunk_parent_child_enabled and not (
+            self.chunk_child_tokens < self.chunk_parent_tokens
+            and self.chunk_overlap < self.chunk_parent_tokens
+        ):
+            raise ValueError(
+                "CHUNK_CHILD_TOKENS and CHUNK_OVERLAP must be smaller than CHUNK_PARENT_TOKENS"
+            )
         return self
 
     @model_validator(mode="after")
