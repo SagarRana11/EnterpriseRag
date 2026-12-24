@@ -195,10 +195,13 @@ class OpenAICompatLLM(_TracedLLM):
                         parts.append(chunk.choices[0].delta.content)
                         yield chunk.choices[0].delta.content
             except OpenAIError as exc:
-                gen.update(level="ERROR", status_message=type(exc).__name__, output="".join(parts))
+                gen.update(level="ERROR", status_message=type(exc).__name__)
                 raise LLMUnavailable from None
+            else:
+                gen.update(output="".join(parts))  # also when the reply is empty
             finally:
-                gen.update(output="".join(parts))
+                if parts:  # nothing streamed: the step records why instead (FR-TRC-09)
+                    gen.update(output="".join(parts))
 
 
 class OllamaLLM(_TracedLLM):
@@ -300,10 +303,13 @@ class OllamaLLM(_TracedLLM):
                         if data.get("done"):
                             self._usage_native(gen, data)
             except (httpx.HTTPError, ValueError) as exc:
-                gen.update(level="ERROR", status_message=type(exc).__name__, output="".join(parts))
+                gen.update(level="ERROR", status_message=type(exc).__name__)
                 raise LLMUnavailable from None
+            else:
+                gen.update(output="".join(parts))  # also when the reply is empty
             finally:
-                gen.update(output="".join(parts))
+                if parts:  # nothing streamed: the step records why instead (FR-TRC-09)
+                    gen.update(output="".join(parts))
 
 
 class AnthropicLLM(_TracedLLM):
@@ -431,10 +437,13 @@ class AnthropicLLM(_TracedLLM):
                                 yield piece
                 self._usage_anthropic(gen, usage)
             except (httpx.HTTPError, ValueError) as exc:
-                gen.update(level="ERROR", status_message=type(exc).__name__, output="".join(parts))
+                gen.update(level="ERROR", status_message=type(exc).__name__)
                 raise LLMUnavailable from None
+            else:
+                gen.update(output="".join(parts))  # also when the reply is empty
             finally:
-                gen.update(output="".join(parts))
+                if parts:  # nothing streamed: the step records why instead (FR-TRC-09)
+                    gen.update(output="".join(parts))
 
 
 def _strip_fence(text: str) -> str:

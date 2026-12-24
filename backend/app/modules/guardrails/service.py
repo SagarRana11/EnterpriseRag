@@ -10,6 +10,7 @@ import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable, Sequence
+from dataclasses import asdict
 from datetime import datetime
 from typing import Any, TypeVar
 
@@ -106,12 +107,14 @@ class GuardrailsService:
         window = [*previous_user_turns[-(CONVERSATION_WINDOW - 1) :], text]
         texts = [text, "\n".join(window)] if len(window) > 1 else [text]
         topic = asyncio.create_task(self._check_topic(ctx, text))  # runs beside injection
-        with telemetry.measure(Rail.INPUT_INJECTION) as m:
+        with telemetry.measure(Rail.INPUT_INJECTION, texts=texts) as m:
             try:
                 verdicts = await self._run(lambda: self._injection.classify(texts, chat=True))
-            except Exception:
+                m.detail = {"checks": [asdict(v) for v in verdicts]}
+            except Exception as exc:
                 log.exception("injection rail failed")
                 verdicts = None
+                m.detail = {"error": type(exc).__name__}
             m.verdict = "error" if verdicts is None else "pass"
             hit = next(
                 (
@@ -160,12 +163,14 @@ class GuardrailsService:
         if self._topic is None:
             return False
         checker = self._topic
-        with telemetry.measure(Rail.TOPIC) as m:
+        with telemetry.measure(Rail.TOPIC, text=text) as m:
             try:
                 verdict = await self._run(lambda: checker.check(text))
-            except Exception:
+                m.detail = asdict(verdict)
+            except Exception as exc:
                 log.exception("topic rail failed")
                 verdict = None
+                m.detail = {"error": type(exc).__name__}
             m.verdict = "error" if verdict is None else ("block" if verdict.hit else "pass")
         if verdict is None:
             await self._record(ctx, Rail.TOPIC, Verdict.ERROR, "rail error", None)
@@ -177,31 +182,35 @@ class GuardrailsService:
     # --- Output (FR-GRD-06, FR-GRD-07) --------------------------------------------------------
     async def check_output(self, ctx: TurnContext, text: str) -> OutputDecision:
         """One sentence while streaming, or the whole answer at the end."""
-        with telemetry.measure(Rail.OUTPUT_PROMPT_LEAK) as m:
+        with telemetry.measure(Rail.OUTPUT_PROMPT_LEAK, text=text) as m:
             leak = bool(self._leak_shingles & _shingles(text))
             m.verdict = "block" if leak else "pass"
         if leak:
             await self._record(ctx, Rail.OUTPUT_PROMPT_LEAK, Verdict.BLOCK, "prompt echo", text)
             return OutputDecision(allowed=False, text="", rail=Rail.OUTPUT_PROMPT_LEAK)
-        with telemetry.measure(Rail.OUTPUT_PII) as m:
+        with telemetry.measure(Rail.OUTPUT_PII, text=text) as m:
             try:
                 redacted = await self._run(lambda: self._redactor.redact_texts([text]))
                 masked: str | None = redacted.texts[0]
                 m.verdict = "pass"
-            except Exception:
+                m.detail = {"text": masked, "changed": masked != text}
+            except Exception as exc:
                 log.exception("output PII rail failed")
                 masked = None
+                m.detail = {"error": type(exc).__name__}
         if masked is None:  # BR-GRD-01: fail closed
             await self._record(ctx, Rail.OUTPUT_PII, Verdict.BLOCK, "rail error", None)
             return OutputDecision(allowed=False, text="", rail=Rail.OUTPUT_PII)
         clean = masked
-        with telemetry.measure(Rail.OUTPUT_TOXICITY) as m:
+        with telemetry.measure(Rail.OUTPUT_TOXICITY, text=clean) as m:
             try:
                 (tox,) = await self._run(lambda: self._toxicity.check([clean]))
                 m.verdict = "block" if tox.hit else "pass"
-            except Exception:
+                m.detail = asdict(tox)
+            except Exception as exc:
                 log.exception("toxicity rail failed")
                 tox = None
+                m.detail = {"error": type(exc).__name__}
         if tox is None:  # BR-GRD-01: fail open
             await self._record(ctx, Rail.OUTPUT_TOXICITY, Verdict.ERROR, "rail error", None)
             return OutputDecision(allowed=True, text=clean)

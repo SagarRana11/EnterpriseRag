@@ -21,6 +21,12 @@ Refs: <task IDs, commits, files>
 
 ---
 
+### L-0027 The tracing SDK sends exception messages by itself
+Date: 2026-12-24    Area: security
+What happened: with content tracing off, spans still carried the full text of any exception that passed through them, because OpenTelemetry records it when the span context closes. A SQLAlchemy message quotes its parameters, so words of a question could have left. The fake client did not show it.
+Lesson: end the span before re-raising, send only the type name, and test "nothing leaves" on the real SDK with an in-memory exporter. Still open for request spans: TD-0081.
+Refs: Observability/content-trace/002, app/core/tracing.py, app/core/telemetry.py
+
 ### L-0026 Evidence made from another record must be checked against that record
 Date: 2026-12-24    Area: security
 What happened: the graph route checked that the document supplying a passage was still readable, but printed the title of a second document beside its code. After a re-tag to confidential that title was still shown. The first tests missed it because they only re-tagged the document that owned the passage.

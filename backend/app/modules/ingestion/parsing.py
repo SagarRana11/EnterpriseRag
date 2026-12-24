@@ -772,6 +772,15 @@ class DoclingParser:
         if result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
             raise ParseError(f"parse status {result.status.value}")
         with tracing.step("docling.structure") as span:
+            span.record(
+                input=lambda: {
+                    "filename": filename,
+                    "figures": self._figures,
+                    "min_area": self._min_area,
+                    "min_width": self._min_width,
+                    "context_words": self._context_words,
+                }
+            )
             parsed = to_parsed(
                 result.document, self._figures, self._min_area, self._context_words, self._min_width
             )

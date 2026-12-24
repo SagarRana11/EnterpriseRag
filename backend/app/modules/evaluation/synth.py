@@ -10,6 +10,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.core import tracing
 from app.core.ai.llm import LLM, ChatMessage, OllamaLLM
 from app.core.config import Settings
 from app.modules.chunking.schemas import ChunkPayload
@@ -104,7 +105,11 @@ async def generate(
                 ChatMessage("user", f"PASSAGE ({chunk.title}):\n{chunk.text[:MAX_CHUNK_CHARS]}"),
             ]
             try:
-                got = await llm.complete_json(msgs, Drafted, max_tokens=300)
+                with tracing.step(
+                    "eval.draft", input={"type": kind, "title": chunk.title, "text": chunk.text}
+                ) as span:
+                    got = await llm.complete_json(msgs, Drafted, max_tokens=300)
+                    span.update(output=got.model_dump())
             except Exception as exc:  # noqa: BLE001  # one bad draft never stops the batch
                 failed += 1
                 log.warning("eval_synth_failed", extra={"type": kind, "cause": type(exc).__name__})

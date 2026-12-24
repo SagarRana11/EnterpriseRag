@@ -12,6 +12,15 @@ from app.core.config import Settings
 log = logging.getLogger(__name__)
 # The SDK default (5 s) times out on a busy self-hosted Langfuse during a 59-item push.
 PUSH_TIMEOUT_S = 30
+# FR-TRC-10: shown beside the score in Langfuse.
+FAITHFULNESS_ABOUT = (
+    "How much of the answer is supported by its sources, graded by the judge model. "
+    "1 = every claim is supported, 0 = none."
+)
+VALIDITY_ABOUT = (
+    "Share of the answer's citation markers that point to a stored source with text. "
+    "Without markers: 1 when the answer has a source, else 0."
+)
 
 
 class ExperimentRow(BaseModel):
@@ -103,8 +112,18 @@ class LangfuseSink:
         try:
             lf = self._lf()
             if faithfulness is not None:
-                lf.create_score(name="online_faithfulness", value=faithfulness, trace_id=trace_id)
-            lf.create_score(name="online_citation_validity", value=validity, trace_id=trace_id)
+                lf.create_score(
+                    name="online_faithfulness",
+                    value=faithfulness,
+                    trace_id=trace_id,
+                    comment=FAITHFULNESS_ABOUT,
+                )
+            lf.create_score(
+                name="online_citation_validity",
+                value=validity,
+                trace_id=trace_id,
+                comment=VALIDITY_ABOUT,
+            )
         except Exception as exc:  # noqa: BLE001
             log.warning("eval_trace_score_failed", extra={"cause": type(exc).__name__})
 

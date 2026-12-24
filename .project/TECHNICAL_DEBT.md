@@ -8,6 +8,22 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0081 Request spans still carry exception messages
+
+- Type: security Severity: low Introduced: found 2026-12-24 (Observability/content-trace/002, L-0027)
+- Description: the FastAPI instrumentation records the message of an exception that escapes a route. Langfuse steps and the search and agent spans no longer do (D-0182).
+- Impact: only with `OTEL_EXPORTER_OTLP_ENDPOINT` set, and only for unhandled errors; the message could quote user text. SQL parameters are already hidden.
+- Proposed fix: drop exception events from server spans in `core/telemetry.py`.
+- Owner/target: before an OTLP endpoint is used outside a developer's machine. Status: Open
+
+### TD-0082 No completeness test for some trace steps
+
+- Type: test Severity: low Introduced: 2026-12-24 (Observability/content-trace/002)
+- Description: `docling.*`, `vision.describe`, `tables.answer`, `graph.answer` and `graph.extract` have no unit test that input and output are both recorded; only their purpose is checked.
+- Impact: a later change could empty one of them unnoticed.
+- Proposed fix: add them to `test_trace_completeness` with the fakes of each module.
+- Owner/target: next change to one of these steps. Status: Open
+
 ### TD-0069 Graph extraction is slow on the local model
 
 - Type: design Severity: medium Introduced: 2026-12-24 (spec 019)

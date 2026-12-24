@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Protocol
 
+from app.core import tracing
 from app.core.ai.llm import LLM, ChatMessage, LLMBadOutput, LLMUnavailable
 from app.modules.chunking.schemas import DocumentPassages, PassageText
 from app.modules.chunking.service import ChunksUnavailable
@@ -203,7 +204,17 @@ class _Run:
         bad: list[str] = []
         batch = todo[: self.deps.batch_chunks]
         for h, passage in batch:
-            result = await self._extract(found.title, passage)
+            with tracing.step(
+                "graph.extract",
+                session_id=str(doc),
+                input={"document": found.title, "section": passage.section, "text": passage.text},
+            ) as span:
+                result = await self._extract(found.title, passage)
+                span.record(
+                    output=lambda r=result: (  # type: ignore[misc]
+                        r.model_dump(mode="json") if r else {"error": "bad_output"}
+                    )
+                )
             if result is None:
                 bad.append(h)
                 continue

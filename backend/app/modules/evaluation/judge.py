@@ -8,6 +8,7 @@ from typing import Any
 
 from pydantic import BaseModel, Field
 
+from app.core import tracing
 from app.core.ai.llm import LLM, ChatMessage, OllamaLLM
 from app.core.config import Settings
 from app.modules.evaluation.checks import ANSWERING
@@ -60,6 +61,12 @@ class Judge:
         return self._llm.model
 
     async def _ask(self, system: str, user: str, metric: str) -> MetricValue:
+        with tracing.step("eval.judge", input={"metric": metric, "graded": user}) as span:
+            result = await self._grade(system, user, metric)
+            span.record(output=result.model_dump)
+            return result
+
+    async def _grade(self, system: str, user: str, metric: str) -> MetricValue:
         msgs = [ChatMessage("system", system), ChatMessage("user", user)]
         try:
             v = await asyncio.wait_for(

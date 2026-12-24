@@ -1,12 +1,13 @@
 """Guardrail telemetry (NFR-GRD-03): checks by rail and verdict, check latency by rail, and a
-Langfuse span per rail. The span's verdict metadata, like all span content, is sent only with
-the dev-only content flag (D-0094); without it the span carries its name and timing."""
+Langfuse span per rail. The checked text, scores and verdict are sent only with the dev-only
+content flag (D-0094, FR-TRC-09); without it the span carries its name and timing."""
 
 import asyncio
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 from prometheus_client import Counter, Histogram
 
@@ -34,10 +35,11 @@ CHECK_SECONDS = Histogram(
 @dataclass
 class Check:
     verdict: str = "error"  # set by the caller; an exception leaves "error"
+    detail: dict[str, Any] = field(default_factory=dict)  # Langfuse output, content flag only
 
 
 @contextmanager
-def measure(rail: str) -> Iterator[Check]:
+def measure(rail: str, **checked: object) -> Iterator[Check]:
     check = Check()
     start = time.perf_counter()
     with tracing.step(f"guardrail.{rail}") as span:
@@ -49,7 +51,11 @@ def measure(rail: str) -> Iterator[Check]:
         finally:
             CHECK_SECONDS.labels(rail).observe(time.perf_counter() - start)
             CHECKS.labels(rail, check.verdict).inc()
-            span.update(metadata={"verdict": check.verdict})
+            span.update(
+                input=checked,
+                output={"verdict": check.verdict, **check.detail},
+                metadata={"verdict": check.verdict},
+            )
 
 
 def count(rail: str, verdict: str, n: int = 1) -> None:

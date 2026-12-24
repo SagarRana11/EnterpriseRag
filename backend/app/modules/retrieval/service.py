@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.core import tracing
 from app.core.ai.embedding import Embedder
 from app.core.ai.rerank import Reranker, RerankUnavailable
 from app.core.ai.sparse import SparseEncoder, SparseVector
@@ -88,8 +89,9 @@ class SearchService:
         self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
     ) -> SearchResult:
         with telemetry.search_span() as (span, step):
+            step.record(input=lambda: {"query": query})
             result = await self._search(tenant_id, query, filters)
-            telemetry.record_search(step, query, result)
+            telemetry.record_hits(step, result)
             span.set_attribute("retrieval.hits", len(result.hits))
             span.set_attribute("retrieval.degraded", ",".join(result.degraded))
             telemetry.HITS.observe(len(result.hits))
@@ -99,14 +101,16 @@ class SearchService:
         self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
     ) -> SearchResult:
         degraded: list[Stage] = []
-        with telemetry.stage("encode"):
+        with telemetry.stage("encode") as (_, step):
+            step.record(input=lambda: {"query": query})
             dense_r, sparse_r = await asyncio.gather(
                 self._embedder.embed_query(query),
                 self._sparse.encode_query(query),
                 return_exceptions=True,
             )
-        dense = dense_r if isinstance(dense_r, list) else None
-        sparse = sparse_r if isinstance(sparse_r, SparseVector) else None
+            dense = dense_r if isinstance(dense_r, list) else None
+            sparse = sparse_r if isinstance(sparse_r, SparseVector) else None
+            step.record(output=lambda: telemetry.encoded_view(dense_r, sparse_r))
         if dense is None:
             self._degrade(degraded, "dense", tenant_id)
         if sparse is None:
@@ -114,8 +118,19 @@ class SearchService:
             logger.warning("retrieval sparse encoder failed tenant=%s", tenant_id)
         if dense is None and sparse is None:
             raise SearchUnavailable
-        with telemetry.stage("hybrid") as (span, _):
+        with telemetry.stage("hybrid") as (span, step):
+            step.record(
+                input=lambda: {
+                    "query": query,
+                    "filters": filters.model_dump(mode="json"),
+                    "prefetch": self._p.prefetch,
+                    "candidates": self._p.candidates,
+                }
+            )
             hits, complete = await self._scoped(tenant_id, dense, sparse, filters)
+            step.record(
+                output=lambda: {"complete": complete, "hits": telemetry.candidates_view(hits)}
+            )
             span.set_attribute("retrieval.candidates", len(hits))
             span.set_attribute("retrieval.departments", len(filters.scope.entries))
         if not complete:
@@ -173,10 +188,11 @@ class SearchService:
         in parallel; candidates are fused by RRF over their per-leg ranks, deduplicated by
         chunk, then reranked once against `query` and diversified by MMR as in `search`."""
         with telemetry.search_span() as (span, step):
-            result = await self._search_many(tenant_id, query, queries, hyde, filters)
-            telemetry.record_search(
-                step, query, result, queries=list(queries), hyde_count=len(hyde)
+            step.record(
+                input=lambda: {"query": query, "queries": list(queries), "hyde_count": len(hyde)}
             )
+            result = await self._search_many(tenant_id, query, queries, hyde, filters)
+            telemetry.record_hits(step, result)
             span.set_attribute("retrieval.hits", len(result.hits))
             span.set_attribute("retrieval.degraded", ",".join(result.degraded))
             telemetry.HITS.observe(len(result.hits))
@@ -196,7 +212,7 @@ class SearchService:
 
         partial = False
 
-        async def leg(text: str, use_sparse: bool) -> tuple[list[IndexHit], bool] | None:
+        async def leg(text: str, use_sparse: bool) -> tuple[list[IndexHit], bool]:
             nonlocal partial
             dense_r, sparse_r = await asyncio.gather(
                 self._embedder.embed_query(text),
@@ -206,16 +222,30 @@ class SearchService:
             dense = dense_r if isinstance(dense_r, list) else None
             sparse = sparse_r if isinstance(sparse_r, SparseVector) else None
             if dense is None and sparse is None:
-                return None
+                # The other legs still answer; the trace shows why this one did not.
+                raise dense_r if isinstance(dense_r, Exception) else SearchUnavailable()
             hits, complete = await self._scoped(tenant_id, dense, sparse, filters)
             partial = partial or not complete
             return hits, dense is not None
 
-        with telemetry.stage("encode"):
+        with telemetry.stage("encode") as (_, step):
+            step.record(input=lambda: {"queries": texts, "hyde": hyde_texts})
             results = await asyncio.gather(
                 *[leg(t, True) for t in texts],
                 *[leg(h, False) for h in hyde_texts],
                 return_exceptions=True,
+            )
+            step.record(
+                output=lambda: {
+                    "legs": [
+                        {
+                            "text": text,
+                            "error": type(r).__name__ if isinstance(r, BaseException) else None,
+                            "hits": telemetry.candidates_view(r[0]) if isinstance(r, tuple) else [],
+                        }
+                        for text, r in zip([*texts, *hyde_texts], results, strict=True)
+                    ]
+                }
             )
         legs = [r for r in results if isinstance(r, tuple)]
         if not legs:  # every leg failed to encode or search
@@ -240,7 +270,10 @@ class SearchService:
             return SearchResult(hits=[], degraded=degraded)
 
         with telemetry.stage("rerank") as (_, step):
-            rerank_scores = await self._rerank(tenant_id, query, hits, degraded)
+            step.record(
+                input=lambda: {"query": query, "candidates": telemetry.candidates_view(hits)}
+            )
+            rerank_scores = await self._rerank(tenant_id, query, hits, degraded, step)
             step.record(output=lambda: _rerank_view(hits, rerank_scores))
         order = list(range(len(hits)))
         if rerank_scores is not None:
@@ -258,8 +291,20 @@ class SearchService:
             relevance = _normalise(
                 [rerank_scores[i] if rerank_scores else hits[i].score for i in order]
             )
-            with telemetry.stage("mmr"):
+            with telemetry.stage("mmr") as (_, step):
                 picked = mmr(relevance, vectors, self._p.final_k, self._p.mmr_lambda)  # type: ignore[arg-type]
+                ranked = [hits[i] for i in order]
+                step.record(
+                    input=lambda: {
+                        "final_k": self._p.final_k,
+                        "lambda": self._p.mmr_lambda,
+                        "relevance": relevance,
+                        "candidates": telemetry.candidates_view(ranked),
+                    },
+                    output=lambda: {
+                        "picked": telemetry.candidates_view([ranked[j] for j in picked])
+                    },
+                )
             final = [order[j] for j in picked]
             mmr_ranks = {i: rank for rank, i in enumerate(final, start=1)}
 
@@ -272,20 +317,27 @@ class SearchService:
         )
 
     async def _rerank(
-        self, tenant_id: uuid.UUID, query: str, hits: list[IndexHit], degraded: list[Stage]
+        self,
+        tenant_id: uuid.UUID,
+        query: str,
+        hits: list[IndexHit],
+        degraded: list[Stage],
+        step: tracing.Step,
     ) -> dict[int, float] | None:
         try:
             # FR-RET-11: only the redacted query leaves the host; fail closed.
             redacted = (await self._redactor.redact_texts([query])).texts[0]
-        except Exception:
+        except Exception as exc:
             self._degrade(degraded, "rerank", tenant_id, reason="redactor")
+            step.update(level="WARNING", status_message=f"redactor: {type(exc).__name__}")
             return None
         try:
             ranked = await self._reranker.rerank(
                 redacted, [h.chunk.text for h in hits], top_n=len(hits)
             )
-        except RerankUnavailable:
+        except RerankUnavailable as exc:
             self._degrade(degraded, "rerank", tenant_id)
+            step.update(level="WARNING", status_message=type(exc).__name__)
             return None
         scores = {r.index: r.score for r in ranked}
         # Anything the provider left out ranks last (finite, so MMR can normalise it).

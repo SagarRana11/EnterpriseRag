@@ -162,6 +162,19 @@ async def index_document(deps: IndexDeps, tenant_id: uuid.UUID, document_id: uui
         ) as root:
             points = await _points(deps, tenant_id, parsed)
             with tracing.step("qdrant.upsert") as span:
+                span.record(
+                    input=lambda: {
+                        "departments": [str(d) for d in parsed.department_ids],
+                        "points": [
+                            {
+                                "index": p.payload.chunk_index,
+                                "context": p.payload.context,
+                                "text": p.payload.text,
+                            }
+                            for p in points
+                        ],
+                    }
+                )
                 await deps.store.upsert(parsed.department_ids, points)
                 span.update(output={"points": len(points)})
             root.update(output={"chunks": len(points)})
@@ -187,6 +200,12 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
             "chunk_min_section_tokens": deps.chunk_min_section_tokens,
         },
     ) as span:
+        span.record(
+            input=lambda: [
+                {"kind": e.kind, "page": e.page, "section": e.section, "text": e.text}
+                for e in parsed.parsed.elements
+            ]
+        )
         breaks = await _semantic_breaks(deps, parsed)
         chunks = chunk_document(
             parsed.parsed,
@@ -197,10 +216,6 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
             breaks,
         )
         span.record(
-            input=lambda: [
-                {"kind": e.kind, "page": e.page, "section": e.section, "text": e.text}
-                for e in parsed.parsed.elements
-            ],
             output=lambda: [
                 {
                     "index": i,
@@ -238,7 +253,7 @@ async def _points(deps: IndexDeps, tenant_id: uuid.UUID, parsed: ActiveParsed) -
                 for i, v in enumerate(dense)
             ]
         )
-    with tracing.step("embed.sparse", metadata={"model": "Qdrant/bm25"}) as span:
+    with tracing.step("embed.sparse", input=texts, metadata={"model": "Qdrant/bm25"}) as span:
         sparse = await deps.sparse.encode_documents(texts)
         span.record(
             output=lambda: [{"index": i, "nnz": len(v.indices)} for i, v in enumerate(sparse)]
@@ -314,6 +329,7 @@ async def _contexts(deps: IndexDeps, parsed: ActiveParsed, chunks: list[Chunk]) 
     if deps.llm is None:
         return [heading_context(title, c) for c in chunks]
     with tracing.step("chunk.context", model=deps.llm.model) as span:
+        span.record(input=lambda: {"title": title, "chunks": [c.text for c in chunks]})
         doc = "\n\n".join(e.text for e in parsed.parsed.elements)
         out = await contextualize(
             deps.llm,
@@ -325,7 +341,16 @@ async def _contexts(deps: IndexDeps, parsed: ActiveParsed, chunks: list[Chunk]) 
             deps.chunk_context_doc_tokens,
             deps.chunk_context_concurrency,
         )
-        span.update(output={"chunks": len(chunks), "fallbacks": out.fallbacks})
+        span.record(
+            output=lambda: {
+                "chunks": len(chunks),
+                "fallbacks": out.fallbacks,
+                "contexts": [
+                    {"index": i, "context": c.context, "fallback": c.fallback}
+                    for i, c in enumerate(out.contexts)
+                ],
+            }
+        )
     return [c.context for c in out.contexts]
 
 

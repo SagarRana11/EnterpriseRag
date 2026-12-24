@@ -10,6 +10,7 @@ from contextlib import AbstractContextManager, ExitStack, contextmanager
 from typing import Any, Protocol, TypeVar, cast
 
 from app.core.config import Settings
+from app.core.trace_about import about
 
 logger = logging.getLogger(__name__)
 
@@ -82,10 +83,12 @@ class Step:
 
     def __init__(self, observation: object | None) -> None:
         self._obs = observation
+        self._has_output = False
 
     def update(self, **content: Any) -> None:
         if self._obs is None or not _content:
             return
+        self._has_output = self._has_output or "output" in content
         try:
             self._obs.update(**content)  # type: ignore[attr-defined]
         except Exception as exc:  # FR-TRC-08: tracing never fails the job
@@ -103,6 +106,24 @@ class Step:
             return
         self.update(**content)
 
+    def unfinished(self, exc: BaseException) -> None:
+        """FR-TRC-09: a step that failed or was stopped has no result, so its output says why.
+        With content off only the exception's type name is sent (FR-TRC-02)."""
+        kind = type(exc).__name__
+        if self._obs is not None and not _content and isinstance(exc, Exception):
+            try:
+                self._obs.update(level="ERROR", status_message=kind)  # type: ignore[attr-defined]
+            except Exception as err:  # FR-TRC-08
+                logger.warning("trace_update_failed", extra={"error": type(err).__name__})
+        if self._has_output:
+            if not isinstance(exc, Exception):  # a partial result must not look complete
+                self.update(level="WARNING", status_message=f"stopped: {kind}")
+            return
+        if isinstance(exc, Exception):
+            self.record(output=lambda: {"error": f"{kind}: {exc}"})
+        else:  # cancelled, or the client left
+            self.update(output={"stopped": kind}, level="WARNING")
+
 
 @contextmanager
 def step(name: str, *, session_id: str | None = None, **content: Any) -> Iterator[Step]:
@@ -113,6 +134,7 @@ def step(name: str, *, session_id: str | None = None, **content: Any) -> Iterato
     if client is None:
         yield Step(None)
         return
+    failure: BaseException | None = None
     with ExitStack() as stack:
         try:
             if session_id is not None:
@@ -120,11 +142,24 @@ def step(name: str, *, session_id: str | None = None, **content: Any) -> Iterato
 
                 stack.enter_context(propagate_attributes(session_id=session_id, trace_name=name))
             kwargs = content if _content else {}
+            if _content and (purpose := about(name)):  # FR-TRC-10
+                kwargs["metadata"] = {"about": purpose, **(kwargs.get("metadata") or {})}
             obs = stack.enter_context(client.start_as_current_observation(name=name, **kwargs))
         except Exception as exc:  # FR-TRC-08
             logger.warning("trace_start_failed", extra={"error": type(exc).__name__})
             obs = None
-        yield Step(obs)
+        current = Step(obs)
+        try:
+            yield current
+        except BaseException as exc:
+            current.unfinished(exc)
+            if _content:
+                raise
+            # The SDK writes the message of an exception that passes through it to the span, and
+            # a message can quote user text (e.g. SQL parameters): raise it after the span ends.
+            failure = exc
+    if failure is not None:
+        raise failure
 
 
 def image(png: bytes | None) -> object:
@@ -152,20 +187,14 @@ def traced(name: str | None = None) -> Callable[[F], F]:
 
             @functools.wraps(fn)
             async def async_wrapper(*args: Any, **kwargs: Any) -> Any:
-                client = _client
-                if client is None:
-                    return await fn(*args, **kwargs)
-                with client.start_as_current_observation(name=span_name):
+                with step(span_name):
                     return await fn(*args, **kwargs)
 
             return cast(F, async_wrapper)
 
         @functools.wraps(fn)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
-            client = _client
-            if client is None:
-                return fn(*args, **kwargs)
-            with client.start_as_current_observation(name=span_name):
+            with step(span_name):
                 return fn(*args, **kwargs)
 
         return cast(F, wrapper)

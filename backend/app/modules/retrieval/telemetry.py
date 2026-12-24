@@ -5,15 +5,17 @@ step carries the query and hits only in content mode (FR-TRC-01, D-0149). Search
 hit count are observed for completed searches only; 503s show in the HTTP error-rate series."""
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 
 from opentelemetry import trace
 from prometheus_client import Counter, Histogram
 
 from app.core import tracing
+from app.core.ai.sparse import SparseVector
 from app.core.metrics import REGISTRY
-from app.modules.retrieval.schemas import Hit, SearchResult
+from app.core.telemetry import quiet_span
+from app.modules.retrieval.schemas import Hit, IndexHit, SearchResult
 
 # Buckets around the 1 s p95 target (NFR-RET-01).
 _BUCKETS = (0.025, 0.05, 0.1, 0.2, 0.3, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0)
@@ -52,7 +54,7 @@ def stage(name: str) -> Iterator[tuple[trace.Span, tracing.Step]]:
     start = time.perf_counter()
     # D-0148: the same stage as a Langfuse span, so rerank and search timings show per trace.
     with (
-        _tracer.start_as_current_span(f"retrieval.{name}") as span,
+        quiet_span(_tracer, f"retrieval.{name}") as span,
         tracing.step(f"retrieval.{name}") as step,
     ):
         try:
@@ -65,7 +67,7 @@ def stage(name: str) -> Iterator[tuple[trace.Span, tracing.Step]]:
 def search_span() -> Iterator[tuple[trace.Span, tracing.Step]]:
     start = time.perf_counter()
     with (
-        _tracer.start_as_current_span("retrieval.search") as span,
+        quiet_span(_tracer, "retrieval.search") as span,
         tracing.step("retrieval.search") as step,
     ):
         try:
@@ -91,10 +93,39 @@ def hit_view(h: Hit) -> dict[str, object]:
     }
 
 
-def record_search(step: tracing.Step, query: str, result: SearchResult, **extra: object) -> None:
-    """Content mode only (FR-TRC-01): the query and the final hits, built lazily."""
+def candidates_view(hits: Sequence[IndexHit]) -> list[dict[str, object]]:
+    """Candidates before the final hits are built, in their current order (FR-TRC-09)."""
+    return [
+        {
+            "rank": n,
+            "document": h.chunk.title or h.chunk.filename,
+            "section": " > ".join(h.chunk.section),
+            "score": h.score,
+            "snippet": h.chunk.text[:SNIPPET_CHARS],
+        }
+        for n, h in enumerate(hits, start=1)
+    ]
+
+
+def encoded_view(dense: object, sparse: object) -> dict[str, object]:
+    """Vector sizes, or the error type of an encoder that failed."""
+
+    def view(v: object) -> object:
+        match v:
+            case BaseException():
+                return {"error": type(v).__name__}
+            case SparseVector():
+                return {"non_zero": len(v.indices)}
+            case list():
+                return {"dim": len(v), "head": v[:8]}
+        return None
+
+    return {"dense": view(dense), "sparse": view(sparse)}
+
+
+def record_hits(step: tracing.Step, result: SearchResult) -> None:
+    """Content mode only (FR-TRC-01): the final hits, built lazily."""
     step.record(
-        input=lambda: {"query": query, **extra},
         output=lambda: {
             "degraded": list(result.degraded),
             "hits": [hit_view(h) for h in result.hits],

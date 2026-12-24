@@ -24,6 +24,9 @@ class _Obs:
         self.record = record
 
     def update(self, **content: Any) -> None:
+        # Like the SDK: each metadata key is its own attribute, so an update adds to them.
+        if "metadata" in content:
+            content["metadata"] = {**self.record.get("metadata", {}), **content["metadata"]}
         self.record.update(content)
 
 
@@ -145,7 +148,7 @@ def test_d0148_retrieval_stages_are_langfuse_spans(client: RecordingClient) -> N
     with telemetry.search_span(), telemetry.stage("rerank"):
         pass
     assert [s["name"] for s in client.spans] == ["retrieval.search", "retrieval.rerank"]
-    assert all(set(s) == {"name"} for s in client.spans)  # NFR-RET-04: no query text
+    assert all(set(s) == {"name", "metadata"} for s in client.spans)  # purpose only
 
 
 def _result() -> Any:
@@ -170,7 +173,8 @@ def test_d0149_search_records_query_and_hits_in_content_mode(client: RecordingCl
 
     _enable(client, content=True)
     with telemetry.search_span() as (_, step):
-        telemetry.record_search(step, "edd threshold?", _result())
+        step.record(input=lambda: {"query": "edd threshold?"})
+        telemetry.record_hits(step, _result())
     span = client.by_name("retrieval.search")
     assert span["input"] == {"query": "edd threshold?"}
     hit = span["output"]["hits"][0]
@@ -183,5 +187,6 @@ def test_d0149_no_query_or_hits_with_content_off(client: RecordingClient) -> Non
 
     _enable(client, content=False)
     with telemetry.search_span() as (_, step):
-        telemetry.record_search(step, "edd threshold?", _result())
+        step.record(input=lambda: {"query": "edd threshold?"})
+        telemetry.record_hits(step, _result())
     assert client.spans == [{"name": "retrieval.search"}]

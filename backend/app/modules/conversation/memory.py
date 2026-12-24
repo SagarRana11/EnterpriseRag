@@ -9,6 +9,7 @@ prompt. Summary failure keeps the old summary (memory degrades, the turn still r
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.core import tracing
 from app.core.ai.llm import LLM, ChatMessage, LLMUnavailable
 from app.modules.conversation.schemas import Memory, Role, Turn
 
@@ -64,7 +65,11 @@ async def refresh_summary(
         ),
     ]
     try:
-        text = (await llm.complete(prompt, max_tokens=400)).strip()
+        with tracing.step(
+            "memory.summary", input={"summary": summary, "new_messages": transcript}
+        ) as span:
+            text = (await llm.complete(prompt, max_tokens=400)).strip()
+            span.update(output=text)
     except LLMUnavailable:
         return None
     if not text:

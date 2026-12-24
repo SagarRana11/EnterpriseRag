@@ -3,6 +3,8 @@ instead of installing its own (TD-0012). Spans leave the process only when an OT
 set; otherwise they stay in-process (ADR-0004: no-op when backends are absent)."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 from fastapi import FastAPI
 from opentelemetry import trace
@@ -10,6 +12,7 @@ from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 from opentelemetry.sdk.resources import SERVICE_NAME, Resource
 from opentelemetry.sdk.trace import SpanProcessor, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.trace import Span, Status, StatusCode, Tracer
 
 from app.core.config import Settings
 
@@ -44,6 +47,20 @@ def configure_telemetry(
 
 def tracer_provider() -> TracerProvider | None:
     return _provider
+
+
+@contextmanager
+def quiet_span(tracer: Tracer, name: str) -> Iterator[Span]:
+    """A span that keeps only the type name of an exception: its message can quote user text
+    (NFR-RET-04)."""
+    with tracer.start_as_current_span(
+        name, record_exception=False, set_status_on_exception=False
+    ) as span:
+        try:
+            yield span
+        except Exception as exc:
+            span.set_status(Status(StatusCode.ERROR, type(exc).__name__))
+            raise
 
 
 def instrument_app(app: FastAPI) -> None:

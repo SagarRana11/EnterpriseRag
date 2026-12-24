@@ -35,6 +35,7 @@ def test_ac_fnd_04_engine_uses_settings_url() -> None:
     assert isinstance(engine, AsyncEngine)
     assert engine.url.drivername == "postgresql+asyncpg"
     assert engine.url.host == "db"
+    assert engine.sync_engine.hide_parameters  # FR-TRC-02: errors never quote user text
 
 
 def test_ac_fnd_04_engine_rejects_sync_driver() -> None:

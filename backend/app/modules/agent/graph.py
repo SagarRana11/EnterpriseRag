@@ -130,6 +130,16 @@ def _trace(node: str, *, full_hits: Sequence[Hit] | None = None, **data: Any) ->
         span.update(level="WARNING", status_message=str(warn))
 
 
+def _llm_failed(answer: str) -> None:
+    """The node returns instead of raising, so its Langfuse span is told here (FR-TRC-09)."""
+    if span := _span.get():
+        span.update(
+            output={"error": "llm_unavailable", "answer": answer},
+            level="WARNING",
+            status_message="llm_unavailable",
+        )
+
+
 def _node_input(name: str, state: State) -> dict[str, Any]:
     """What the node starts from, for its Langfuse span."""
     turn = state["turn"]
@@ -332,6 +342,7 @@ def build_graph(
                 if out := f.feed(piece):
                     _emit(TokenEvent(text=out))
         except LLMUnavailable:
+            _llm_failed(f.answer)
             return {"outcome": Outcome.LLM_UNAVAILABLE, "answer": f.answer}
         if tail := f.finish():
             _emit(TokenEvent(text=tail))
@@ -466,6 +477,7 @@ def build_graph(
                 if out := f.feed(piece):
                     _emit(TokenEvent(text=out))
         except LLMUnavailable:
+            _llm_failed(f.answer)
             return {"outcome": Outcome.LLM_UNAVAILABLE, "answer": f.answer}
         if tail := f.finish():
             _emit(TokenEvent(text=tail))

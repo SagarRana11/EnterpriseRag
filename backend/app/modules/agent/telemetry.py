@@ -13,6 +13,7 @@ from opentelemetry import trace
 from prometheus_client import Counter, Histogram
 
 from app.core.metrics import REGISTRY
+from app.core.telemetry import quiet_span
 
 # Buckets around the targets: first token < 3 s, full answer < 15 s (NFR-AGT-01).
 _BUCKETS = (0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0, 7.5, 10.0, 15.0, 20.0, 30.0, 60.0)
@@ -70,5 +71,5 @@ class TurnClock:
 
 @contextmanager
 def turn_span() -> Iterator[trace.Span]:
-    with _tracer.start_as_current_span("agent.turn") as span:
+    with quiet_span(_tracer, "agent.turn") as span:
         yield span

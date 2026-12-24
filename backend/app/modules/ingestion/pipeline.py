@@ -173,6 +173,10 @@ def _element_view(e: ParsedElement) -> dict[str, object]:
     return {"kind": e.kind, "page": e.page, "section": e.section, "text": e.text}
 
 
+def _figures_view(elements: list[ParsedElement]) -> list[dict[str, object]]:
+    return [{**_element_view(e), "caption": e.caption} for e in elements if e.kind == "figure"]
+
+
 def _elements_view(elements: list[ParsedElement]) -> list[dict[str, object]]:
     return [_element_view(e) for e in elements]
 
@@ -271,11 +275,13 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
             del data
             # FR-FIG-06: before the injection scan and redaction, so both cover model output.
             with tracing.step("describe_figures") as span:
+                span.record(input=functools.partial(_figures_view, parsed.elements))
                 parsed, figures_total, figures_described = await describe_figures(
                     deps, parsed, _ids(version)
                 )
                 span.update(output={"total": figures_total, "described": figures_described})
             with tracing.step("injection_scan") as span:
+                span.record(input=functools.partial(_elements_view, parsed.elements))
                 injection = await deps.injection.detect(version.filename, parsed)
                 # FR-INJ-13: spans carry content only with LANGFUSE_TRACE_CONTENT (D-0094).
                 span.update(
