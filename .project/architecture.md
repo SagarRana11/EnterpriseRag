@@ -11,9 +11,12 @@ Describes what is approved. Module list per ADR-0001 (Accepted). Scope detail: [
 | Module | Responsibility | Owns data |
 |---|---|---|
 | auth | JWT login, Admin-created accounts, roles, rate limiting | users (Postgres) |
-| ingestion | Upload + Google Drive connector, versioning, parsing (Docling, OCR), Whisper, video keyframes + vision, chunking strategies, embedding, indexing into Qdrant, BM25, Neo4j graph, SQL tables | documents, versions, chunks metadata, extracted tables (Postgres); vectors (Qdrant); graph (Neo4j); BM25 corpus |
-| retrieval | Query enhancement (rewrite, expand, HyDE), router (dense, BM25, SQL, graph), RRF, Cohere rerank, MMR, evidence evaluation | none (reads indexes via ingestion interfaces) |
-| agent | LangGraph: intent classification, L1 routing, L2 planning, decomposition, self-correction (max 2 loops), answer generation with citations, outcome handling (no/partial/conflicting info) | agent run state |
+| ingestion | Upload + Google Drive connector, versioning, parsing (Docling, OCR), Whisper, video keyframes + vision, quality and security checks; tells other modules when a document changes | documents, versions (Postgres); originals and parsed output (object store) |
+| chunking | Chunks (optional parent-child), context, embedding, indexing; the search index and passages for other modules | chunk index state (Postgres); vectors and BM25 (Qdrant, one collection per department) |
+| tables | Typed tables from documents; table questions through a checked query plan ([ADR-0010](../docs/adr/0010-structured-table-queries.md)) | data tables, rows, index state (Postgres) |
+| graphrag | Entities and relations per department, switched on per department; graph questions ([ADR-0011](../docs/adr/0011-graph-per-department-extraction.md)) | switch, extraction cache, state (Postgres); graph (Neo4j) |
+| retrieval | Query enhancement (rewrite, expand, HyDE), hybrid search (dense, BM25) per department, RRF, Cohere rerank, MMR, evidence evaluation | none (reads indexes via ingestion interfaces) |
+| agent | LangGraph: intent classification, table and graph evidence beside passage search, L1 routing, L2 planning, decomposition, self-correction (max 2 loops), answer generation with citations, outcome handling (no/partial/conflicting info) | agent run state |
 | conversation | Sessions, recent turns + rolling summary, SSE streaming of tokens and steps, feedback, export | conversations, messages, feedback (Postgres) |
 | guardrails | Input, ingestion, retrieval, agent, output, conversational, reliability guardrails (NeMo, Presidio, Guardrails AI, PI classifier, validators) | security events |
 | evaluation | Golden set (synthetic + Admin review), offline runs, online sampling, RAGAS/DeepEval | golden sets, eval runs (Postgres) |
@@ -29,4 +32,4 @@ Provider adapters (C-ARCH-3): LLM (OpenAI; Claude fallback), embeddings (OpenAI)
 4. **Observe**: Langfuse traces, OTel spans, Prometheus metrics, Loki logs, security logs.
 5. **Evaluate**: offline golden set + online sampling; feedback into Langfuse.
 
-Open: BM25 index persistence; fusion parameters; graph extraction approach (ADR-0003).
+Open: BM25 index persistence; fusion parameters.

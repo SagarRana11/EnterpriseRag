@@ -16,3 +16,6 @@
 | Level 1 / Level 2 Agentic RAG | Owner's capability levels; exact boundary TBD - Requires confirmation. |
 | Guardrails | Input/output policy checks (NeMo Guardrails). |
 | Grounded / source-grounded | Answer content supported by retrieved sources. |
+| Evidence source | A second way to find evidence beside passage search: `table` (spec 018) or `graph` (spec 019). |
+| Query plan | The typed description of a table query that the LLM fills in and the code checks (ADR-0010). |
+| Parent-child chunks | Small chunks are searched, the larger chunk around the best one is given to the answer LLM. |

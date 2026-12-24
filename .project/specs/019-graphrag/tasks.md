@@ -1,0 +1,52 @@
+# Tasks: GraphRAG (GRF)
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [x] Graph/extract/001 Extraction prompt, clean-up, document codes, cache tables
+  - Covers: FR-GRF-04, FR-GRF-05, FR-GRF-06, BR-GRF-03, AC-GRF-04
+  - Depends on: Tables/agent-route/004
+  - Batch: B1
+  - Seams: `clean_extraction`, `document_links` (pure: catch bad LLM output; miss model quality)
+  - Output: graphrag/extract.py, models.py, alembic 0016, tests
+  - Verify: make verify
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_graph_extract. Evaluator round 3 PASS for spec 019; its two medium findings fixed afterwards with tests.
+- [x] Graph/store/002 Neo4j store with isolation and hop queries
+  - Covers: FR-GRF-07, FR-GRF-10, NFR-GRF-01, BR-GRF-01, AC-GRF-05
+  - Depends on: Graph/extract/001
+  - Batch: B1
+  - Seams: `GraphStore` on real Neo4j
+  - Output: graphrag/store.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_graph_live 25 passed on real Neo4j. Evaluator round 3 PASS for spec 019; its two medium findings fixed afterwards with tests.
+- [x] Graph/jobs/003 Batched job, re-tag, delete, sweep
+  - Covers: FR-GRF-03, FR-GRF-08, AC-GRF-03, AC-GRF-07
+  - Depends on: Graph/store/002
+  - Batch: B1
+  - Seams: extract job on real Postgres and Neo4j with a scripted LLM
+  - Output: graphrag/indexer.py, jobs.py, sweep.py, chunking `ChunkReader`, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_graph_live 25 passed (backfill, re-tag, lost event, crash, broken document). Evaluator round 3 PASS for spec 019; its two medium findings fixed afterwards with tests.
+- [x] Graph/admin-switch/004 Department switch and progress routes
+  - Covers: FR-GRF-01, FR-GRF-02, AC-GRF-01, AC-GRF-02
+  - Depends on: Graph/jobs/003
+  - Batch: B2
+  - Seams: HTTP routes on the real app
+  - Output: graphrag/api.py, service.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_graph_live, test_evidence_e2e_live (routes on the real app). Evaluator round 3 PASS for spec 019; its two medium findings fixed afterwards with tests.
+- [x] Graph/agent-route/005 `needs_graph` flag and graph evidence
+  - Covers: FR-GRF-09, NFR-GRF-02, NFR-GRF-03, NFR-GRF-05, BR-GRF-02, BR-GRF-04, BR-GRF-05, AC-GRF-06, AC-GRF-08
+  - Depends on: Graph/jobs/003
+  - Batch: B2
+  - Seams: `GraphQueryService.answer` on real stores; `AgentService.run_turn` with a fake source
+  - Output: graphrag/service.py, agent changes, wiring, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_graph_live, test_agent_lookup, test_evidence_e2e_live. Evaluator round 3 PASS for spec 019; its two medium findings fixed afterwards with tests.
+- [x] Graph/live/006 Live extraction and link questions
+  - Covers: NFR-GRF-04, AC-GRF-09
+  - Depends on: Graph/agent-route/005
+  - Batch: B2
+  - Seams: local Ollama end to end on the loans documents
+  - Output: live test, measured time per chunk, docs
+  - Verify: make verify-integration
+  - Evidence: 2026-12-24, uncommitted. test_graph_loans_live on the final code with qwen2.5:7b: 5 of 5 link questions, 39 chunks, 0 failed, 42.9 s per chunk on a shared machine (NFR-GRF-04). Evaluator round 3 PASS for spec 019, this run was pending then.

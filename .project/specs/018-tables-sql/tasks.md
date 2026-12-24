@@ -1,0 +1,44 @@
+# Tasks: Tables, SQL retrieval and parent-child chunks (TSQ)
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [~] Tables/extract-store/001 Extract typed tables, fill formulas, store per version
+  - Covers: FR-TSQ-01, FR-TSQ-02, FR-TSQ-03, FR-TSQ-04, FR-TSQ-05, FR-TSQ-06, FR-TSQ-07, NFR-TSQ-04, BR-TSQ-02, AC-TSQ-01, AC-TSQ-02
+  - Depends on: -
+  - Batch: B1
+  - Seams: `extract_tables` (pure: catches header, type, total errors; misses storage); index job on real Postgres (catches version swap, delete; misses LLM)
+  - Output: modules/tables, ingestion/formulas.py, alembic 0015, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_tables_extract, test_tables_live, test_evidence_e2e_live (register gives 3 tables of 4, 20 and 30 rows). Evaluator round 3 FAIL (table parts joined or kept wrongly, empty table crash); fixed after it with tests, not evaluated again: owner decision open (workflow step 5).
+- [~] Tables/parent-child/002 Parent-child chunks and retrieval collapse; default by measurement
+  - Covers: FR-TSQ-13, FR-TSQ-14, FR-TSQ-15, AC-TSQ-07, AC-TSQ-10
+  - Depends on: -
+  - Batch: B1
+  - Seams: `split_children` (pure); `SearchService.search` with a fake index; index job on real Qdrant
+  - Output: chunking/children.py, indexer, retrieval service, tests, comparison figures
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_chunking_children, test_retrieval_search; comparison figures in D-0171 (default off). Waits for the spec's Evaluator verdict.
+- [~] Tables/query-plan/003 Plan check, SQL builder, read-only execution, scope
+  - Covers: FR-TSQ-09, FR-TSQ-10, FR-TSQ-11, FR-TSQ-12, NFR-TSQ-01, NFR-TSQ-02, BR-TSQ-01, BR-TSQ-04, AC-TSQ-03, AC-TSQ-04, AC-TSQ-05, AC-TSQ-08
+  - Depends on: Tables/extract-store/001
+  - Batch: B1
+  - Seams: `check_plan` (pure); `TableQueryService.answer` on real Postgres with a scripted LLM
+  - Output: tables/planning.py, repository, service, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_tables_planning, test_tables_live. Waits for the spec's Evaluator verdict.
+- [~] Tables/agent-route/004 `needs_table` flag, `lookup` node, evidence in the answer
+  - Covers: FR-TSQ-08, NFR-TSQ-03, BR-TSQ-03, AC-TSQ-06
+  - Depends on: Tables/query-plan/003
+  - Batch: B2
+  - Seams: `AgentService.run_turn` with fake LLM, search and source
+  - Output: agent graph, prompts, schemas, tests
+  - Verify: make verify
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_agent_lookup; classifier routing on the local model: 3 passed. Waits for the spec's Evaluator verdict.
+- [~] Tables/wiring-live/005 Wiring, docs, live check on the register
+  - Covers: AC-TSQ-09
+  - Depends on: Tables/agent-route/004
+  - Batch: B2
+  - Seams: upload to answer over HTTP and real jobs; local Ollama
+  - Output: main.py, worker.py, .env.example, docker-compose.yml, getting-started, live test
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_evidence_e2e_live 2 passed. test_tables_register_live on qwen2.5:7b: 15 of 15 questions right (10 used while building, 5 held out). Waits for the spec's Evaluator verdict.
