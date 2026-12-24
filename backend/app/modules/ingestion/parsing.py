@@ -4,13 +4,17 @@ each element, for citations in milestone 5."""
 
 import asyncio
 import io
+import logging
 import re
 import threading
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.core import tracing
+from app.modules.ingestion.formulas import fill_formulas
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
+
+log = logging.getLogger(__name__)
 
 
 class ParseError(RuntimeError):
@@ -706,6 +710,15 @@ def _element_view(e: ParsedElement) -> dict[str, Any]:
     }
 
 
+def _with_formula_values(data: bytes) -> bytes:
+    """FR-TSQ-07. A workbook openpyxl cannot read goes to Docling as it is, which reports it."""
+    try:
+        return fill_formulas(data)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("formula_fill_skipped", extra={"error": type(exc).__name__})
+        return data
+
+
 class DoclingParser:
     """Converter (models) loads once per process on first use; conversion runs in a thread so
     the worker event loop stays free."""
@@ -736,6 +749,8 @@ class DoclingParser:
         from docling.datamodel.base_models import ConversionStatus, DocumentStream
 
         converter = self._get()
+        if filename.lower().endswith(".xlsx"):
+            data = _with_formula_values(data)
         try:
             with (
                 tracing.step(
