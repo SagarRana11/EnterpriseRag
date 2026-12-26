@@ -15,6 +15,9 @@ Content-Type: application/json
 {"content": "What is the leave policy for part-time staff?"}
 ```
 
+Optional `departments`: a list of department ids, or `"all"` (Super Admin only). Omitted: your own
+departments and Org-wide.
+
 Create the conversation first with `POST /conversations` (returns `{"id": ...}`).
 
 Errors before the stream starts are plain JSON, not SSE:
@@ -22,9 +25,10 @@ Errors before the stream starts are plain JSON, not SSE:
 | Status | When |
 |---|---|
 | 401 | Missing or expired token: refresh and retry |
+| 403 | `departments` names one you may not search |
 | 404 | Conversation not found or not yours |
 | 422 | Body invalid (empty or too long `content`) |
-| 429 | Per-user rate limit |
+| 429 | Per-user rate limit, or the cooldown after repeated blocked messages; `Retry-After` says how long |
 
 ## Response
 
@@ -56,14 +60,13 @@ stream reader (or `@microsoft/fetch-event-source`), and split on blank lines.
 | Name | Level | Stage |
 |---|---|---|
 | `classifying` | L1, L2 | Intent (and complexity) classification |
-| `rewriting` | L1, L2 | Follow-up rewritten to a standalone query |
 | `querying_tables` | L1, L2 | A stored table is queried for an exact figure ([spec 018](../../.project/specs/018-tables-sql/spec.md)); passage search follows |
 | `exploring_graph` | L1, L2 | Links between documents and entities are followed ([spec 019](../../.project/specs/019-graphrag/spec.md)); passage search follows |
 | `planning` | L2 | Question split into sub-questions (≤ 3) |
 | `expanding` | L2 | Query expansions and HyDE |
 | `searching` | L1, L2 | Retrieval |
 | `evaluating` | L2 | Evidence judged sufficient or not |
-| `retrying` | L2 | Self-correction loop (≤ 2) |
+| `retrying` | L2 | Self-correction loop (≤ 1) |
 | `answering` | L1, L2 | Answer generation starts; tokens follow |
 
 Steps carry only a name; details come in Admin-only `trace` events. Small talk and out-of-scope turns
@@ -83,8 +86,8 @@ Sent only when the caller's role is `admin`; never persisted. `Hit` is
 | `enhance` | `{lanes: [{subquestion, expansions: string[], hyde: string\|null}], hyde_dropped}` or `{fallback: "l1"}` |
 | `retrieve` | L1 search: `{loop: 0, queries, hyde_count: 0, hits: Hit[], below_min_score, min_score, degraded}` or `{error}` |
 | `retrieve_many` | L2 merged search (all queries fused; no per-lane hits): `{loop, queries, hyde_count, hits: Hit[], below_min_score, min_score, degraded}` or `{loop, error}` |
-| `evaluate` | `{loop, sufficient, missing: string[]}` or `{loop, error}` |
-| `reformulate` | `{loop, queries}` (loop counts from 1) |
+| `evaluate` | `{loop, judge: "score"\|"llm", sufficient, missing: string[], scores?: number[]}` or `{loop, error}` |
+| `reformulate` | `{loop, queries, error?}` (loop counts from 1) |
 | `answer` | `{outcome, cited: number[]}` |
 | `lookup` | `{sources, used, hits: Hit[], degraded: string[]}`; `sources` and `used` hold `table`, `graph`. Sent only when the question needs one; `classify` then also has `needs` |
 | `small_talk`, `decline` | `{}` |
@@ -96,19 +99,19 @@ Sent only when the caller's role is `admin`; never persisted. `Hit` is
 L1 knowledge question:
 
 ```
-step classifying → step rewriting → step searching → step answering → token… → done
+step classifying → step searching → step answering → token… → done
 ```
 
 L2 complex question with one retry:
 
 ```
-step classifying → step rewriting → step planning → step expanding → step searching
+step classifying → step planning → step expanding → step searching
 → step evaluating → step retrying → step expanding → step searching → step evaluating
 → step answering → token… → done
 ```
 
-Failure (model down): `step classifying → error → (no done)`. Stream ends; the partial text is
-saved as an `interrupted` message.
+Model down: `step classifying → error → done`; the turn is saved with the outcome `llm_unavailable`.
+Unexpected failure: `… → error`, no `done`; the partial text is saved as an `interrupted` message.
 
 ## Rules for the client
 

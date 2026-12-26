@@ -24,7 +24,7 @@ Answer faithfulness and citation validation (guardrails, step 9). SQL and graph 
 - FR-AGL-03: Each sub-question gets `AGENT_EXPANSIONS` (default 2) alternative phrasings and, when `AGENT_HYDE`, one short hypothetical answer.
 - FR-AGL-04: `retrieval.service.search_many` searches all queries (HyDE text used for the dense vector only), fuses candidates by RRF, deduplicates by chunk, reranks against the main question and applies MMR; returns the same `SearchResult`.
 - FR-AGL-05: Evidence evaluation returns `{sufficient, missing[]}` over the top hits.
-- FR-AGL-06: When insufficient, the agent reformulates queries from `missing` and retrieves again, at most `AGENT_MAX_RETRIES` (default 2) times; new hits merge with earlier ones (deduplicated, best rank kept, capped at final k).
+- FR-AGL-06: When insufficient, the agent reformulates queries from `missing` and retrieves again, at most `AGENT_MAX_RETRIES` (default 1, D-0181) times; new hits merge with earlier ones (deduplicated, best rank kept, capped at final k).
 - FR-AGL-07: The answer is generated once over the final context, with the spec 008 answer rules, filter and outcomes.
 - FR-AGL-08: New SSE step names `planning`, `expanding`, `evaluating`, `retrying`.
 
@@ -34,7 +34,7 @@ Answer faithfulness and citation validation (guardrails, step 9). SQL and graph 
 - NFR-AGL-03: No user text in logs or OTel attributes; L2 prompts on the Langfuse trace only with the content flag.
 
 ## Business rules
-- BR-AGL-01: Never more than 2 retry loops per turn.
+- BR-AGL-01: Never more than 1 retry loop per turn.
 - BR-AGL-02: After the last loop still insufficient: answer what is supported (outcome `partial`) or the no-info text when nothing is relevant.
 - BR-AGL-03: Any L2 node failure (LLM unavailable or bad output) falls back to L1 for the rest of the turn and records `l2:<node>` in `degraded`; HyDE failure only drops HyDE.
 - BR-AGL-04: Citations stay internal (D-0101).
@@ -55,7 +55,7 @@ As spec 008; tenant filter applied on every query of `search_many`.
 ## Acceptance criteria
 - AC-AGL-01: A complex turn runs plan → enhance → retrieve → evaluate → answer (seam test, fake LLM/search).
 - AC-AGL-02: A simple turn takes L1 with no L2 LLM calls.
-- AC-AGL-03: Insufficient evidence triggers reformulation; loops stop at 2; final outcome `partial` when still insufficient.
+- AC-AGL-03: Insufficient evidence triggers reformulation; loops stop at 1 (D-0181); final outcome `partial` when still insufficient.
 - AC-AGL-04: Planner/evaluator failure falls back to L1 and `degraded` lists it; HyDE failure drops only HyDE.
 - AC-AGL-05: `search_many` fuses, deduplicates, reranks once and applies the tenant filter on every query (real Qdrant).
 - AC-AGL-06: Metrics labelled by level; loop histogram observed.
