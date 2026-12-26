@@ -201,3 +201,9 @@ Refs: spec 017 Evaluation/live-run-agreement/005
 - 2026-12-24 (spec 019): a graph test failed once with a Neo4j `ClientError`. Neo4j's debug log showed JVM pauses of 6.0 s and 4.1 s without garbage collection at that moment, against a 5 s query limit: the machine was starved by parallel test runs and local LLMs. Lesson: check `/logs/debug.log` in the container for `stop-the-world` before looking for a code fault, and run at most two container-backed test runs beside a local LLM.
 
 - 2026-12-24 (D-0172): an embedding batch of 100 chunks takes 35 to 57 s on the local model, so with two documents at once it passed the 60 s request timeout, and the retry repeated chunking and all LLM contexts. Lesson: size `EMBED_BATCH` so a batch takes a small part of the timeout (16 took 3 to 6 s), and retry the failed request, not the whole job.
+
+- 2026-12-24 (spec 020): a restore drill found what reading the script did not. `pg_dump --schema=public` writes `CREATE SCHEMA public`, so a restore must only drop the schema. `flock` on a mounted folder does not hold between two containers on Docker Desktop: two backups ran at once and one published the other's half written dump. Lesson: try a backup by restoring it into empty stores, and give each run its own folder instead of a lock.
+
+- 2026-12-24: `.env.example` had two blank numbers and one value out of range, so a fresh copy could not start the app, while the test only compared key names. Lesson: test an example configuration by loading it.
+
+- 2026-12-24: an evaluation run answered `no_info` 59 times because its departments did not include the one that holds the golden documents. Lesson: when every answer is "no information", check the scope of the run first.

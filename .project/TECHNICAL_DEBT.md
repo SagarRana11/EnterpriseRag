@@ -24,6 +24,63 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: add them to `test_trace_completeness` with the fakes of each module.
 - Owner/target: next change to one of these steps. Status: Open
 
+### TD-0075 `.env` is not in the backup
+
+- Type: security Severity: medium Introduced: 2026-12-24 (spec 020)
+- Description: backups leave out `.env`, because a backup beside its keys protects neither.
+- Impact: without `GDRIVE_TOKEN_KEY` a restored Drive connection has to be made again; other secrets can be set anew.
+- Proposed fix: keep a copy of `.env` in a password manager
+- Owner/target: owner. Status: Open
+
+### TD-0076 Backups are on the same disk as the data and are not encrypted
+
+- Type: security Severity: medium Introduced: 2026-12-24 (spec 020)
+- Description: `BACKUP_DIR` defaults to `./backups`; the files hold personal data and password hashes, readable by the owner of the files only.
+- Impact: a lost or broken disk takes the backups with it.
+- Proposed fix: a second copy elsewhere, encrypted; the place is TBD - Requires confirmation
+- Owner/target: owner, before real users. Status: Open
+
+### TD-0077 After a restore only the default tenant is indexed again
+
+- Type: design Severity: low Introduced: 2026-12-24 (spec 020)
+- Description: the chunk sweep finds other tenants through `chunk_index_state`, which a restore empties.
+- Impact: none with one tenant.
+- Proposed fix: let the sweep list tenants from the documents
+- Owner/target: Phase 2, with multi-tenancy. Status: Open
+
+### TD-0078 Promoting a rated answer to a test question writes no audit event
+
+- Type: security Severity: low Introduced: 2026-12-24 (spec 020)
+- Description: `POST /admin/eval/feedback/{id}/promote` returns the question and answer; reading the same message is audited (FR-ACC-18).
+- Impact: a Super Admin can read that text without a trace in the audit log.
+- Proposed fix: audit it as `read_feedback` does
+- Owner/target: next evaluation change. Status: Open
+
+### TD-0079 Limits of table extraction found by the Evaluator
+
+- Type: design Severity: low Introduced: 2026-12-24 (spec 020)
+- Description: a total label that is not the first text cell (`West | Total | 800`) is not marked; a stale document can take one of the `TABLE_CANDIDATES` places; with a very wide header a child chunk can be the whole parent. A continued table is dropped, not joined, when its title is repeated on the next page or when a word stands in a number column of its first row; joining many headerless parts takes quadratic time (200 parts of 40 rows: 9 s).
+- Impact: a sum can count such a total row twice; the others only cost recall.
+- Proposed fix: mark a row whose numbers equal the sum of the rows above; filter live documents in the candidate query
+- Owner/target: next tables work. Status: Open
+
+### TD-0080 Jobs waiting in the old queue are dropped when the worker is upgraded to two queues
+
+- Type: tooling Severity: low Introduced: 2026-12-24 (spec 020)
+- Description: index, delete and re-tag jobs enqueued before D-0175 are unknown to the main queue now. The sweep repeats index and delete jobs, not re-tags.
+- Impact: a document moved to another department just before the upgrade keeps its old department in the search index until it is tagged again.
+- Proposed fix: let the queue run empty before the upgrade
+- Related: graph jobs left in the main queue at the D-0183 upgrade are dropped too, but the graph sweep queues all their work again.
+- Owner/target: owner, at the first start after D-0175. Status: Open
+
+### TD-0083 Graph backfill jobs pile up during a long extraction
+
+- Type: design Severity: medium Introduced: 2026-12-24 (spec 019), found 2026-12-26 by the Evaluator of Graph/queue/007
+- Description: each graph sweep that finds work queues another `graph_backfill`, and each backfill queues itself again. With one graph slot they never overlap, so the `busy` exit does not end the extra ones.
+- Impact: during hours of extraction, a deletion, re-tag or department switch-off waits behind them, so Neo4j is cleaned up late. No LLM work is repeated, and answers are not affected: graph evidence is checked against the current documents.
+- Proposed fix: queue a backfill only when none is waiting, or give event jobs their own place ahead of it
+- Owner/target: next graph work. Status: Open
+
 ### TD-0069 Graph extraction is slow on the local model
 
 - Type: design Severity: medium Introduced: 2026-12-24 (spec 019)
@@ -134,7 +191,7 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Description: semantic boundaries (`CHUNK_SEMANTIC_ENABLED`) are built but untested against the eval; whether rerank should score context + text or text only is not measured. Both need a re-index plus two eval runs each.
 - Impact: possible retrieval gains left unmeasured; semantic chunking stays off.
 - Proposed fix: add both toggles to `fintech-eval/reindex-and-eval.sh` runs during roadmap step 17 (chunking benchmark) and record the choice in a decision.
-- Owner/target: roadmap step 17. Status: Open
+- Owner/target: roadmap step 17. Status: Open. 2026-12-24: semantic on/off measured before the reranker (D-0180, no gain); rerank input text, and parent-child with the reranker, are still to be measured.
 
 ### TD-0060 Contextual chunking: serial LLM calls, approximate budgets, document in system prompt
 
@@ -224,13 +281,6 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: on job end, re-check the active version and re-enqueue if it changed; or per-version job ids with a per-document lock.
 - Target: Phase 2 queue ADR (D-0053) or retrieval milestone if the window matters.    Status: Open
 
-### TD-0007 `make verify-integration` runs migrations against whatever `.env` names
-- Type: tooling    Severity: medium    Introduced: 2026-12-04, Foundation/alembic-setup/004
-- Description: The target loads `../.env`; a developer `.env` pointing at another project's Postgres gets upgrade/downgrade run against it.
-- Impact: Harmless with the empty baseline; `downgrade base` will drop tables once real revisions exist.
-- Proposed fix: Point `.env` at the project's own Compose stack (backing services available since D-0024; `.env.example` now defaults to them), or have the target refuse unless the DB name/port matches the project stack.
-- Target: Foundation/compose-stack/009.    Status: Open
-
 ### TD-0006 `/health` builds a new DB engine per call
 - Type: code    Severity: low    Introduced: 2026-12-04, Foundation/alembic-setup/004
 - Description: Postgres check creates and disposes an engine (and pool) each request.
@@ -312,6 +362,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Target: milestone 4 (chunking) spec.    Status: Open
 
 ## Resolved
+
+### TD-0007 `make verify-integration` runs migrations against whatever `.env` names
+- Type: tooling    Severity: medium    Introduced: 2026-12-04, Foundation/alembic-setup/004
+- Description: The target loads `../.env`; a developer `.env` pointing at another project's Postgres gets upgrade/downgrade run against it.
+- Impact: Harmless with the empty baseline; `downgrade base` will drop tables once real revisions exist.
+- Proposed fix: Point `.env` at the project's own Compose stack (backing services available since D-0024; `.env.example` now defaults to them), or have the target refuse unless the DB name/port matches the project stack.
+- Target: Foundation/compose-stack/009.    Status: Resolved 2026-12-24. `scripts/isolated-tests.py` runs the tests on throwaway stores (spec 020).
 
 ### TD-0008 Qdrant image not pinned
 - Type: tooling    Severity: low    Introduced: 2026-12-04, D-0024 (`docker-compose.yml`)

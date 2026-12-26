@@ -21,10 +21,10 @@ All milestones are built **tenant-ready** (D-0032): `tenant_id` on every table, 
 11. **Chunking phase 2**: semantic + contextual.
 12. **Tables + SQL retrieval; chunking phase 3**: table-aware + parent-child; SQL tool with validators.
 13. **GraphRAG**: Neo4j extraction + graph retrieval route (ADR-0003).
-14. **Audio/video + chunking phase 4**: Whisper, keyframes + vision, timestamp-aware chunks.
+14. **Audio/video + chunking phase 4** (out of scope, D-0177; number kept): ~~Whisper, keyframes + vision, timestamp-aware chunks~~.
 15. **Evaluation**: golden set (synthetic + Admin review), offline + online, feedback.
 16. **Frontend**: chat (streaming, steps, feedback, export) + admin console (users, documents, evaluation, config). May be built incrementally alongside steps 2–15.
-17. **Chunking phase 5**: benchmark and optimise strategies; backups (daily) and 90-day retention jobs.
+17. **Chunking phase 5**: benchmark and optimise strategies; backups (daily) and 90-day retention jobs ([spec 020](specs/020-operations/spec.md)).
 18. **Contextual injection risk** (unplanned, D-0097, D-0140): targeted injection rules as signals plus a contextual classifier giving Benign / Suspicious / Malicious for ingested documents ([spec 015](specs/015-injection-risk/spec.md)).
 
 ## Phase 2: multi-tenancy (D-0032)

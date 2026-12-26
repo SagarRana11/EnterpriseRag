@@ -52,9 +52,9 @@ Three commands, three terminals. Backend runs on the host with reload; backing s
 
 | # | Terminal | Command | What it does |
 |---|---|---|---|
-| 1 | any | `make infra` | Postgres, Redis, Qdrant, Neo4j, MinIO, ClamAV (waits until healthy) |
+| 1 | any | `make infra` | Postgres, Redis, Qdrant, Neo4j, MinIO, ClamAV, daily backup (waits until healthy) |
 | 2 | api | `make api` | `uv sync`, `alembic upgrade head`, uvicorn with reload on :8000 |
-| 3 | worker | `make worker` | One process with two queues, so files become searchable while others are still being parsed (D-0175): parsing (also Drive, graph, evaluation) and indexing (also tables, deletes, department changes). One job at a time in each: `WORKER_PARSE_JOBS`, `WORKER_INDEX_JOBS` |
+| 3 | worker | `make worker` | One process with three queues, so files become searchable while others are still being parsed or graphed (D-0175, D-0183): parsing (also Drive, evaluation), indexing (also tables, deletes, department changes) and graph. One job at a time in each: `WORKER_PARSE_JOBS`, `WORKER_INDEX_JOBS`, `WORKER_GRAPH_JOBS` |
 
 ```bash
 curl localhost:8000/health   # check
@@ -133,3 +133,32 @@ make verify-integration    # backend integration tests against the Compose backi
 make verify-integration ENV_FILE=../.env.example   # as CI does
 ```
 
+## Retention, backup and restore
+
+Spec: [020](../.project/specs/020-operations/spec.md).
+
+- **Retention:** the worker deletes a conversation `CONVERSATION_RETENTION_DAYS` (90) after its last message, with its ratings and scores. `0` switches this off.
+- **Backup:** the `backup` service (part of `make infra`) writes one backup a day to `BACKUP_DIR` (`./backups`) and keeps `BACKUP_KEEP_DAYS` (7 days, and always the newest three). `make backup` makes one now. `docker compose ps backup` shows `unhealthy` when the newest is older than 26 hours; `docker compose logs backup` says why.
+- **What is in it:** the app's Postgres schema and the stored documents. Not in it: `.env` (keep a copy: without `GDRIVE_TOKEN_KEY` a restored Drive connection cannot be read), Langfuse, metrics, and the search index and graph, which are rebuilt.
+- **Keep a copy elsewhere:** the folder is on the same disk as the data, and it holds personal data and password hashes.
+- **Restore:** stop the API and the worker, then `make restore STAMP=<name>`. It replaces everything with that backup and asks for its name first. Start both again; the worker rebuilds the search index and the graph (as long as the first indexing took).
+
+## Compare chunking settings
+
+With the documents of the golden set ingested, from `backend/`:
+
+```bash
+uv run --env-file ../.env python ../scripts/chunk-benchmark.py
+```
+
+It writes nothing to the app's stores. Results so far: `decisions.md`, D-0180.
+
+## Integration tests without losing your data
+
+`make verify-integration` empties the database that `.env` names. To run the tests, or some of them, on throwaway stores of the same containers, from `backend/`:
+
+```bash
+uv run --env-file ../.env python ../scripts/isolated-tests.py tests/integration/test_worker_live.py
+```
+
+Two of these can run at once with different `--redis-db` numbers (2 to 15).
