@@ -116,7 +116,7 @@ class World:
         queue = self.queue
 
         class Redis:
-            async def enqueue_job(self, *a: Any, _job_id: str | None = None) -> None:
+            async def enqueue_job(self, *a: Any, **_: Any) -> None:
                 queue.append(a)
 
         return {
@@ -408,7 +408,7 @@ async def test_fr_grf_01_admin_list_and_switch(w: World) -> None:
     class Queue:
         jobs: list[tuple[Any, ...]] = []  # noqa: RUF012
 
-        async def enqueue_job(self, *a: Any, _job_id: str | None = None) -> None:
+        async def enqueue_job(self, *a: Any, **_: Any) -> None:
             self.jobs.append(a)
 
     async def get() -> Queue:

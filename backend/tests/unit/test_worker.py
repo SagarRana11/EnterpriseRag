@@ -68,9 +68,6 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         INGEST_JOB,
         SYNC_JOB,
         IMPORT_JOB,
-        GRAPH_JOB,  # FR-GRF-03
-        GRAPH_BACKFILL_JOB,  # FR-GRF-03
-        GRAPH_DEPARTMENT_JOB,  # FR-GRF-02
         SYNTH_JOB,  # FR-EVL-16
         RUN_JOB,  # FR-EVL-03
     ]
@@ -81,10 +78,15 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         MIGRATE_JOB,  # FR-ACC-17
         TABLES_JOB,  # FR-TSQ-01
     ]
+    # AC-GRF-10: graph work holds up neither parsing nor indexing.
+    assert names(worker.GraphWorkerSettings) == [
+        GRAPH_JOB,  # FR-GRF-03
+        GRAPH_BACKFILL_JOB,  # FR-GRF-03
+        GRAPH_DEPARTMENT_JOB,  # FR-GRF-02
+    ]
     assert [c.name for c in worker.WorkerSettings.cron_jobs] == [
         "cron:sweep",
         "cron:gdrive_poll",
-        "cron:graph_sweep_job",  # FR-GRF-08
         "cron:online_sweep_job",  # FR-EVL-14
         "cron:retention_job",  # FR-OPS-01
     ]
@@ -93,8 +95,12 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         "cron:tables_sweep_job",  # FR-TSQ-01
         "cron:provision_sweep",  # FR-ACC-10 retry of department collections
     ]
-    # D-0175: one job at a time per queue unless set otherwise.
-    assert (worker.WorkerSettings.max_jobs, worker.IndexWorkerSettings.max_jobs) == (1, 1)
+    assert [c.name for c in worker.GraphWorkerSettings.cron_jobs] == [
+        "cron:graph_sweep_job",  # FR-GRF-08
+    ]
+    # D-0175, D-0183: one job at a time per queue unless set otherwise.
+    queues = (worker.WorkerSettings, worker.IndexWorkerSettings, worker.GraphWorkerSettings)
+    assert [q.max_jobs for q in queues] == [1, 1, 1]
     assert worker.WorkerSettings.redis_settings.host == "cache"
 
 

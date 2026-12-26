@@ -111,9 +111,10 @@ class Settings(BaseSettings):
     chunk_parent_tokens: int = Field(default=1024, gt=0)
     chunk_child_tokens: int = Field(default=128, gt=0)
     index_max_retries: int = Field(default=3, ge=0)
-    # D-0175: jobs the worker runs at once per queue. Each parse job needs Docling memory.
+    # D-0175, D-0183: jobs the worker runs at once per queue. Each parse job needs Docling memory.
     worker_parse_jobs: int = Field(default=1, gt=0)
     worker_index_jobs: int = Field(default=1, gt=0)
+    worker_graph_jobs: int = Field(default=1, gt=0)
     # Table questions (spec 018, ADR-0010).
     table_query_enabled: bool = True
     table_candidates: int = Field(default=5, gt=0, le=20)

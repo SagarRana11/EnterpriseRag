@@ -1,4 +1,4 @@
-"""Worker entrypoint: `python -m app.worker` serves both queues. Importing loads settings."""
+"""Worker entrypoint: `python -m app.worker` serves all queues. Importing loads settings."""
 
 import asyncio
 import logging
@@ -16,7 +16,7 @@ from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import Settings, load_settings
 from app.core.guardrails.pii import PresidioTextRedactor
-from app.core.jobs import index_queue, ping
+from app.core.jobs import graph_queue, index_queue, ping
 from app.core.logging import configure_logging
 from app.core.queue import redis_settings
 from app.core.telemetry import configure_telemetry, shutdown_telemetry
@@ -178,17 +178,15 @@ async def shutdown(ctx: dict[str, Any]) -> None:
 
 
 class WorkerSettings:
-    """Main queue: parsing, and the long jobs that may wait (Drive, graph, evaluation)."""
+    """Main queue: parsing, and the long jobs that may wait (Drive, evaluation)."""
 
     functions: ClassVar[list[Any]] = [
         ping,
         *INGEST_FUNCTIONS,
-        *GRAPH_FUNCTIONS,
         *EVALUATION_FUNCTIONS,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         *INGEST_CRON,
-        *graph_cron(_settings),
         *evaluation_cron(_settings),
         *conversation_cron(_settings),
     ]
@@ -208,6 +206,14 @@ class IndexWorkerSettings:
     max_jobs = _settings.worker_index_jobs
 
 
+class GraphWorkerSettings:
+    """Graph queue (D-0183): LLM extraction, which must not hold up parsing or indexing."""
+
+    functions: ClassVar[list[Any]] = [*GRAPH_FUNCTIONS]
+    cron_jobs: ClassVar[list[Any]] = [*graph_cron(_settings)]
+    max_jobs = _settings.worker_graph_jobs
+
+
 async def _stop(workers: list[Worker], loops: list[asyncio.Task[None]]) -> None:
     """Cancelled jobs go back to their queue (Arq), as when one worker is stopped."""
     for task in loops:
@@ -220,7 +226,7 @@ async def _stop(workers: list[Worker], loops: list[asyncio.Task[None]]) -> None:
 
 
 async def run_worker(pool: ArqRedis, *, burst: bool = False) -> None:
-    """D-0175: one process, one Arq worker per queue, sharing the pool, the models and the
+    """D-0175, D-0183: one process, one Arq worker per queue, sharing the pool, the models and the
     database engine. If one of them breaks, the process ends instead of serving half the work."""
     ctx: dict[str, Any] = {"redis": pool}
     workers = [
@@ -237,6 +243,7 @@ async def run_worker(pool: ArqRedis, *, burst: bool = False) -> None:
         for cls, queue_name in (
             (WorkerSettings, pool.default_queue_name),
             (IndexWorkerSettings, index_queue(pool)),
+            (GraphWorkerSettings, graph_queue(pool)),
         )
     ]
     try:

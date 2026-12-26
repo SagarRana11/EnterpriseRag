@@ -50,3 +50,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: live test, measured time per chunk, docs
   - Verify: make verify-integration
   - Evidence: 2026-12-24, uncommitted. test_graph_loans_live on the final code with qwen2.5:7b: 5 of 5 link questions, 39 chunks, 0 failed, 42.9 s per chunk on a shared machine (NFR-GRF-04). Evaluator round 3 PASS for spec 019, this run was pending then.
+- [~] Graph/queue/007 Graph work on its own queue (D-0183)
+  - Covers: FR-GRF-11, AC-GRF-10
+  - Depends on: Graph/jobs/003, Chunking/index-queue/015
+  - Seams: `worker.run_worker` over a real Redis pool (integration); queue name at the enqueue functions (unit)
+  - Output: core/jobs.py, core/config.py, graphrag/service.py, worker.py, .env.example, docs, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-26. Unit 1064 passed, ruff, mypy, pip-audit, docs, boundary and compose checks pass; on throwaway stores test_worker_live and test_graph_live 29 passed, test_evidence_e2e_live and test_chunking_e2e_live 4 passed; frontend lint, types, format, tests and audit pass. Evaluator PASS (round 1), minors fixed or in TD-0083. Open: full `make verify` (frontend build not run) and full `make verify-integration`.

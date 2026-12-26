@@ -21,6 +21,12 @@ def index_queue(queue: Any) -> str:
     return f"{getattr(queue, 'default_queue_name', default_queue_name)}:index"
 
 
+def graph_queue(queue: Any) -> str:
+    """D-0183: name of the queue for graph work. One batch can take many minutes, so it never
+    shares a queue with parsing or indexing."""
+    return f"{getattr(queue, 'default_queue_name', default_queue_name)}:graph"
+
+
 class RetryLater(Exception):  # noqa: N818  # a signal, not an error
     def __init__(self, defer_s: float) -> None:
         super().__init__(f"retry in {defer_s}s")

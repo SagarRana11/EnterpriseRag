@@ -73,7 +73,7 @@ class Worker:
         self.ctx: dict[str, Any] = {}
         # Isolated queue so a running dev worker cannot take the test's jobs.
         self.queue = f"test:{uuid.uuid4()}"
-        self.queues = (self.queue, f"{self.queue}:index")
+        self.queues = (self.queue, f"{self.queue}:index", f"{self.queue}:graph")
         self.dept = uuid.uuid4()  # the department uploads go to; set by the fixture
         self.run(self._start())
 

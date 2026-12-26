@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import tracing
 from app.core.config import Settings
+from app.core.jobs import graph_queue
 from app.modules.access.schemas import DepartmentOut, Scope
 from app.modules.chunking.schemas import DocumentPassages
 from app.modules.graphrag import telemetry
@@ -37,7 +38,13 @@ _MAX_LINES = 8
 
 
 class Queue(Protocol):
-    async def enqueue_job(self, function: str, *args: Any, _job_id: str | None = None) -> Any: ...
+    async def enqueue_job(
+        self,
+        function: str,
+        *args: Any,
+        _job_id: str | None = None,
+        _queue_name: str | None = None,
+    ) -> Any: ...
 
 
 GetQueue = Callable[[], Awaitable[Queue]]
@@ -46,17 +53,31 @@ GetQueue = Callable[[], Awaitable[Queue]]
 async def queue_document(queue: Queue, tenant_id: uuid.UUID, document_id: uuid.UUID) -> None:
     # New id each time: with a fixed one Arq drops an event that arrives while the job runs.
     job_id = f"graph:{document_id}:{uuid.uuid4().hex}"
-    await queue.enqueue_job(GRAPH_JOB, str(tenant_id), str(document_id), _job_id=job_id)
+    await queue.enqueue_job(
+        GRAPH_JOB,
+        str(tenant_id),
+        str(document_id),
+        _job_id=job_id,
+        _queue_name=graph_queue(queue),
+    )
 
 
 async def queue_backfill(queue: Queue) -> None:
-    await queue.enqueue_job(GRAPH_BACKFILL_JOB, _job_id=f"graph-backfill:{uuid.uuid4().hex}")
+    await queue.enqueue_job(
+        GRAPH_BACKFILL_JOB,
+        _job_id=f"graph-backfill:{uuid.uuid4().hex}",
+        _queue_name=graph_queue(queue),
+    )
 
 
 async def queue_department(queue: Queue, tenant_id: uuid.UUID, department_id: uuid.UUID) -> None:
     job_id = f"graph-dept:{department_id}:{uuid.uuid4().hex}"
     await queue.enqueue_job(
-        GRAPH_DEPARTMENT_JOB, str(tenant_id), str(department_id), _job_id=job_id
+        GRAPH_DEPARTMENT_JOB,
+        str(tenant_id),
+        str(department_id),
+        _job_id=job_id,
+        _queue_name=graph_queue(queue),
     )
 
 

@@ -31,6 +31,7 @@ Chunk search returns text that resembles the question. A procedure that mentions
 - FR-GRF-08: A new version, deletion, re-tag or department purge updates the graph; a sweep repairs missed events. Chunks made again for the same version, and a re-tag that failed, count as changes too.
 - FR-GRF-09: The classify call also returns `needs_graph`. When set, the agent asks the graph source before retrieval; retrieval still runs. The flag is offered only to callers with the graph on in a department of theirs. `mentions` links are followed only from the entities the question names.
 - FR-GRF-10: The graph source finds entities named in the question by full-text search, follows up to `GRAPH_MAX_HOPS` (1 or 2) relations with fixed Cypher (each hop has its share of the relation limit), and returns at most `GRAPH_MAX_EVIDENCE` passages, each with the relations it supports.
+- FR-GRF-11 (D-0183, extends FR-CHK-19): All graph jobs and the graph sweep have their own queue (`<main queue>:graph`), apart from parsing and indexing, served by the same worker process with `WORKER_GRAPH_JOBS` jobs at once (default 1). A document is therefore searchable without waiting for graph work; its graph follows when extraction is done. More than one job does not speed up extraction, which stays one run at a time (FR-GRF-03).
 
 ## Non-functional requirements
 - NFR-GRF-01: Graph queries have a `GRAPH_QUERY_TIMEOUT_S` limit and at most `GRAPH_MAX_RELATIONS` relations per question. Looking up titles of document codes has its own limit of 100.
@@ -72,6 +73,7 @@ Switch and status routes are Super Admin only. All Cypher is fixed text with par
 - AC-GRF-07: Re-tag and new version leave only current relations, and a re-tag makes no LLM call.
 - AC-GRF-08: A flagged turn cites graph evidence; an unflagged turn makes no graph call; Neo4j down still answers with `degraded: ["graph"]`.
 - AC-GRF-09: Live with the local model on the loans documents: at least 4 of 5 link questions return the expected document in graph evidence; time per chunk recorded.
+- AC-GRF-10: Unit: every graph job and the graph sweep belong to the graph queue only, and every graph job is sent to it. Integration (real Redis): a parse job and an index job sent while a graph job runs finish before the graph job does.
 
 ## Dependencies
 Specs 004, 008, 009, 013 and 018 (agent `lookup` node). Neo4j is already in Compose; `neo4j` driver is already installed.

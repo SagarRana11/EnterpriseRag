@@ -165,7 +165,8 @@ services:
   #     retries: 5
   #     start_period: 15s
   #   # Docling + RapidOCR + Presidio/spaCy sm: measured peak 1.89 GiB on small fixtures
-  #   # (TD-0023); 4g fits one parse and one index job at once (D-0175, supersedes D-0112).
+  #   # (TD-0023); 4g fits one parse and one index job at once (D-0175, supersedes D-0112);
+  #   # not measured with a graph job beside them (D-0183).
   #   # Raise it with WORKER_PARSE_JOBS.
   #   mem_limit: 4g
 
