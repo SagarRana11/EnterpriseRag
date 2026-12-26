@@ -95,7 +95,6 @@ class AgentService:
                             final = data
                             continue
                         if isinstance(data, TokenEvent):
-                            clock.token()
                             if guard is None:
                                 held.append(data)
                             elif not await release(sentences.feed(data.text)):
@@ -108,7 +107,9 @@ class AgentService:
                             break
                         if gate is None or gate.done():
                             for event in held:
-                                sent = sent or isinstance(event, TokenEvent)
+                                if isinstance(event, TokenEvent):
+                                    clock.token()  # when the reader sees it, not the graph
+                                    sent = True
                                 yield event
                             held.clear()
                 if not blocked and not await release(sentences.flush()):
@@ -132,9 +133,12 @@ class AgentService:
             )
             if not blocked:
                 for event in held:
+                    if isinstance(event, TokenEvent):
+                        clock.token()
                     yield event
             else:
                 # FR-GRD-08: fixed refusal; sentences already shown passed every rail.
+                clock.token()
                 yield TokenEvent(text=("\n\n" if sent else "") + REFUSAL_MESSAGE)
                 final = {**final, "outcome": Outcome.BLOCKED, "answer": REFUSAL_MESSAGE}
                 final["citations"] = []

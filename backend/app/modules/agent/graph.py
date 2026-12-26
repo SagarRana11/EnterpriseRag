@@ -98,7 +98,8 @@ def _passages(state: State) -> list[Hit]:
 
 
 def _recent(turn: TurnInput) -> list[tuple[str, str]]:
-    return [(t.role, t.content) for t in turn.recent]
+    # A turn that failed before any text is stored empty; some LLM APIs refuse such a message.
+    return [(t.role, t.content) for t in turn.recent if t.content.strip()]
 
 
 def _emit(event: StepEvent | TokenEvent | TraceEvent) -> None:
