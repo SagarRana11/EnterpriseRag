@@ -8,7 +8,15 @@ from typing import Any
 
 import anyio
 
-from app.modules.agent.schemas import AgentEvent, StepEvent, TokenEvent, TurnInput
+from app.modules.agent.schemas import (
+    AgentEvent,
+    DoneEvent,
+    Intent,
+    Outcome,
+    StepEvent,
+    TokenEvent,
+    TurnInput,
+)
 from app.modules.auth.schemas import CurrentUser
 from app.modules.conversation.schemas import MessageStatus
 from app.modules.conversation.service import ConversationService
@@ -108,3 +116,36 @@ def test_summary_refresh_runs_after_stream_and_once_per_conversation() -> None:
 
     svc = asyncio.run(main())
     assert svc.finished == 1
+
+
+class DoneAgent:
+    async def run_turn(self, turn: TurnInput) -> AsyncIterator[AgentEvent]:
+        yield TokenEvent(text="नमस्ते")
+        yield DoneEvent(intent=Intent.KNOWLEDGE, outcome=Outcome.ANSWERED, answer="नमस्ते")
+
+
+class SlowSaveService(RecordingService):
+    async def _save(self, user: Any, cid: Any, done: DoneEvent, status: Any) -> uuid.UUID:
+        await anyio.sleep(0.05)
+        self.saved.append((status.value, done.answer))
+        return uuid.uuid4()
+
+
+def test_edge_client_leaving_during_the_save_keeps_the_answer() -> None:
+    svc = SlowSaveService(DoneAgent())
+    chunks: list[str] = []
+
+    async def main() -> None:
+        async with anyio.create_task_group() as tg:
+
+            async def consume() -> None:
+                async for chunk in svc.stream_turn(USER, CID, TURN):
+                    chunks.append(chunk)
+
+            tg.start_soon(consume)
+            await anyio.sleep(0.02)
+            tg.cancel_scope.cancel()
+
+    anyio.run(main)
+    assert svc.saved == [("complete", "नमस्ते")]
+    assert "नमस्ते" in chunks[0]  # not escaped: a trace of such text stays under its size limit

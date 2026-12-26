@@ -59,7 +59,9 @@ class ConversationNotFound(LookupError):
 
 
 def sse(event: str, data: dict[str, object]) -> str:
-    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+    return (
+        f"event: {event}\ndata: {json.dumps(data, ensure_ascii=False, separators=(',', ':'))}\n\n"
+    )
 
 
 def _mem(messages: list[Message]) -> list[MemoryMessage]:
@@ -252,7 +254,9 @@ class ConversationService:
                 logger.warning("agent turn failed error=%s", type(exc).__name__)
                 yield sse("error", {"message": LLM_DOWN_TEXT})
             if done is not None:
-                msg_id = await self._save(user, conversation_id, done, MessageStatus.COMPLETE)
+                # A client leaving now must not lose the finished answer.
+                with anyio.CancelScope(shield=True):
+                    msg_id = await self._save(user, conversation_id, done, MessageStatus.COMPLETE)
                 yield sse("done", {"message_id": str(msg_id)})
         finally:
             if done is None:
