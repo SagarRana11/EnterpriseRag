@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import ColumnElement, Select, delete, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -38,6 +38,12 @@ class ConversationRepository(Protocol):
         since: datetime | None,
         limit: int,
     ) -> list[tuple[Message, Message, Conversation]]: ...
+    async def expired(self, cutoff: datetime, limit: int) -> list[uuid.UUID]: ...
+    async def message_ids(self, conversation_ids: list[uuid.UUID]) -> list[uuid.UUID]: ...
+    async def lock_expired(
+        self, conversation_ids: list[uuid.UUID], cutoff: datetime
+    ) -> list[uuid.UUID]: ...
+    async def delete(self, conversation_ids: list[uuid.UUID]) -> int: ...
     async def commit(self) -> None: ...
 
 
@@ -140,6 +146,54 @@ class SqlConversationRepository:
 
     async def commit(self) -> None:
         await self._session.commit()
+
+    @staticmethod
+    def _unused_since(cutoff: datetime) -> ColumnElement[bool]:
+        # `updated_at` moves only when the summary does, so the messages decide.
+        newer = exists().where(
+            Message.conversation_id == Conversation.id, Message.created_at >= cutoff
+        )
+        return (Conversation.created_at < cutoff) & ~newer
+
+    async def expired(self, cutoff: datetime, limit: int) -> list[uuid.UUID]:
+        """FR-OPS-01: conversations of every tenant with nothing written since `cutoff`."""
+        q = (
+            select(Conversation.id)
+            .where(self._unused_since(cutoff))
+            .order_by(Conversation.created_at, Conversation.id)
+            .limit(limit)
+        )
+        return list(await self._session.scalars(q))
+
+    async def message_ids(self, conversation_ids: list[uuid.UUID]) -> list[uuid.UUID]:
+        q = select(Message.id).where(Message.conversation_id.in_(conversation_ids))
+        return list(await self._session.scalars(q))
+
+    async def lock_expired(
+        self, conversation_ids: list[uuid.UUID], cutoff: datetime
+    ) -> list[uuid.UUID]:
+        """Those still unused. The row lock is the one a new message takes, and the age is
+        read again under it (a second statement: it sees what was committed meanwhile)."""
+        await self._session.execute(
+            select(Conversation.id)
+            .where(Conversation.id.in_(conversation_ids))
+            .order_by(Conversation.id)
+            .with_for_update()
+        )
+        q = select(Conversation.id).where(
+            Conversation.id.in_(conversation_ids), self._unused_since(cutoff)
+        )
+        return list(await self._session.scalars(q))
+
+    async def delete(self, conversation_ids: list[uuid.UUID]) -> int:
+        """Messages go with them (ON DELETE CASCADE)."""
+        gone = await self._session.scalars(
+            delete(Conversation)
+            .where(Conversation.id.in_(conversation_ids))
+            .returning(Conversation.id)
+            .execution_options(synchronize_session=False)
+        )
+        return len(list(gone))
 
     async def assistant_turns(
         self,

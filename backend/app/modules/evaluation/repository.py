@@ -5,7 +5,7 @@ import uuid
 from datetime import datetime
 from typing import Protocol
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.evaluation.models import (
@@ -49,6 +49,7 @@ class EvaluationRepository(Protocol):
     async def online_means(self, since: datetime) -> dict[str, float | None]: ...
     async def get_mark(self, name: str) -> datetime | None: ...
     async def set_mark(self, name: str, mark: datetime) -> None: ...
+    async def forget_messages(self, message_ids: list[uuid.UUID]) -> int: ...
     async def commit(self) -> None: ...
 
 
@@ -182,6 +183,24 @@ class SqlEvaluationRepository:
             return set()
         q = select(OnlineScore.message_id).where(OnlineScore.message_id.in_(message_ids))
         return set(await self._s.scalars(q))
+
+    async def forget_messages(self, message_ids: list[uuid.UUID]) -> int:
+        n = 0
+        for q in (
+            delete(Feedback).where(Feedback.message_id.in_(message_ids)).returning(Feedback.id),
+            delete(OnlineScore)
+            .where(OnlineScore.message_id.in_(message_ids))
+            .returning(OnlineScore.message_id),
+            delete(Draft)
+            .where(
+                Draft.source == "feedback",
+                Draft.source_ref.in_([str(m) for m in message_ids]),
+                Draft.status != "approved",
+            )
+            .returning(Draft.id),
+        ):
+            n += len(list(await self._s.scalars(q)))
+        return n
 
     async def online_means(self, since: datetime) -> dict[str, float | None]:
         q = select(

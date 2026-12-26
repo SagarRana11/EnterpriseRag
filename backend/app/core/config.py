@@ -140,6 +140,8 @@ class Settings(BaseSettings):
     eval_online_sweep_minutes: int = Field(default=15, gt=0)
     eval_synth_model: str | None = None  # unset = eval_judge_model (FR-EVL-16)
     index_sweep_minutes: int = Field(default=5, gt=0)
+    # Days after the last message before a conversation is deleted (FR-OPS-01); 0 = never.
+    conversation_retention_days: int = Field(default=90, ge=0)
 
     # Retrieval core (spec 005, plan "Settings", D-0079, D-0080). Cohere is called over httpx
     # (D-0081); without COHERE_API_KEY searches skip rerank and report it (FR-RET-08).

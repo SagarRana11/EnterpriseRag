@@ -3,11 +3,12 @@
 import asyncio
 import logging
 import signal
+import uuid
 from typing import Any, ClassVar
 
 from arq import ArqRedis, create_pool
 from arq.worker import Worker
-from sqlalchemy.ext.asyncio import async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.ai.embedding import OpenAIEmbedder
 from app.core.ai.llm import build_fast_llm, build_llm
@@ -32,10 +33,13 @@ from app.modules.chunking.jobs import (
     chunking_startup,
 )
 from app.modules.chunking.service import ChunkReader, QdrantIndexSearch, QdrantProvisioner
+from app.modules.conversation.jobs import conversation_cron
 from app.modules.conversation.service import ConversationService
+from app.modules.evaluation import service as evaluation
 from app.modules.evaluation.experiment import build_sink
 from app.modules.evaluation.jobs import EVALUATION_FUNCTIONS, evaluation_cron
 from app.modules.evaluation.judge import build_judge
+from app.modules.evaluation.repository import SqlEvaluationRepository
 from app.modules.evaluation.synth import build_synth_llm
 from app.modules.graphrag.jobs import GRAPH_FUNCTIONS, extract_llm, graph_cron
 from app.modules.graphrag.service import ArqGraphNotifier, open_graph_store
@@ -64,6 +68,18 @@ async def startup(ctx: dict[str, Any]) -> None:
     ctx["collection_provisioner"] = QdrantProvisioner(ctx["chunk_store"])
     _graph_startup(ctx, _settings)
     _evaluation_startup(ctx, _settings)
+    ctx["conversation_retention_days"] = _settings.conversation_retention_days
+    ctx["forget_messages"] = _forget_messages(ctx)
+
+
+def _forget_messages(ctx: dict[str, Any]) -> Any:
+    """FR-OPS-02: what evaluation keeps about messages that retention deletes."""
+
+    async def forget(message_ids: list[uuid.UUID]) -> int:
+        async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+            return await evaluation.forget_messages(SqlEvaluationRepository(session), message_ids)
+
+    return forget
 
 
 def _graph_startup(ctx: dict[str, Any], settings: Settings) -> None:
@@ -174,6 +190,7 @@ class WorkerSettings:
         *INGEST_CRON,
         *graph_cron(_settings),
         *evaluation_cron(_settings),
+        *conversation_cron(_settings),
     ]
     max_jobs = _settings.worker_parse_jobs
     redis_settings = redis_settings(_settings)
@@ -230,9 +247,11 @@ async def run_worker(pool: ArqRedis, *, burst: bool = False) -> None:
         finally:
             await _stop(workers, loops)
     finally:
-        for w in workers:
-            await pool.delete(w.health_check_key)
-        await shutdown(ctx)
+        try:
+            for w in workers:
+                await pool.delete(w.health_check_key)
+        finally:  # also when Redis is gone
+            await shutdown(ctx)
 
 
 async def main() -> None:

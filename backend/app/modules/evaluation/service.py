@@ -533,3 +533,16 @@ async def decide_draft(
     await repo.commit()
     log.info("eval_draft_approved", extra={"draft": str(draft.id), "version": out.version})
     return draft_out(draft)
+
+
+# --- Retention (spec 020) ----------------------------------------------------------------------
+async def forget_messages(repo: EvaluationRepository, message_ids: list[uuid.UUID]) -> int:
+    """FR-OPS-02: ratings, online scores and undecided or rejected feedback drafts go with the
+    messages they are about. An approved draft is a test question a Super Admin chose to keep."""
+    if not message_ids:
+        return 0
+    n = 0
+    for i in range(0, len(message_ids), 5000):  # a Postgres statement takes 32767 parameters
+        n += await repo.forget_messages(message_ids[i : i + 5000])
+    await repo.commit()
+    return n

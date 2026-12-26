@@ -86,6 +86,9 @@ class FakeEvalRepo:
         result.id = result.id or uuid.uuid4()
         rows.append(result)
 
+    async def forget_messages(self, message_ids: list[uuid.UUID]) -> int:
+        raise NotImplementedError  # retention is tested on real Postgres (spec 020)
+
     async def commit(self) -> None:
         self.commits += 1
 
