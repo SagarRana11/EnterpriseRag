@@ -14,17 +14,19 @@ from app.modules.tables.schemas import ColumnType, TableColumn
 Cell = str | float | int | None
 
 # Bump when extraction changes; the sweep then stores every document's tables again.
-EXTRACTOR_VERSION = 1
+EXTRACTOR_VERSION = 2
 
 _PIPE = re.compile(r"(?<!\\)\|")
 _RULE = re.compile(r"^[\s|:-]*-[\s|:-]*$")
 _EMPTY = {"", "-", "--", "–", "—", "na", "n/a", "n.a.", "nil"}
-_TOTAL = re.compile(r"^(grand\s+|sub[\s-]?)?totals?\s*:?$", re.I)
+_TOTAL = re.compile(r"^\**(grand\s+|sub[\s-]?)?totals?\s*(\([^)]*\))?\s*:?\**$", re.I)
 _NUMBER = re.compile(
     r"^(?P<neg>\()?\s*(?P<cur>₹|rs\.?|inr|usd|eur|gbp|\$|€|£)?\s*"
     r"(?P<num>[+-]?(?:\d{1,3}(?:,\d{2,3})*,\d{3}|\d+)(?:\.\d+)?)\s*(?P<pct>%)?\s*(?(neg)\))$",
     re.I,
 )
+_PLACEHOLDER = re.compile(r"^(tbd|tba|pending|free|waived|not applicable)$", re.I)
+_CONTINUED = re.compile(r"[\s(\[-]*(continued|contd\.?|cont\.?)[)\]]*\s*$", re.I)
 _YEAR = re.compile(r"^(19|20)\d\d$")
 _LEADING_ZERO = re.compile(r"^0\d")
 _DATE_FORMATS = ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d %b %Y", "%d %B %Y", "%d-%b-%Y", "%d-%b-%y")
@@ -32,6 +34,7 @@ _CAPTION_WORDS = 40
 _SAMPLES_ALL = 15  # up to this many distinct values are all shown to the LLM
 _SAMPLES_SOME = 4
 _SAMPLE_CHARS = 60
+_NUMBER_CHARS = 40  # longer digit strings are no amounts
 
 
 @dataclass
@@ -62,8 +65,9 @@ class _Raw:
 
 def parse_number(text: str) -> tuple[float | int, str] | None:
     """(value, unit) of a cell such as `INR 25,000`, `45%` or `(1,200.50)`; None otherwise."""
-    m = _NUMBER.match(text.strip())
-    if m is None:
+    text = text.strip()
+    m = _NUMBER.match(text) if len(text) <= _NUMBER_CHARS else None
+    if m is None or (m["neg"] and m["num"][0] in "+-"):  # `(-5)`: which sign is meant?
         return None
     raw = m["num"].replace(",", "")
     value: float | int = float(raw) if "." in raw else int(raw)
@@ -110,19 +114,30 @@ def extract_tables(doc: ParsedDocument, max_rows: int) -> Extraction:
     prev: ParsedElement | None = None
     title: list[str] = []  # a one-cell table just above: the title row of a sheet
     joinable = False  # the previous element was a table that was kept
+    gap = False  # only empty or one-cell tables since that table
     for el in doc.elements:
         if el.kind != "table":
-            joinable = False
+            joinable = gap = False
             if el.kind == "heading":
                 title = []
             prev = el
             continue
         grid = parse_markdown(el.text)
         only = {c for row in grid for c in row if c}
-        if len(only) == 1 and not (joinable and parse_number(next(iter(only)))):
-            title, prev, joinable = [*title, *only], el, False
+        if len(only) == 1 and not ((joinable or gap) and parse_number(next(iter(only)))):
+            title, prev, gap = [*title, *only], el, joinable or gap
+            joinable = False
             continue
         rows = [r for r in grid if any(r)]
+        if not rows and (joinable or gap):
+            skipped, prev, joinable, gap = skipped + 1, el, False, True
+            continue
+        if gap and raws[-1].section == list(el.section) and _goes_on(raws[-1], rows, title):
+            # The rest of the table above, after a group row or an empty table.
+            raws[-1].broken = True
+            title, prev = [], el
+            continue
+        gap = False
         # FR-TSQ-06: a page break repeats the header of the same table, or drops it.
         last = raws[-1] if joinable and raws[-1].section == list(el.section) else None
         if last and rows and (part := _next_part(last, rows)):
@@ -133,8 +148,10 @@ def extract_tables(doc: ParsedDocument, max_rows: int) -> Extraction:
             continue
         raw = _raw(el, grid)
         if raw is None:
-            skipped += 1
-            title, prev, joinable = [], el, False
+            # Kept as unreadable, so that a part of it that follows is not stored alone.
+            head = next((r for r in rows if len({c for c in r if c}) > 1), rows[0] if rows else [])
+            raws.append(_Raw([], list(el.section), el.page, head, rows, broken=True))
+            title, prev, joinable = [], el, bool(rows)
             continue
         raw.caption = [*title, *_lead_in(prev, el), *raw.caption]
         raws.append(raw)
@@ -142,7 +159,8 @@ def extract_tables(doc: ParsedDocument, max_rows: int) -> Extraction:
     tables = []
     for raw in raws:
         # Fewer than 2 rows is no table; a partly stored one would give wrong totals.
-        if raw.broken or len(raw.rows) < 2 or len(raw.rows) > max_rows:
+        records = sum(not _is_total(r) for r in raw.rows)
+        if raw.broken or records < 2 or len(raw.rows) > max_rows:
             skipped += 1
             continue
         tables.append(_typed(raw))
@@ -155,15 +173,10 @@ def _next_part(last: _Raw, rows: list[list[str]]) -> Literal["header", "data", "
     stored, because a total over a part of a table is wrong and looks exact."""
     width = len(last.header)
     if all(len(r) != width for r in rows):
-        return None
-    if rows[0] == last.header:
+        return None if _separate(last, rows) else "unclear"
+    if _same(rows[0], last.header):
         return "header"
-    typed = [
-        (i, kind)
-        for i in range(width)
-        if (kind := _column_type([r[i] for r in last.rows if len(r) == width])[0])
-        != ColumnType.TEXT
-    ]
+    typed = _typed_columns([r for r in last.rows if len(r) == width])
     if not typed or len(rows[0]) != width:
         return "unclear"
     values = [rows[0][i] for i, _ in typed]
@@ -172,21 +185,81 @@ def _next_part(last: _Raw, rows: list[list[str]]) -> Literal["header", "data", "
     if len({c for c in rows[0] if c}) == 1 and not known:
         # A title row, when a header follows; otherwise a group row inside the same table.
         rest = [r for r in rows if len({c for c in r if c}) > 1]
-        titled = rest and (rest[0] == last.header or _names_columns(rest[0], typed))
-        return None if titled else "unclear"
-    if _names_columns(rows[0], typed) or (known and values == above):
-        return None
+        # A title is written over the whole width; `North zone | | ` can be a group row.
+        titled = all(rows[0]) and _own_title(last, rows[0][0])
+        headed = rest and (_same(rest[0], last.header) or _is_header(rest[0], typed))
+        return None if titled and headed else "unclear"
+    if [v.casefold() for v in values] == [a.casefold() for a in above]:
+        return None  # the same column names again under another first column
+    if _names_columns(rows[0], typed):
+        # `Code | Limit` or `Agra | Pending`: words over numbers can be a header or a row.
+        return "unclear"
     if not known:
         return "data" if any(values) and all(is_empty(v) for v in values) else "unclear"
     if any(parse_number(h) for h in above):  # numbers can be a header here
         if not all(_YEAR.match(h) for h in above if parse_number(h)):
             return "unclear"
-        return None if all(_YEAR.match(v) for v in known) else "data"
+        # `Agra | 1950 | 2010`: other years, or amounts?
+        return "unclear" if all(_YEAR.match(v) for v in known) else "data"
     # Years over an amount column could be a header; in a column of years they are data.
     in_column = [r[i] for i, _ in typed for r in last.rows if len(r) == width and r[i]]
     if all(_YEAR.match(v) for v in known) and not any(_YEAR.match(c) for c in in_column):
         return "unclear"
     return "data"
+
+
+def _same(row: Sequence[str], header: Sequence[str]) -> bool:
+    return [c.casefold() for c in row] == [c.casefold() for c in header]
+
+
+def _own_title(last: _Raw, title: str) -> bool:
+    """Not the title of the table above, repeated on the next page."""
+    name = _CONTINUED.sub("", title).casefold()
+    return all(_CONTINUED.sub("", c).casefold() != name for c in last.caption)
+
+
+def _goes_on(last: _Raw, rows: list[list[str]], title: list[str]) -> bool:
+    """After a gap: the rows belong to `last`, or nobody can tell."""
+    titled = bool(title) and all(_own_title(last, t) for t in title)
+    if titled and (_same(rows[0], last.header) or not _typed_columns(last.rows)):
+        return False  # a title of its own makes it a separate table (FR-TSQ-06)
+    return _next_part(last, rows) is not None
+
+
+def _separate(last: _Raw, rows: list[list[str]]) -> bool:
+    """A part of another width is another table when it has a title and a header of its own, or
+    no number or date at all below a table that has them."""
+    rest = [r for r in rows if len({c for c in r if c}) > 1]
+    if not rest or any(len(r) != len(rest[0]) for r in rest):
+        return False
+    typed = _typed_columns(rest[1:])
+    if typed:
+        titled = len(rest) < len(rows) and all(rows[0]) and _own_title(last, rows[0][0])
+        return titled and _is_header(rest[0], typed)
+    plain = not any(parse_number(c) or parse_date(c) for r in rest for c in r)
+    return plain and bool(_typed_columns(last.rows))
+
+
+def _typed_columns(rows: Sequence[Sequence[str]]) -> list[tuple[int, ColumnType]]:
+    if not rows:
+        return []
+    width = len(rows[0])
+    kinds = [_column_type([r[i] for r in rows if len(r) == width])[0] for i in range(width)]
+    return [(i, kind) for i, kind in enumerate(kinds) if kind != ColumnType.TEXT]
+
+
+def _is_data(first: Sequence[str], body: Sequence[Sequence[str]]) -> bool:
+    """The first row is no header: a value stands over values of its own type. Years are
+    allowed over amounts."""
+    for i, kind in _typed_columns([r for r in body if not _is_total(r)]):
+        if is_empty(first[i]) or _PLACEHOLDER.match(first[i]):
+            return True
+        if not _parses(first[i], kind):
+            continue
+        years = all(_YEAR.match(r[i]) for r in body if not is_empty(r[i]))
+        if not _YEAR.match(first[i]) or kind == ColumnType.DATE or years:
+            return True
+    return False
 
 
 def _parses(cell: str, kind: ColumnType) -> bool:
@@ -201,6 +274,13 @@ def _names_columns(row: Sequence[str], typed: Sequence[tuple[int, ColumnType]]) 
     )
 
 
+def _is_header(row: Sequence[str], typed: Sequence[tuple[int, ColumnType]]) -> bool:
+    """Names, and no remark such as `Pending` or `300 approx` in place of a value."""
+    return _names_columns(row, typed) and not any(
+        _PLACEHOLDER.match(row[i]) or re.match(r"\W*\d", row[i]) for i, _ in typed
+    )
+
+
 def _lead_in(prev: ParsedElement | None, table: ParsedElement) -> list[str]:
     if prev is None or prev.kind != "text" or prev.section != table.section:
         return []
@@ -212,7 +292,7 @@ def _raw(el: ParsedElement, grid: list[list[str]]) -> _Raw | None:
     """FR-TSQ-02: skip title rows, then take the header; None when there is no clean one."""
     rows = [r for r in grid if any(r)]
     caption: list[str] = []
-    while rows and len({c for c in rows[0] if c}) == 1:
+    while rows and rows[0][0] and len({c for c in rows[0] if c}) == 1:
         caption.append(next(c for c in rows[0] if c))
         rows = rows[1:]
     if not rows:
@@ -224,6 +304,8 @@ def _raw(el: ParsedElement, grid: list[list[str]]) -> _Raw | None:
     body = [r for r in rows[1:] if len(r) == len(header)]
     if len(body) != len(rows) - 1:
         return None  # ragged rows: cells may sit under the wrong header
+    if _is_data(header, body):
+        return None
     return _Raw(caption, list(el.section), el.page, header, body)
 
 
@@ -245,7 +327,8 @@ def _typed(raw: _Raw) -> ExtractedTable:
                 type=kind,
                 unit=unit,
                 distinct=len(distinct),
-                samples=[d[:_SAMPLE_CHARS] for d in distinct[:keep]],
+                # A cut value would match no row, so long ones are not offered.
+                samples=[d for d in distinct if len(d) <= _SAMPLE_CHARS][:keep],
             )
         )
         converted.append(values)

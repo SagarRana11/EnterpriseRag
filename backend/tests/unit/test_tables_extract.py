@@ -143,16 +143,21 @@ def test_fr_tsq_06_a_continuation_without_its_header_is_joined() -> None:
         (t,) = extract_tables(doc(("table", BRANCHES), ("table", md(first))), 100).tables
         assert len(t.rows) == 3
     other = md(["Code", "Name", "Limit"], ["x", "y", "3"], ["z", "w", "4"])
-    assert len(extract_tables(doc(("table", BRANCHES), ("table", other)), 100).tables) == 2
+    assert extract_tables(doc(("table", BRANCHES), ("table", other)), 100).tables == []
+    apart = doc(("table", BRANCHES), ("text", "Limits:"), ("table", other))
+    assert len(extract_tables(apart, 100).tables) == 2
 
 
 def test_fr_tsq_06_year_columns_do_not_join_two_tables() -> None:
     def years(name: str, a: str, b: str) -> str:
         return md([name, a, b], ["x", "1", "2"], ["y", "3", "4"])
 
-    for second in (years("Product", "2023", "2024"), years("Product", "2024", "2025")):
-        out = extract_tables(doc(("table", years("Metric", "2023", "2024")), ("table", second)), 9)
-        assert [len(t.rows) for t in out.tables] == [2, 2]
+    first = ("table", years("Metric", "2023", "2024"))
+    out = extract_tables(doc(first, ("table", years("Product", "2023", "2024"))), 9)
+    assert [len(t.rows) for t in out.tables] == [2, 2]
+    # Other years could be amounts: `Agra | 1950 | 2010`.
+    out = extract_tables(doc(first, ("table", years("Product", "2024", "2025"))), 9)
+    assert (out.tables, out.skipped) == ([], 1)
     # A year over an amount column, below a header in words: data or a header, nobody can tell.
     out = extract_tables(
         doc(
@@ -290,3 +295,108 @@ def test_fr_tsq_06_a_title_and_a_header_start_another_table() -> None:
     )
     out = extract_tables(doc(("table", BRANCHES), ("table", other)), 100).tables
     assert [(t.caption, len(t.rows)) for t in out] == [("", 2), ("Loans", 2)]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["Pune", "West", "500"], ["Delhi", "North", "700"], ["Goa", "West", "300"]],
+        [["Sanctioned limit", "500"], ["Outstanding", "300"], ["Overdue", "20"]],
+        [["A", "2026-01-01"], ["B", "2026-01-02"], ["C", "2026-01-03"]],
+        [["Opened", "1999"], ["Closed", "2003"], ["Merged", "2010"]],
+        [["Ann", "TBD"], ["Bob", "200"], ["Cy", "300"]],
+    ],
+)
+def test_fr_tsq_02_a_first_row_of_values_is_no_header(rows: list[list[str]]) -> None:
+    out = extract_tables(doc(("table", md(*rows))), 100)
+    assert (out.tables, out.skipped) == ([], 1)
+
+
+CITIES = md(["City", "Region", "Amount"], ["Pune", "West", "500"], ["Goa", "West", "300"])
+EMPTY = "|  |  |  |\n|---|---|---|\n|  |  |  |"
+MORE = md(["Agra", "North", "100"], ["Kochi", "South", "200"], ["Surat", "West", "50"])
+
+
+@pytest.mark.parametrize(
+    "rest",
+    [
+        [md(["West", "", ""]), MORE],  # a group row that became its own table
+        [EMPTY, MORE],
+        [EMPTY, md(["West", "", ""]), MORE],
+        [md(["Agra", "100"], ["Kochi", "200"], ["X", "5"])],  # a lost column
+        # A word over numbers: a header, or a row whose amount is not known yet.
+        [md(["Agra", "North", "Pending"], ["Surat", "West", "400"], ["Kochi", "South", "5"])],
+        [md(["Agra", "North", "300 approx"], ["Surat", "West", "400"])],
+        [
+            md(["West", "", ""]),
+            md(["Agra", "North", "TBD"], ["Surat", "West", "4"], ["K", "S", "5"]),
+        ],
+        [md(["Agra", "Pending"], ["Kochi", "200"], ["X", "5"])],
+        [md(["North zone", "", ""], ["Agra", "North", "Pending"], ["Kochi", "South", "200"])],
+        [md(["North zone"] * 3, ["Agra", "North", "Pending"], ["Kochi", "South", "200"])],
+        [EMPTY, md(["", "", "500"])],
+    ],
+)
+def test_fr_tsq_06_a_table_whose_rest_is_apart_is_not_stored(rest: list[str]) -> None:
+    out = extract_tables(doc(("table", CITIES), *(("table", r) for r in rest)), 100)
+    assert out.tables == []
+
+
+def test_fr_tsq_06_the_rest_of_an_unreadable_table_is_not_stored() -> None:
+    two_level = md(
+        ["Region", "2024", "2024"],
+        ["Name", "Budget", "Actual"],
+        ["Ann", "1", "2"],
+        ["Bob", "3", "4"],
+    )
+    rest = md(["Name", "Budget", "Actual"], ["Cy", "5", "6"], ["Di", "7", "8"])
+    out = extract_tables(doc(("table", two_level), ("table", rest)), 100)
+    assert (out.tables, out.skipped) == ([], 1)
+    apart = extract_tables(doc(("table", two_level), ("text", "Next year"), ("table", rest)), 100)
+    assert len(apart.tables) == 1
+
+
+def test_fr_tsq_06_other_tables_after_a_gap_or_of_another_width_are_kept() -> None:
+    words = md(["Term", "Meaning"], ["EDD", "Enhanced"], ["CDD", "Standard"])
+    title = md(["FY2024"])
+    titled = md(["Limits", "Limits"], ["Code", "Limit"], ["x", "3"], ["y", "4"])
+    for second in ([titled], [words], [title, CITIES], [EMPTY, titled], [title, words]):
+        out = extract_tables(doc(("table", CITIES), *(("table", t) for t in second)), 100)
+        assert len(out.tables) == 2, second
+    both = extract_tables(doc(("table", words), ("table", title), ("table", words)), 100).tables
+    assert [t.caption for t in both] == ["", "FY2024"]
+    upper = md(["CITY", "REGION", "AMOUNT"], ["Agra", "North", "100"])
+    (joined,) = extract_tables(doc(("table", CITIES), ("table", upper)), 100).tables
+    assert len(joined.rows) == 3
+
+
+def test_fr_tsq_05_totals_are_not_data_rows() -> None:
+    one = md(["Product", "Amount"], ["Home", "5"], ["**Total (INR)**", "5"])
+    out = extract_tables(doc(("table", one)), 100)
+    assert (out.tables, out.skipped) == ([], 1)
+
+
+def test_fr_tsq_04_a_very_long_number_is_text() -> None:
+    assert parse_number("9" * 5000) is None
+
+
+def test_fr_tsq_09_long_values_are_not_offered_cut() -> None:
+    t = md(["Rule", "Note"], ["a", "x" * 61], ["b", "short"])
+    (out,) = extract_tables(doc(("table", t)), 100).tables
+    assert (out.columns[1].samples, out.columns[1].distinct) == (["short"], 2)
+
+
+@pytest.mark.parametrize("again", ["Loans FY24", "Loans FY24 (continued)"])
+def test_fr_tsq_06_a_title_repeated_on_the_next_page_is_not_a_title_of_its_own(again: str) -> None:
+    head = ["City", "Region", "Amount"]
+    first = md(["Loans FY24"] * 3, head, ["Pune", "West", "500"], ["Goa", "West", "300"])
+    more = [head, ["Agra", "North", "100"], ["Kochi", "South", "200"]]
+    for rest in ([md([again] * 3, *more)], [md([again]), md(*more)]):
+        out = extract_tables(doc(("table", first), *(("table", r) for r in rest)), 100)
+        assert out.tables == []
+
+
+def test_fr_tsq_02_a_column_without_a_name_is_not_a_title() -> None:
+    out = extract_tables(doc(("table", md(["", "Headcount"], ["Pune", "19"], ["Goa", "7"]))), 9)
+    assert (out.tables, out.skipped) == ([], 1)
+    assert parse_number("(-5)") is None

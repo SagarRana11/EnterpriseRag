@@ -9,7 +9,7 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Seams: `extract_tables` (pure: catches header, type, total errors; misses storage); index job on real Postgres (catches version swap, delete; misses LLM)
   - Output: modules/tables, ingestion/formulas.py, alembic 0015, tests
   - Verify: make verify && make verify-integration
-  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_tables_extract, test_tables_live, test_evidence_e2e_live (register gives 3 tables of 4, 20 and 30 rows). Evaluator round 3 FAIL (table parts joined or kept wrongly, empty table crash); fixed after it with tests, not evaluated again: owner decision open (workflow step 5).
+  - Evidence: 2026-12-24, uncommitted. Unit 1009 passed, ruff and mypy pass. test_tables_extract, test_tables_live, test_evidence_e2e_live (register gives 3 tables of 4, 20 and 30 rows). Evaluator round 3 FAIL (table parts joined or kept wrongly, empty table crash); fixed after it with tests, not evaluated again: owner decision open (workflow step 5). 2026-12-24: three more Evaluator rounds, each FAIL on ways to store part of a split table; all findings fixed with tests afterwards (95 unit tests of the tables module pass; the 63 tables of the dev documents are unchanged). No Evaluator PASS: owner decides.
 - [~] Tables/parent-child/002 Parent-child chunks and retrieval collapse; default by measurement
   - Covers: FR-TSQ-13, FR-TSQ-14, FR-TSQ-15, AC-TSQ-07, AC-TSQ-10
   - Depends on: -
