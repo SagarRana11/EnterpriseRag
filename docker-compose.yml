@@ -299,6 +299,35 @@ services:
     # Measured 2026-12-07: ~1.01 GiB resident with signatures loaded; headroom for growth.
     mem_limit: 1536m
 
+  backup:
+    # Spec 020: daily backup of the app's schema and the stored documents to BACKUP_DIR.
+    # Same image as postgres, so pg_dump always matches the server.
+    image: postgres:18.6-alpine3.24
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    command: ["loop"]
+    init: true
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-rag}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-rag}
+      S3_BUCKET: ${S3_BUCKET:-documents}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - minio-data:/minio:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      # Unhealthy when the newest backup is older than 26 h (FR-OPS-07).
+      test: ["CMD", "/bin/sh", "/backup.sh", "check"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    mem_limit: 256m
+
   ollama:
     # D-0075: local dense embeddings (Qwen3-Embedding-0.6B, 1024-dim), OpenAI-compatible API at
     # /v1. Optional (profile `ollama`, for CI/Linux): on a Mac the native Ollama app serves it

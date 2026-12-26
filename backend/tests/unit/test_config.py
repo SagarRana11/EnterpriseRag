@@ -123,6 +123,8 @@ def test_ac_fnd_03_env_example_lists_every_field() -> None:
         "LOKI_PORT",
         "OTEL_HTTP_PORT",
         "GRAFANA_ADMIN_PASSWORD",
+        "BACKUP_DIR",
+        "BACKUP_KEEP_DAYS",
     }
     assert keys - compose_only == {name.upper() for name in Settings.model_fields}
 

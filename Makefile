@@ -1,12 +1,12 @@
 BASE ?= HEAD
 
-.PHONY: infra api worker up observability monitoring obs-down down verify verify-integration check-backend check-frontend check-docs check-trace check-links check-append-only check-boundaries check-compose
+.PHONY: infra api worker up observability monitoring backup restore obs-down down verify verify-integration check-backend check-frontend check-docs check-trace check-links check-append-only check-boundaries check-compose
 
 ENV_FILE ?= ../.env
-INFRA_SERVICES := postgres redis qdrant neo4j minio clamav
+INFRA_SERVICES := postgres redis qdrant neo4j minio clamav backup
 
 # --- Local dev: three commands, three terminals (docs/getting-started.md) ---
-infra:          ## backing containers (Postgres, Redis, Qdrant, Neo4j, MinIO, ClamAV)
+infra:          ## backing containers (Postgres, Redis, Qdrant, Neo4j, MinIO, ClamAV, daily backup)
 	docker compose up -d --wait $(INFRA_SERVICES)
 
 api:            ## migrate, then run the API on the host with reload
@@ -24,6 +24,12 @@ observability:  ## Langfuse (heavy, opt-in)
 
 monitoring:     ## Prometheus, Grafana, Loki, cAdvisor, OTel collector (opt-in)
 	docker compose --profile monitoring up -d --wait
+
+backup:         ## one backup now (spec 020)
+	docker compose run --rm backup once
+
+restore:        ## replace all data with a backup: make restore STAMP=<name> (asks first)
+	./scripts/restore.sh "$(STAMP)"
 
 down:           ## stop all containers, all profiles (data kept)
 	docker compose --profile observability --profile monitoring --profile ollama down
