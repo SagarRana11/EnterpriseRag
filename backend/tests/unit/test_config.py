@@ -127,6 +127,16 @@ def test_ac_fnd_03_env_example_lists_every_field() -> None:
     assert keys - compose_only == {name.upper() for name in Settings.model_fields}
 
 
+def test_ac_fnd_03_env_example_starts_the_app(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A copied `.env.example`, blanks included, has to load."""
+    text = (ROOT / ".env.example").read_text()
+    lines = re.findall(r"^([A-Z][A-Z0-9_]*)=(.*)$", text, re.M)
+    _set_env(monkeypatch, {k: re.sub(r"\s+#.*$", "", v) for k, v in lines} | VALID)
+    assert load_settings().agent_min_chunk_score == 0.4  # D-0167
+    monkeypatch.delenv("AGENT_MIN_CHUNK_SCORE")
+    assert load_settings().agent_min_chunk_score == 0.4
+
+
 def test_ac_fnd_11_env_is_git_ignored() -> None:
     result = subprocess.run(  # noqa: S603
         ["git", "-c", "core.excludesFile=/dev/null", "check-ignore", "-q", ".env"],  # noqa: S607

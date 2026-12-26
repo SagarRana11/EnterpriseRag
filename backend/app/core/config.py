@@ -227,7 +227,7 @@ class Settings(BaseSettings):
     # D-0111: evidence check by rerank score per sub-question (no LLM call); starting value.
     agent_judge_min_score: float = Field(default=0.3, ge=0, le=1)
     # D-0167: passages with a lower rerank score are not sent to the answer LLM; 0 = off.
-    agent_min_chunk_score: float = Field(default=0.3, ge=0, le=1)
+    agent_min_chunk_score: float = Field(default=0.4, ge=0, le=1)
 
     @property
     def gdrive_enabled(self) -> bool:
@@ -253,6 +253,8 @@ class Settings(BaseSettings):
         "llm_anthropic_effort",
         "cohere_api_key",
         "graph_extract_model",
+        "chunk_context_num_ctx",
+        "chunk_context_timeout_s",
         mode="before",
     )
     @classmethod
