@@ -1,13 +1,52 @@
-"""Streaming filter for the answer (D-0101): removes `[n]` / `[n, m]` citation markers and
-withholds the hidden outcome tail, even when a marker or the sentinel is split across tokens."""
+"""Streaming filter for the answer (D-0101): removes `[n]` / `[n, m]` citation markers, puts a noun
+where a marker was used as one, and withholds the hidden outcome tail, even when a marker or the
+sentinel is split across tokens."""
 
 import re
 
 from app.modules.agent.prompts import OUTCOME_SENTINEL
 
 # [1], [1, 2], [1-3], [1–3], [^1], [Source 1]
-_MARKER = re.compile(r"\s?\[\s*(?:\^|source\s*)?\d+(?:\s*[-,–]\s*\d+)*\s*\]", re.IGNORECASE)
-_CITED = re.compile(r"\[\s*(?:\^|source\s*)?(\d+(?:\s*[-,–]\s*\d+)*)\s*\]", re.IGNORECASE)
+_NUMBERS = r"\d+(?:\s*[-,–]\s*\d+)*"
+_MARK = rf"\[\s*(?:\^|source\s*)?{_NUMBERS}\s*\]"
+_MARKER = re.compile(rf"\s?{_MARK}", re.IGNORECASE)
+_CITED = re.compile(rf"\[\s*(?:\^|source\s*)?({_NUMBERS})\s*\]", re.IGNORECASE)
+
+# FR-AGT-06: "According to [1], ..." needs a noun once the marker is gone.
+_NOUN = "the documents"
+_LEAD = (
+    r"\b(?:according\s+to|based\s+(?:up)?on|per|(?:stated|noted|described|outlined|mentioned|shown"
+    r"|defined|specified|given|listed|explained|indicated|detailed|provided|seen|found|discussed"
+    r"|set\s+(?:out|forth))\s+(?:in|by))\s+"
+)
+_KIND = r"(?:context\s+)?(?:passage|source|document)s?\s+"
+_AND = r"\s*(?:,\s*)?(?:(?:&|and|or)\s*)?"
+_AS_NOUN = re.compile(
+    # A name after the marker is the noun already: "According to [1] Credit Policy".
+    rf"({_LEAD})(?:{_KIND})?{_MARK}(?:{_AND}{_MARK})*"
+    r"(?!\s*\[)(?![ \t]+(?:(?-i:[A-Z])|[\d\"“'‘*_]|(?:section|clause|page|chapter)\b))",
+    re.IGNORECASE,
+)
+_UNDECIDED = re.compile(
+    rf"({_LEAD})(?:[a-z]*|context\s+[a-z]*|{_KIND})(?:{_MARK}{_AND})*(?:{_MARK}\s+[a-z]*|a|an|o|\[[^\]]*)?$",
+    re.IGNORECASE,
+)
+
+
+# "what the rate is based on [1]" is a finished clause with an ordinary citation.
+_WHAT_CLAUSE = re.compile(r"\bwhat\b[^.!?,\n]*$", re.IGNORECASE)
+
+
+def _name_source(m: re.Match[str]) -> str:
+    based = m[1].casefold().startswith("based")
+    clause = based and _WHAT_CLAUSE.search(m.string, max(0, m.start() - 200), m.start())
+    return m[0] if clause else f"{m[1]}{_NOUN}"
+
+
+def _strip_markers(text: str) -> str:
+    return _MARKER.sub("", _AS_NOUN.sub(_name_source, text))
+
+
 _OUTCOME = re.compile(re.escape(OUTCOME_SENTINEL) + r"\s*([a-z_]+)")
 
 
@@ -33,9 +72,11 @@ class AnswerFilter:
             open_br = text.rfind("[")
             if open_br >= 0 and "]" not in text[open_br:]:
                 hold = min(hold, open_br - (1 if open_br > 0 and text[open_br - 1] == " " else 0))
+            if pending := _UNDECIDED.search(text):
+                hold = min(hold, pending.end(1))
             # Trailing whitespace waits: it may precede the hidden tail.
             text = text[:hold].rstrip()
-        return _MARKER.sub("", text)
+        return _strip_markers(text)
 
     def feed(self, piece: str) -> str:
         if self._stopped:

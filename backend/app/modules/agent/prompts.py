@@ -139,7 +139,8 @@ SMALL_TALK_SYSTEM = (
 ANSWER_SYSTEM = (
     "You answer questions using only the numbered context passages below. Rules:\n"
     "1. Use only facts from the context; never add general knowledge.\n"
-    "2. After each sentence that uses a passage, cite it as [n] with its number.\n"
+    "2. After each sentence that uses a passage, cite it as [n] with its number. "
+    "Never use [n] as a word in the sentence: do not write 'According to [1]'.\n"
     "3. If the context answers only part of the question, answer that part, then state "
     "clearly what could not be found, then ask one clarifying question.\n"
     "4. If passages disagree, name each source by its title and what it says, then give your "
