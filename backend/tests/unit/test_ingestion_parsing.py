@@ -530,3 +530,18 @@ async def test_d_0138_table_caption_is_text_before_table_not_inside_it() -> None
     i = next(i for i, (k, _) in enumerate(kinds) if k == "table")
     assert kinds[i - 1] == ("text", "Table 2: Alert thresholds")
     assert kinds[i][1].startswith("| Rule")
+
+
+@sync
+async def test_td_0085_text_inside_nested_layout_tables_is_kept() -> None:
+    html = (
+        b"<html><body><table><tr><td><table><tr><td><table><tr><td>"
+        b"<h2>Chapter VI</h2><p>Updation is done once in every two years.</p>"
+        b"<table><tr><th>Bank</th><th>Fee</th></tr><tr><td>Alpha</td><td>25</td></tr></table>"
+        b"<p>This closes the chapter.</p>"
+        b"</td></tr></table></td></tr></table></td></tr></table></body></html>"
+    )
+    doc = await parser.parse(html, "nested.html")
+    assert "once in every two years" in doc.text and "closes the chapter" in doc.text
+    (table,) = [e for e in doc.elements if e.kind == "table"]
+    assert "Alpha" in table.text and "25" in table.text

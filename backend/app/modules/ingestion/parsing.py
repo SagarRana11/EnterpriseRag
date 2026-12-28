@@ -719,6 +719,28 @@ def _with_formula_values(data: bytes) -> bytes:
         return data
 
 
+def _without_layout_tables(data: bytes) -> bytes:
+    """TD-0085: Docling drops the text of tables that only lay out a page. A table that holds
+    another table is one of those; its cells become blocks, the inner data tables stay."""
+    from bs4 import BeautifulSoup
+
+    if data.lower().count(b"<table") < 2:
+        return data
+    soup = BeautifulSoup(data, "lxml")
+    layout = [t for t in soup.find_all("table") if t.find("table") is not None]
+    if not layout:
+        return data
+    # Collected first: renaming a table changes which table its parts belong to.
+    parts = [
+        part
+        for part in soup.find_all(["thead", "tbody", "tfoot", "tr", "td", "th", "caption"])
+        if any(part.find_parent("table") is t for t in layout)
+    ]
+    for tag in [*layout, *parts]:
+        tag.name = "div"
+    return soup.encode("utf-8")
+
+
 class DoclingParser:
     """Converter (models) loads once per process on first use; conversion runs in a thread so
     the worker event loop stays free."""
@@ -751,6 +773,8 @@ class DoclingParser:
         converter = self._get()
         if filename.lower().endswith(".xlsx"):
             data = _with_formula_values(data)
+        elif filename.lower().endswith((".html", ".htm")):
+            data = _without_layout_tables(data)
         try:
             with (
                 tracing.step(
