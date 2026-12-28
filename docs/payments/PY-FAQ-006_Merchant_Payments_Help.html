@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Merchant payments help | Meridora</title>
+<style>body{font-family:Arial}nav,footer{background:#123c5a;color:#fff;padding:10px}.old{display:none}table{border-collapse:collapse}td,th{border:1px solid #999;padding:4px}</style>
+<script>window.config={refundDays:9,env:"prod"};</script></head><body>
+<nav><ul><li><a href="/">Home</a></li><li><a href="/pay">Payments</a><ul><li><a href="/pay/upi">UPI</a></li><li><a href="/pay/cards">Cards</a></li></ul></li><li><a href="/login">Log in</a></li></ul></nav>
+<div class="cookie">We use cookies. <button>Accept all</button></div>
+<main><h1>Merchant payments help</h1><p>PY-FAQ-006. Last updated 3 March 2026. Synthetic test data.</p>
+<h2>Payouts</h2>
+<details open><summary>When do I get my money?</summary><p>That depends on your tier and on the payment method. Your tier is shown under <em>Account &gt; Contract</em>.</p>
+<div class="old"><p>Payouts are made every Friday. (Valid until 2024.)</p></div></details>
+<details><summary>My payout is smaller than my sales. Why?</summary><p>We deduct our fee, the tax on the fee, the reserve and any chargebacks. The payout report lists each item:</p>
+<table><caption>Lines in the payout report</caption><thead><tr><th rowspan="2">Line</th><th colspan="2">Appears for</th><th rowspan="2">Meaning</th></tr><tr><th>UPI</th><th>Cards</th></tr></thead>
+<tbody><tr><td><code>FEE</code></td><td>No</td><td>Yes</td><td>Merchant discount</td></tr><tr><td><code>TAX</code></td><td>No</td><td>Yes</td><td>Tax on the fee</td></tr><tr><td><code>RSV</code></td><td colspan="2">Yes, tiers B to D</td><td>Rolling reserve; comes back as <code>RSR</code></td></tr><tr><td rowspan="2"><code>ADJ</code></td><td>Yes</td><td>No</td><td>Bank adjustment file</td></tr><tr><td>No</td><td>Yes</td><td>Chargeback or its reversal<table><tr><th>Suffix</th><th>Meaning</th></tr><tr><td>-1</td><td>First chargeback</td></tr><tr><td>-2</td><td>Pre-arbitration</td></tr></table></td></tr></tbody></table></details>
+<h2>Refunds</h2><h3>How long does a refund take?</h3><p>The customer has the money within 7 working days<sup>1</sup>. UPI refunds usually arrive in 2 hours.</p>
+<h3>Can I cancel a refund?</h3><p>Yes, until it is sent to the bank. Refunds are sent at <b>10:30</b>, <b>14:30</b> and <b>19:00</b>.</p>
+<h2>Technical words</h2><dl><dt>Collect request</dt><dd>You ask the customer to pay. It expires after 10 minutes.</dd><dt>Dynamic QR</dt><dd>A code for one payment, valid for 15 minutes.</dd><dt>Static QR</dt><dd>A printed code. The customer types the amount. Limit: INR 1,00,000 per payment.</dd></dl>
+<h2>Limits by plan</h2><table><tr><th>Plan</th><th>Payment links per day</th><th>Largest link</th><th>API calls per minute</th></tr><tr><td>Start</td><td>50</td><td>INR 25,000</td><td>60</td></tr><tr><td>Grow</td><td>1,000</td><td>INR 2,00,000</td><td>600</td></tr><tr><td>Scale</td><td>no limit</td><td>INR 5,00,000</td><td>3,000<br>(burst 5,000)</td></tr></table>
+<ol start="1"><li id="f1">Counted from the day we send the refund. Public holidays do not count.</li></ol></main>
+<aside><h4>Related</h4><a href="/x">How to read a settlement file</a></aside>
+<footer>&copy; 2026 Meridora Financial Services Ltd | Privacy | Terms | Toll free 1800 000 0000</footer></body></html>
