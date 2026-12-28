@@ -60,3 +60,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: fintech-eval reports/baseline.json (new), comparison vs 2026-12-22 in Evidence
   - Verify: fintech-eval `run --pace 7 --save-baseline`
   - Evidence: 2026-12-23 full re-ingest (PII fix, ctx qwen2.5:1.5b), run `spec016-close` saved as fintech-eval reports/baseline.json. Vs 2026-12-22 (baseline-ctx-qwen1.5b.json): indexed 0.975 → 0.965, recall@5 0.896 → 0.877, ndcg@8 0.882 → 0.868, recall@8 0.934 → 0.915, mrr 0.890 → 0.868, false redactions 0, p95 4.7 s, rerank degraded 1/59. The small drop comes from paraphrase and multi_hop questions (retrieve stage, 3 questions) and from the figure question (parse, 1); exact_id, fact, confusable and ocr are 1.000. The first attempt had 2 documents (HTML FAQ, XLSX register) fail indexing with "embedding service unavailable" while Ollama also served the 7B judge; a reindex fixed both (LEARNINGS). The encrypted PDF fails and the injection file is quarantined, both by design.
+- [~] Chunking2/spreadsheet-context/008 Heading-path context for spreadsheets, no LLM calls
+  - Covers: FR-CK2-11, AC-CK2-07
+  - Depends on: Chunking2/index-with-context/005
+  - Batch: B4
+  - Seams: `index_document` on fakes, LLM faked
+  - Output: chunking/indexer.py, tests/unit/test_chunking_indexer.py
+  - Verify: make verify; recall on the spreadsheet questions before and after
+  - Evidence: 2026-12-28: test_fr_ck2_11 failed first (23 LLM calls), passes now; unit 1368 passed; ruff, docs, boundary and compose checks pass; mypy has one error in the unchanged alembic 0016. Open: recall before and after, integration tests, pip-audit, Evaluator.

@@ -35,6 +35,9 @@ CHUNKER_VERSION = 2
 # FR-TSQ-15: chunks made with parent-child on; switching the setting makes the others outdated.
 PARENT_CHILD_VERSION = 3
 
+# FR-CK2-11: rows of one sheet are alike, so an LLM blurb per chunk costs much and adds little.
+SPREADSHEET_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+
 log = logging.getLogger(__name__)
 
 
@@ -326,7 +329,7 @@ async def _semantic_breaks(deps: IndexDeps, parsed: ActiveParsed) -> frozenset[i
 
 async def _contexts(deps: IndexDeps, parsed: ActiveParsed, chunks: list[Chunk]) -> list[str]:
     title = parsed.title
-    if deps.llm is None:
+    if deps.llm is None or parsed.mime_type == SPREADSHEET_MIME:
         return [heading_context(title, c) for c in chunks]
     with tracing.step("chunk.context", model=deps.llm.model) as span:
         span.record(input=lambda: {"title": title, "chunks": [c.text for c in chunks]})

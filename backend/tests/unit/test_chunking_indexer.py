@@ -551,6 +551,19 @@ async def test_fr_ck2_08_llm_failure_still_indexes_with_heading_path() -> None:
 
 
 @sync
+async def test_fr_ck2_11_spreadsheet_uses_heading_path_without_llm() -> None:
+    env, doc = Env(), uuid.uuid4()
+    llm = _ContextLLM()
+    env.deps.llm = llm  # type: ignore[assignment]
+    ap = env.reader.put(T, doc, LONG)
+    ap.mime_type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    assert await env.index(doc) == "indexed"
+    assert llm.calls == 0
+    assert {p.payload.context for p in env.store.points.values()} == {"Doc > S"}
+    assert env.embedder.calls[0][0].startswith("Doc > S\n\n")  # still embedded (FR-CK2-07)
+
+
+@sync
 async def test_fr_ck2_10_older_chunker_version_is_reindexed() -> None:
     env, doc = Env(), uuid.uuid4()
     env.reader.put(T, doc, LONG)

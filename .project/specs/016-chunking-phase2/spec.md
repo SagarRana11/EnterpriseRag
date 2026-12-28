@@ -1,7 +1,7 @@
 # Spec: Chunking phase 2 and eval baseline fixes
 
 Feature code: CK2
-Status: Implemented
+Status: Approved
 Approved by: sagar rana      Approved on: 2026-12-22
 Related ADRs: ADR-0001, ADR-0005 · HLD: [hld.md](hld.md) · Decisions: D-0144, D-0145
 
@@ -40,6 +40,7 @@ The baseline run showed four problems:
 - FR-CK2-08: If the LLM call fails, the context falls back to the chunk's heading path. The chunk is still indexed, and the fallback count is recorded on the trace.
 - FR-CK2-09: The chunker splits a section at semantic boundaries before applying the token limit. The method is chosen by an eval A/B in task Chunking2/semantic/006 and recorded as a decision.
 - FR-CK2-10: `chunk_index_state.chunker_version` marks rows made by an older chunker as outdated. The sweep re-indexes them.
+- FR-CK2-11 (amendment 2026-12-28, D-0189): Chunks of a spreadsheet (XLSX) get the heading path as context, without an LLM call. This narrows FR-CK2-06 for that file type; FR-CK2-07 still applies. `chunker_version` is not raised, so spreadsheets already indexed keep their contexts until they are indexed again.
 
 ## Non-functional requirements
 - NFR-CK2-01: Search p95 stays at or below 1 s with a healthy reranker (NFR-RET-01). The retry counts against that budget.
@@ -73,6 +74,7 @@ Given a policy whose chunk says "the relationship manager may request withdrawal
 - AC-CK2-04: The corrected `table_header_kept` check matches what can be seen in a sample of table chunks.
 - AC-CK2-05: Every indexed chunk has a non-empty `context`. Unit tests cover the fallback path.
 - AC-CK2-06: The final eval run shows recall@5 and MRR above the 2026-12-22 baseline, Q026 and Q027 are inspected, and `--save-baseline` is run.
+- AC-CK2-07: A unit test shows an XLSX document is indexed with heading-path contexts and no LLM call.
 
 ## Dependencies
 - Specs 004 and 005 (Implemented), and D-0138 redactor changes (uncommitted).
