@@ -138,6 +138,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
         final_k=settings.retrieval_final_k,
         fast_llm=(RedactingLLM(fast, redactor) if cloud else fast) if fast else None,
         min_score=settings.agent_min_chunk_score,
+        min_chunks=settings.agent_min_chunks,
         sources=evidence_sources(
             settings,
             sessions,

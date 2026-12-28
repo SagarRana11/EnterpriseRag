@@ -42,10 +42,20 @@ class AgentService:
         guard: Guard | None = None,
         min_score: float = 0.0,
         sources: Mapping[SourceKind, EvidenceSource] | None = None,
+        min_chunks: int = 0,
     ) -> None:
         self._guard = guard
         self._graph = build_graph(
-            llm, search, answer_max_tokens, l2, final_k, fast_llm, guard, min_score, sources
+            llm,
+            search,
+            answer_max_tokens,
+            l2,
+            final_k,
+            fast_llm,
+            guard,
+            min_score,
+            sources,
+            min_chunks,
         )
 
     @staticmethod

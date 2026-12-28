@@ -229,7 +229,9 @@ class Settings(BaseSettings):
     agent_hyde: bool = True
     # D-0111: evidence check by rerank score per sub-question (no LLM call); starting value.
     agent_judge_min_score: float = Field(default=0.3, ge=0, le=1)
-    # D-0167: passages with a lower rerank score are not sent to the answer LLM; 0 = off.
+    # D-0190: this many passages (or all, when fewer are found) go to the answer LLM whatever
+    # their score; past it, D-0167 drops those with a lower rerank score. 0 = off, both.
+    agent_min_chunks: int = Field(default=5, ge=0)
     agent_min_chunk_score: float = Field(default=0.4, ge=0, le=1)
 
     @property

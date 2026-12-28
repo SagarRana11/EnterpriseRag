@@ -92,7 +92,7 @@ Sent only when the caller's role is `admin`; never persisted. `Hit` is
 | `lookup` | `{sources, used, hits: Hit[], degraded: string[]}`; `sources` and `used` hold `table`, `graph`. Sent only when the question needs one; `classify` then also has `needs` |
 | `small_talk`, `decline` | `{}` |
 
-`hits` are the passages sent to the LLM; `below_min_score` counts those left out for a rerank score under `min_score` (`AGENT_MIN_CHUNK_SCORE`, D-0167).
+`queries` also holds the message as typed when the search query is a rewrite of it (D-0191). `hits` are the passages sent to the LLM; at least `AGENT_MIN_CHUNKS` (default 5) go when that many are found, the best low-scoring ones filling the places (D-0190), so a hit's `score` can be under `min_score`. `below_min_score` counts those left out for a rerank score under `min_score` (`AGENT_MIN_CHUNK_SCORE`, D-0167).
 
 ## Typical sequences
 

@@ -1,4 +1,4 @@
-"""D-0167: only passages with a rerank score of at least `min_score` reach the answer LLM."""
+"""D-0167, D-0190: passages under `min_score` reach the answer LLM only to fill `min_chunks`."""
 
 import json
 import uuid
@@ -30,8 +30,10 @@ def _hit(text: str, rerank: float | None) -> Hit:
     )
 
 
-async def _run(llm: FakeLLM, search: FakeSearch, l2: L2Params | None = None) -> list[AgentEvent]:
-    svc = AgentService(llm, search, l2=l2, min_score=0.4)
+async def _run(
+    llm: FakeLLM, search: FakeSearch, l2: L2Params | None = None, min_chunks: int = 0
+) -> list[AgentEvent]:
+    svc = AgentService(llm, search, l2=l2, min_score=0.4, min_chunks=min_chunks)
     return [e async for e in svc.run_turn(TurnInput(tenant_id=T, message="LAP cap?"))]
 
 
@@ -95,3 +97,46 @@ async def test_d_0167_l2_still_weak_after_retry_or_failed_reformulate_is_no_info
         done = _done(await _run(llm, search, L2))
         assert done.outcome == Outcome.NO_INFO
         assert "stream" not in [kind for kind, _ in llm.calls]
+
+
+@sync
+async def test_d_0190_best_low_scores_fill_the_minimum() -> None:
+    """Search order is kept; hits past the minimum are left out."""
+    scores = [0.72, 0.1, 0.3, 0.05, 0.25, 0.2, 0.15, 0.01]
+    llm = FakeLLM(json_replies=[SIMPLE], replies=[ANSWER])
+    hits = [_hit(f"text{i}", s) for i, s in enumerate(scores)]
+    events = await _run(llm, FakeSearch(hits), min_chunks=5)
+    (trace,) = [e for e in events if isinstance(e, TraceEvent) and e.node == "retrieve"]
+    assert [h["score"] for h in trace.data["hits"]] == [0.72, 0.3, 0.25, 0.2, 0.15]
+    assert trace.data["below_min_score"] == 3
+    assert "text2" in _prompt(llm) and "text1" not in _prompt(llm)
+
+
+@sync
+async def test_d_0190_all_hits_go_when_fewer_than_the_minimum_are_found() -> None:
+    llm = FakeLLM(json_replies=[SIMPLE], replies=[ANSWER])
+    events = await _run(llm, FakeSearch([_hit("one", 0.2), _hit("two", 0.1)]), min_chunks=5)
+    assert _done(events).outcome == Outcome.ANSWERED
+    assert "one" in _prompt(llm) and "two" in _prompt(llm)
+
+
+@sync
+async def test_d_0190_more_than_the_minimum_go_when_they_score_enough() -> None:
+    llm = FakeLLM(json_replies=[SIMPLE], replies=[ANSWER])
+    hits = [_hit(f"good{i}", 0.5) for i in range(7)] + [_hit("feeble", 0.3)]
+    events = await _run(llm, FakeSearch(hits), min_chunks=5)
+    (trace,) = [e for e in events if isinstance(e, TraceEvent) and e.node == "retrieve"]
+    assert (len(trace.data["hits"]), trace.data["below_min_score"]) == (7, 1)
+
+
+@sync
+async def test_d_0190_l2_retry_hits_are_not_pushed_out_by_weak_first_round() -> None:
+    llm = FakeLLM(json_replies=[COMPLEX, PLAN, '{"queries": ["LAP LTV"]}'], replies=[ANSWER])
+    first = [_hit(f"feeble{i}", 0.1) for i in range(8)]
+    second = [_hit(f"strong{i}", 0.8) for i in range(7)]
+    search = FakeSearch(many=[first, second], coverage=[[0.0], [0.8]])
+    events = await _run(llm, search, L2, min_chunks=5)
+    traces = [e for e in events if isinstance(e, TraceEvent) and e.node == "retrieve_many"]
+    assert len(traces[0].data["hits"]) == 5
+    sent = [h["snippet"] for h in traces[1].data["hits"]]
+    assert sorted(sent) == [h.text for h in second]

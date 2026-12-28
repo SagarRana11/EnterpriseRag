@@ -236,10 +236,27 @@ def turn_context(turn: TurnInput) -> TurnContext:
     return TurnContext(turn.tenant_id, turn.user_id, turn.conversation_id)
 
 
-def _relevant(hits: Sequence[Hit], min_score: float) -> list[Hit]:
-    """D-0167: only passages the reranker scored at `min_score` or more reach the LLM. A hit
-    without a rerank score (reranker down) is kept: RRF scores are on another scale."""
-    return [h for h in hits if h.scores.rerank is None or h.scores.rerank >= min_score]
+def _as_typed(state: State) -> list[str]:
+    """D-0191: the user's own words, when the search query is a rewrite of them. A rewrite can
+    lose the wording that finds the passage, so both are searched."""
+    message, query = state["turn"].message, state.get("query")
+    return [message] if query and query.strip().lower() != message.strip().lower() else []
+
+
+def _select(
+    hits: Sequence[Hit], min_score: float, min_chunks: int, cap: int
+) -> tuple[list[Hit], int]:
+    """The passages for the LLM, in their given order, and how many a low score left out.
+    D-0190: the best hits under `min_score` fill up to `min_chunks` places; the rest are dropped
+    (D-0167). A hit without a rerank score is never low: RRF scores are on another scale."""
+    low = {
+        i: h.scores.rerank
+        for i, h in enumerate(hits)
+        if h.scores.rerank is not None and h.scores.rerank < min_score
+    }
+    keep = [i for i in range(len(hits)) if i not in low][:cap]
+    fill = sorted(low, key=lambda i: -low[i])[: max(0, min(min_chunks, cap) - len(keep))]
+    return [hits[i] for i in sorted([*keep, *fill])], len(low) - len(fill)
 
 
 def build_graph(
@@ -252,6 +269,7 @@ def build_graph(
     guard: Guard | None = None,
     min_score: float = 0.0,
     sources: Mapping[SourceKind, EvidenceSource] | None = None,
+    min_chunks: int = 0,
 ) -> Any:
     sources = sources or {}
     l2 = l2 or L2Params(enabled=False)
@@ -406,11 +424,13 @@ def build_graph(
 
     async def retrieve(state: State) -> State:
         _emit(StepEvent(name="searching"))
+        turn, query, typed = state["turn"], _question(state), _as_typed(state)
+        filters = SearchFilters(scope=turn.scope)
         try:
-            result = await search.search(
-                state["turn"].tenant_id,
-                state["query"] or state["turn"].message,
-                SearchFilters(scope=state["turn"].scope),
+            result = (
+                await search.search_many(turn.tenant_id, query, typed, [], filters)
+                if typed
+                else await search.search(turn.tenant_id, query, filters)
             )
         except SearchUnavailable:
             _trace("retrieve", error="retrieval_unavailable")
@@ -422,14 +442,14 @@ def build_graph(
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
         # D-0166: no injection check here; documents are scanned at ingestion only.
-        hits = _relevant(result.hits, min_score)
+        hits, left_out = _select(result.hits, min_score, min_chunks, final_k)
         _trace(
             "retrieve",
             loop=0,
-            queries=[state["query"] or state["turn"].message],
+            queries=[query, *typed],
             hyde_count=0,
             hits=_hits_view(hits),
-            below_min_score=len(result.hits) - len(hits),
+            below_min_score=left_out,
             min_score=min_score,
             degraded=list(result.degraded),
             full_hits=hits,
@@ -572,11 +592,13 @@ def build_graph(
 
     async def retrieve_many(state: State) -> State:
         _emit(StepEvent(name="searching"))
+        loop = state.get("loops", 0)
+        queries = [*state.get("queries", []), *([] if loop else _as_typed(state))]
         try:
             result = await search.search_many(
                 state["turn"].tenant_id,
                 _question(state),
-                state.get("queries", []),
+                queries,
                 state.get("hyde", []),
                 SearchFilters(scope=state["turn"].scope),
             )
@@ -592,16 +614,17 @@ def build_graph(
                 "outcome": Outcome.RETRIEVAL_UNAVAILABLE,
                 "answer": prompts.RETRIEVAL_DOWN_TEXT,
             }
-        fresh = _relevant(result.hits, min_score)
-        hits = _merge(state.get("hits", []), fresh, final_k)
+        # Selected after the merge, so low scores of one round never push out good ones of another.
+        merged = _merge(state.get("hits", []), result.hits)
+        hits, left_out = _select(merged, min_score, min_chunks, final_k)
         degraded = [*state.get("degraded", []), *result.degraded]
         _trace(
             "retrieve_many",
             loop=state.get("loops", 0),
-            queries=list(state.get("queries", [])),
+            queries=queries,
             hyde_count=len(state.get("hyde", [])),
             hits=_hits_view(hits),
-            below_min_score=len(result.hits) - len(fresh),
+            below_min_score=left_out,
             min_score=min_score,
             degraded=list(result.degraded),
             full_hits=hits,
@@ -783,7 +806,7 @@ def _cite(n: int, hit: Hit) -> AgentCitation:
     )
 
 
-def _merge(old: list[Hit], new: list[Hit], cap: int) -> list[Hit]:
+def _merge(old: list[Hit], new: list[Hit]) -> list[Hit]:
     """FR-AGL-06: union of earlier and new hits, deduplicated; interleaved so a retry's hits for
     the missing parts are not all cut by the cap."""
     seen: set[tuple[Any, int, str]] = set()
@@ -793,7 +816,7 @@ def _merge(old: list[Hit], new: list[Hit], cap: int) -> list[Hit]:
             _add(h, seen, out)
     for h in [*old[len(new) :], *new[len(old) :]]:
         _add(h, seen, out)
-    return out[:cap]
+    return out
 
 
 def _add(h: Hit, seen: set[tuple[Any, int, str]], out: list[Hit]) -> None:

@@ -135,8 +135,11 @@ def test_ac_fnd_03_env_example_starts_the_app(monkeypatch: pytest.MonkeyPatch) -
     lines = re.findall(r"^([A-Z][A-Z0-9_]*)=(.*)$", text, re.M)
     _set_env(monkeypatch, {k: re.sub(r"\s+#.*$", "", v) for k, v in lines} | VALID)
     assert load_settings().agent_min_chunk_score == 0.4  # D-0167
+    assert load_settings().agent_min_chunks == 5  # D-0190
     monkeypatch.delenv("AGENT_MIN_CHUNK_SCORE")
+    monkeypatch.delenv("AGENT_MIN_CHUNKS")
     assert load_settings().agent_min_chunk_score == 0.4
+    assert load_settings().agent_min_chunks == 5
 
 
 def test_ac_fnd_11_env_is_git_ignored() -> None:

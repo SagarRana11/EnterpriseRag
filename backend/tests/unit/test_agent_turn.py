@@ -14,6 +14,7 @@ from app.modules.agent.schemas import (
     Outcome,
     StepEvent,
     TokenEvent,
+    TraceEvent,
     TurnInput,
 )
 from app.modules.agent.service import AgentService
@@ -114,7 +115,11 @@ async def test_ac_agt_04_follow_up_rewritten_with_memory() -> None:
     assert (
         "Who issues parking permits?" in rewrite_prompt and "and how much is it?" in rewrite_prompt
     )
-    assert search.queries == ["parking permit cost"]
+    # D-0191: both wordings are searched; the reranker scores against the standalone one.
+    assert search.queries == []
+    assert search.many_calls == [("parking permit cost", ["and how much is it?"], [])]
+    (trace,) = [e for e in events if isinstance(e, TraceEvent) and e.node == "retrieve"]
+    assert trace.data["queries"] == ["parking permit cost", "and how much is it?"]
     done = _done(events)
     assert done.intent == Intent.FOLLOW_UP and done.standalone_query == "parking permit cost"
     assert "rewriting" not in [e.name for e in events if isinstance(e, StepEvent)]

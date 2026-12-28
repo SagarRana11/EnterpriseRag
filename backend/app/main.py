@@ -216,6 +216,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             fast_llm=agent_fast_llm,
             guard=app.state.guardrails_service,
             min_score=settings.agent_min_chunk_score,
+            min_chunks=settings.agent_min_chunks,
             sources=evidence_sources(
                 settings,
                 sessions,

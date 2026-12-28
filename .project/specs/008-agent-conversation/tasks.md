@@ -50,3 +50,27 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
   - Output: agent/telemetry.py, monitoring/grafana/dashboards/*, docs/getting-started.md
   - Verify: make verify
   - Evidence: 2026-12-14. agent/telemetry.py: agent_first_token_seconds, agent_turn_duration_seconds (by intent), agent_turns_total (intent, outcome); OTel `agent.turn` span (enums/counts only); Langfuse `agent.turn` step per turn, session = conversation id, answer + citations (no chunk text) only with the content flag (D-0101). Grafana "Agent" dashboard. test_agent_telemetry passed. AC-AGT-10 latency run over 20 questions pending ingested data.
+- [~] Agent/marker-phrases/006 No broken sentence when the model uses a citation marker as a noun (D-0101)
+  - Covers: FR-AGT-06, AC-AGT-05
+  - Depends on: Agent/graph-l1/003
+  - Batch: B3
+  - Seams: `AnswerFilter.feed`/`finish` with split pieces (catches broken text and streaming splits; misses what the real model writes)
+  - Output: agent/stream_filter.py, agent/prompts.py, test_agent_stream_filter.py
+  - Verify: make verify
+  - Evidence: 2026-12-27, uncommitted, owner request. First version removed the phrase and failed the Evaluator (good sentences cut). Now "According to [1], loans ..." is shown as "According to the documents, loans ..." (D-0184); the answer prompt forbids the form. test_agent_stream_filter; 20,000 random texts give the same result streamed and whole. Second round FAIL (three older tests lost in the edit), restored; more phrases added, the rest in TD-0084. Third round PASS; its minor on `what` clauses fixed afterwards with tests. No live run on the local model.
+- [~] Agent/min-chunks/007 At least 5 chunks reach the answer LLM, the 0.4 limit applies past that (D-0190)
+  - Covers: FR-AGT-05
+  - Depends on: Agent/graph-l1/003
+  - Batch: B3
+  - Seams: `run_turn` with fake LLM and search in L1 and L2 (catches selection, order, trace counts; misses real scores and answer quality)
+  - Output: agent/{graph,service}.py, core/config.py, main.py, worker.py, .env.example, docs/api/conversation-sse.md, tests
+  - Verify: make verify
+  - Evidence: 2026-12-28, uncommitted. test_agent_min_score, test_config; real search for RB005 with Cohere: before 1 chunk without the answer, now 5 with it (answer chunk scored 0.36). No live chat turn, full make verify and Evaluator not run.
+- [~] Agent/both-wordings/008 Search the message as typed beside its rewrite (D-0191)
+  - Covers: FR-AGT-05
+  - Depends on: Agent/min-chunks/007
+  - Batch: B3
+  - Seams: `run_turn` with fake LLM and search in L1 and L2 (catches which queries are sent; misses real recall and latency)
+  - Output: agent/graph.py, docs/api/conversation-sse.md, tests
+  - Verify: make verify
+  - Evidence: 2026-12-28, uncommitted. 299 agent and trace tests pass. The real search with both wordings and 100 candidates was not measured: the local model was busy with indexing; the owner tests by hand. Evaluator not run.

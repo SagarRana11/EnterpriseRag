@@ -8,6 +8,7 @@ from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.agent.schemas import (
     AgentEvent,
     DoneEvent,
+    HistoryTurn,
     L2Params,
     Outcome,
     StepEvent,
@@ -226,3 +227,28 @@ async def test_d0111_score_judge_retries_only_uncovered_part() -> None:
     assert "part-time leave" in reformulate_prompt and "full-time leave" not in reformulate_prompt
     done = _done(events)
     assert done.loops == 1 and len(search.coverage_calls) == 2
+
+
+@sync
+async def test_d_0191_first_round_also_searches_the_message_as_typed() -> None:
+    route = j(intent="follow_up", complex=True, query="leave by contract type")
+    llm = FakeLLM(
+        json_replies=[
+            route,
+            PLAN,
+            EXP1,
+            EXP2,
+            j(sufficient=False, missing=["x"]),
+            j(queries=["x2"]),
+        ],
+        replies=[ANSWER],
+    )
+    search = FakeSearch([FULL, PART])
+    turn = TurnInput(
+        tenant_id=T, message="and by contract?", recent=[HistoryTurn(role="user", content="Leave?")]
+    )
+    svc = AgentService(llm, search, l2=L2)
+    [e async for e in svc.run_turn(turn)]
+    assert search.many_calls[0][0] == "leave by contract type"
+    assert search.many_calls[0][1][-1] == "and by contract?"
+    assert "and by contract?" not in search.many_calls[1][1]  # the retry is for missing parts
