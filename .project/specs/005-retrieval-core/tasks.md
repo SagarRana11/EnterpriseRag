@@ -73,3 +73,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: app/core/guardrails/{__init__,pii}.py, ingestion imports, retrieval query redaction, tests, api memory check (make check-compose + docker stats)
   - Verify: make verify && make verify-integration
   - Evidence: 2026-12-12. Presidio engine moved to app/core/guardrails/pii.py (TextRedactor, PresidioTextRedactor); ingestion PresidioRedactor wraps it (redaction + pipeline tests unchanged, green). Retrieval redacts the query only for the Reranker call, fail closed (AC-RET-10 unit tests). API memory: Presidio + spaCy sm + bm25 peak ~467 MiB alone → planned api mem_limit 1g (Compose comment); API warms Presidio in a background task.
+- [~] Retrieval/document-name/008 The reranker sees the document name with each chunk (D-0192)
+  - Covers: FR-RET-04, FR-RET-11
+  - Depends on: Retrieval/query-guardrail/007
+  - Batch: B3
+  - Seams: `SearchService.search` with a fake Reranker recording its input (catches a missing or unredacted name; misses real scores)
+  - Output: retrieval/service.py, test_retrieval_search.py
+  - Verify: make verify
+  - Evidence: 2026-12-28, uncommitted. 441 related unit tests pass. Real Cohere scores on 42 questions: numbers in D-0192. Full make verify and Evaluator not run.

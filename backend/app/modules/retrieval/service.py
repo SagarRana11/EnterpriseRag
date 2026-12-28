@@ -4,6 +4,7 @@ its own (FR-RET-08). Logs carry ids and stage names only, never query or chunk t
 
 import asyncio
 import logging
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -325,15 +326,23 @@ class SearchService:
         step: tracing.Step,
     ) -> dict[int, float] | None:
         try:
-            # FR-RET-11: only the redacted query leaves the host; fail closed.
-            redacted = (await self._redactor.redact_texts([query])).texts[0]
+            # FR-RET-11: only the redacted query and titles leave the host; fail closed. Chunk
+            # text was redacted at ingestion, a title was not.
+            titles = list(dict.fromkeys(h.chunk.title for h in hits))
+            names = [_readable(t) for t in titles]
+            redacted, *safe = (await self._redactor.redact_texts([query, *names])).texts
+            name_of = dict(zip(titles, safe, strict=True))
         except Exception as exc:
             self._degrade(degraded, "rerank", tenant_id, reason="redactor")
             step.update(level="WARNING", status_message=f"redactor: {type(exc).__name__}")
             return None
         try:
             ranked = await self._reranker.rerank(
-                redacted, [h.chunk.text for h in hits], top_n=len(hits)
+                # D-0192: a chunk rarely names its own document, so near-twin policies of two
+                # companies look the same without the title.
+                redacted,
+                [f"{name_of[h.chunk.title]}\n{h.chunk.text}" for h in hits],
+                top_n=len(hits),
             )
         except RerankUnavailable as exc:
             self._degrade(degraded, "rerank", tenant_id)
@@ -390,6 +399,11 @@ class SearchService:
 
 
 RRF_K = 60  # standard RRF constant, as Qdrant uses (ADR-0008)
+
+
+def _readable(title: str) -> str:
+    """`UCO_Claim_Policy.pdf` -> `UCO Claim Policy`."""
+    return re.sub(r"\.[A-Za-z][A-Za-z0-9]{1,4}$", "", title).replace("_", " ").strip()
 
 
 def _unique(texts: Sequence[str]) -> list[str]:

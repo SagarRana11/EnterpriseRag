@@ -1,7 +1,7 @@
 # Spec: Retrieval core (RET)
 
 Feature code: RET
-Status: Implemented
+Status: Approved
 Approved by: sagar rana      Approved on: 2026-12-12 (D-0081)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md), [ADR-0002](../../../docs/adr/0002-hybrid-retrieval.md), [ADR-0004](../../../docs/adr/0004-observability-stack.md), [ADR-0005](../../../docs/adr/0005-keyword-index-qdrant-sparse.md), [ADR-0008](../../../docs/adr/0008-rrf-fusion-qdrant-query-api.md) (Accepted, D-0081)
 HLD: [hld.md](hld.md) · [hld.html](hld.html). Interview answers: D-0079, D-0080.
@@ -32,13 +32,13 @@ Spec 004 indexes chunks in Qdrant, but nothing searches them yet.
 - FR-RET-01: `retrieval.service.search(tenant_id, query, filters)` returns a `SearchResult` with up to `RETRIEVAL_FINAL_K` (default 8) hits in rank order.
 - FR-RET-02: The query is encoded with the same providers used at index time: dense `embed_query` (core `Embedder`, D-0075) and sparse `encode_query` (core `SparseEncoder`, FastEmbed `Qdrant/bm25`), run concurrently.
 - FR-RET-03: Hybrid search is one Qdrant Query API call: prefetch `dense` and `bm25` (`RETRIEVAL_PREFETCH`, default 50 each), fused with Qdrant RRF, limited to `RETRIEVAL_CANDIDATES` (default 20). Each hit carries its payload and dense vector (ADR-0008).
-- FR-RET-04: Candidates are reranked with Cohere through the `Reranker` port (`RERANK_PROVIDER=cohere`, `RERANK_MODEL`).
+- FR-RET-04: Candidates are reranked with Cohere through the `Reranker` port (`RERANK_PROVIDER=cohere`, `RERANK_MODEL`). Each candidate is sent as its document name and text (D-0192).
 - FR-RET-05: MMR selects the final hits from the reranked list, λ = `RETRIEVAL_MMR_LAMBDA` (default 0.7), using cosine similarity of the dense vectors.
 - FR-RET-06: Filters: `tenant_id` is always applied and comes from the JWT, never from the body. Optional `document_ids` (list) and `source` filters.
 - FR-RET-07: Each hit has `text`, `citation` {document_id, title, filename, version, section, page_start, page_end, timestamp_start, timestamp_end (null until milestone 12)} and `scores` {rrf, rerank, mmr_rank}.
 - FR-RET-08: `SearchResult.degraded` lists the stages skipped: `dense`, `rerank`, `mmr` (see Error handling).
 - FR-RET-09: `POST /retrieval/search {query, document_ids?, source?}` (Admin only) returns the `SearchResult`. Query length 1..`RETRIEVAL_MAX_QUERY_CHARS` (default 2000), else 422.
-- FR-RET-11: Before reranking, the query is PII-redacted with the shared `PiiRedactor` (Presidio, identifier types per D-0051, D-0052); only the redacted query is sent to Cohere. Dense and BM25 encoding stay local and use the original query. Redactor failure: skip rerank, `degraded: ["rerank"]` (never send unredacted text, fail closed).
+- FR-RET-11: Before reranking, the query is PII-redacted with the shared `PiiRedactor` (Presidio, identifier types per D-0051, D-0052); only the redacted query is sent to Cohere. Document names are redacted the same way (D-0192). Dense and BM25 encoding stay local and use the original query. Redactor failure: skip rerank, `degraded: ["rerank"]` (never send unredacted text, fail closed).
 - FR-RET-10: Only chunks of the active, indexed version of live documents are returned (BR-CHK-01; the swap window of FR-CHK-06 may return both versions briefly).
 
 ## Non-functional requirements

@@ -7,7 +7,12 @@ import uuid
 import pytest
 
 from app.modules.retrieval.schemas import IndexHit, SearchFilters
-from app.modules.retrieval.service import SearchParams, SearchService, SearchUnavailable
+from app.modules.retrieval.service import (
+    SearchParams,
+    SearchService,
+    SearchUnavailable,
+    _readable,
+)
 from tests.unit.ai_fakes import FakeReranker
 from tests.unit.auth_fakes import sync
 from tests.unit.chunking_fakes import FakeEmbedder, FakeSparse
@@ -299,6 +304,7 @@ async def test_fr_acc_11_document_in_two_departments_does_not_outrank_a_better_m
     svc, parts = _svc(index=index)
     await svc.search(TENANT, QUERY, SearchFilters(scope=scope(DEPT, DEPT_2)))
     (_, texts), *_ = parts["reranker"].calls  # type: ignore[attr-defined]
+    texts = [t.removeprefix("Handbook\n") for t in texts]  # D-0192
     assert texts == ["best match", "in both departments"]  # fused order handed to the reranker
 
 
@@ -334,3 +340,34 @@ async def test_ac_tsq_07_best_child_per_parent_answers_with_the_parent_text() ->
     out = await svc.search(TENANT, "annual leave days", SearchFilters(scope=SCOPE))
     assert out.hits[0].text == "parent 0"
     assert sorted(h.text for h in out.hits) == ["alone", "alone too", "parent 0", "parent 1"]
+
+
+@sync
+async def test_d_0192_reranker_sees_the_redacted_document_name_hits_keep_their_text() -> None:
+    def titled(title: str, dense: list[float], score: float) -> IndexHit:
+        h = hit("settled within 15 days", dense, score)
+        return h.model_copy(update={"chunk": h.chunk.model_copy(update={"title": title})})
+
+    hits = [
+        titled("Union_Claim_Policy.pdf", [1.0, 0.0], 0.9),
+        titled("UCO_Claims_jane@corp.com_v2.pdf", [0.0, 1.0], 0.8),
+    ]
+    svc, parts = _svc(index=FakeIndexSearch(hits))
+    res = await svc.search(TENANT, "uco claims", SearchFilters(scope=SCOPE))
+    ((_, texts),) = parts["reranker"].calls  # type: ignore[attr-defined]
+    assert texts[0] == "Union Claim Policy\nsettled within 15 days"
+    assert "jane@corp.com" not in texts[1] and "<EMAIL_ADDRESS>" in texts[1]
+    assert {h.text for h in res.hits} == {"settled within 15 days"}
+    assert "UCO_Claims_jane@corp.com_v2.pdf" in {h.citation.title for h in res.hits}
+
+
+@pytest.mark.parametrize(
+    ("title", "name"),
+    [
+        ("UCO_Claim_Policy_2025-27.pdf", "UCO Claim Policy 2025-27"),
+        ("Leave policy v1.5", "Leave policy v1.5"),
+        ("Handbook", "Handbook"),
+    ],
+)
+def test_d_0192_readable_title(title: str, name: str) -> None:
+    assert _readable(title) == name
