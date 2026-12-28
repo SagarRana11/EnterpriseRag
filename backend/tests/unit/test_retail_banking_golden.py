@@ -26,7 +26,9 @@ def test_every_question_type_is_covered() -> None:
     }
 
 
-@pytest.mark.skipif(not DOCS.exists(), reason="real bank documents are not in this checkout")
+@pytest.mark.skipif(
+    not any(DOCS.glob("*.pdf")), reason="real bank documents are not in this checkout"
+)
 def test_every_evidence_names_exactly_one_saved_document() -> None:
     names = [p.name for p in DOCS.iterdir()]
     for item in service.parse_golden_jsonl(GOLDEN.read_text()):

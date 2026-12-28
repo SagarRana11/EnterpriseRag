@@ -24,4 +24,7 @@ docker-compose.override.yml
 docs/loans-credit-real
 docs/rbi-loans-credit
 docs/loans-credit
+docs/payments-real
+docs/retail-banking-real/*
+!docs/retail-banking-real/SOURCES.md
 backups/
