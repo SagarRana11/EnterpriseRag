@@ -207,3 +207,7 @@ Refs: spec 017 Evaluation/live-run-agreement/005
 - 2026-12-24: `.env.example` had two blank numbers and one value out of range, so a fresh copy could not start the app, while the test only compared key names. Lesson: test an example configuration by loading it.
 
 - 2026-12-24: an evaluation run answered `no_info` 59 times because its departments did not include the one that holds the golden documents. Lesson: when every answer is "no information", check the scope of the run first.
+
+- 2026-12-27 (spec 018): seven Evaluator rounds missed split tables because the tests used hand-written elements. Real Docling output puts logos, footnotes and merged labels as text between the parts, cuts rows at the page break and adds header columns. Lesson: take test input for parser consumers from real parsed files first, then write the small cases.
+
+- 2026-12-28 (D-0188): a rule that keeps words the document also writes in lower case first unmasked real names, because `john.smith@example.com` holds them in lower case. Lesson: when a privacy rule learns from the text around it, take addresses and links out first, and test it with planted names inside real documents.

@@ -16,6 +16,31 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 - Proposed fix: drop exception events from server spans in `core/telemetry.py`.
 - Owner/target: before an OTLP endpoint is used outside a developer's machine. Status: Open
 
+### TD-0085 HTML pages with nested layout tables lose their body text and still become ready
+
+- Type: correctness Severity: high Introduced: found 2026-12-27 (upload of `RBI_Payment_System_Report_Dec2025.html`)
+- Description: the page has about 10,300 visible words inside layout tables nested up to four deep. Docling returns 389 words and one table of 0 rows, so only the page footer (133 words, one chunk) was indexed. The document shows `ready`, `indexed` and `benign`. `RBI_Master_Direction_Payment_Aggregators.html` parses the same way (535 words, one empty table). Seen again 2026-12-27 with `docs/retail-banking-real/RBI_KYC_Master_Direction.html`: 4.0% of its distinct words kept, one chunk; `scripts/rag-e2e-check.py` fails on it, and questions RB012 and RB013 cannot be answered.
+- Impact: such a document cannot be found or cited, nobody is told, and the injection check sees only the text that was kept.
+- Proposed fix: unwrap layout tables before parsing HTML, and flag a document whose parsed text is far shorter than its source text.
+- Update 2026-12-28 (D-0188): layout tables are unwrapped before parsing. Distinct words kept: KYC page 4.0% to 98.0%, payment aggregator page 94.5%, payment system report 97.7%. The KYC page and the payment system report were ingested again the same day. Still open: nothing flags a document whose parsed text is far shorter than its source.
+- Owner/target: next ingestion quality pass. Status: Open
+
+### TD-0086 A repeated page logo uses up the picture budget and can start a second parse run
+
+- Type: performance Severity: medium Introduced: found 2026-12-28 (`docs/retail-banking-real/UCO_Deceased_Claim_Policy_2025-27.pdf`)
+- Description: the bank's header image is wide enough to count as a figure (FR-FIG-11) and is on all 79 pages, so 76 figures were found and the first 30 sent to the vision model. 24 or more of the 30 timed out at 120 s on a Mac short of memory, 5 were described, all seen ones as the UCO logo. The step took 30 minutes, longer than `STALE_PROCESSING`, so the sweep of the running worker started a second parse of the same version while the first was still running.
+- Impact: slow ingestion, a real figure later in the document is never described, two parse runs of one version at the same time.
+- Proposed fix: describe an image that repeats on many pages once or not at all; let a running parse renew its claim (or hold a lock) so the sweep skips it.
+- Owner/target: next ingestion quality pass. Status: Open
+
+### TD-0084 Some sentences still break when a citation marker is their noun
+
+- Type: design Severity: low Introduced: found 2026-12-27 (Agent/marker-phrases/006)
+- Description: the answer filter puts "the documents" only after listed phrases. `[1] states that ...`, `In [1], ...`, `See [1]`, `the passages [1] and [2]`, `both [1] and [2]` and `According to **[1]**` lose the marker only. A finished clause such as "the criteria it is based on [1]" gets the words though it needs none, and `According to [1] Loans are late` loses the marker only, because a capital is read as a name; `According to [1] the Credit Policy` gets both names. Two sources that disagree are both called "the documents" unless the model names them.
+- Impact: now and then an awkward sentence; no marker or citation reaches the user. How often is not measured on the local model.
+- Proposed fix: count the forms in a live run, then extend the list or the prompt.
+- Owner/target: next live agent run. Status: Open
+
 ### TD-0082 No completeness test for some trace steps
 
 - Type: test Severity: low Introduced: 2026-12-24 (Observability/content-trace/002)
@@ -59,9 +84,10 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 ### TD-0079 Limits of table extraction found by the Evaluator
 
 - Type: design Severity: low Introduced: 2026-12-24 (spec 020)
-- Description: a total label that is not the first text cell (`West | Total | 800`) is not marked; a stale document can take one of the `TABLE_CANDIDATES` places; with a very wide header a child chunk can be the whole parent. A continued table is dropped, not joined, when its title is repeated on the next page or when a word stands in a number column of its first row; joining many headerless parts takes quadratic time (200 parts of 40 rows: 9 s).
-- Impact: a sum can count such a total row twice; the others only cost recall.
-- Proposed fix: mark a row whose numbers equal the sum of the rows above; filter live documents in the candidate query
+- Description: a stale document can take one of the `TABLE_CANDIDATES` places; with a very wide header a child chunk can be the whole parent. A continued table is dropped, not joined, when its title is repeated on the next page or when a word stands in a number column of its first row; joining many headerless parts takes quadratic time (200 parts of 40 rows: about 6 s).
+  2026-12-27 (D-0184): the total label is solved. Found since: an untitled table whose header is numbers (`Tenor | 12 | 24 | 36`) directly below a table of the same width is joined as data; after other text, a rest of another width and a text-only table cut without a repeated header are not recognised; a record with only its first cell filled is not counted; a group label outside the first column is counted, and so is an `Average` row, because it can be a rating; without pages (DOCX), a table split by hand under `Limits (continued)` is stored in parts; two tables are joined when the parser merges the text between them, or when a headerless rest follows another table with the same column types. Tables with a `Total loss` row, KPI rows such as `Total branches`, or a named total of short or round numbers only (`3`, `800`), and a table under a heading such as `Continued operations`, are left to passage search.
+- Impact: all but the last of those can give a wrong sum or count; the others only cost recall.
+- Proposed fix: compare column positions from the parser; filter live documents in the candidate query
 - Owner/target: next tables work. Status: Open
 
 ### TD-0080 Jobs waiting in the old queue are dropped when the worker is upgraded to two queues
@@ -100,9 +126,9 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 ### TD-0071 Table typing is conservative
 
 - Type: design Severity: low Introduced: 2026-12-24 (spec 018)
-- Description: partial dates such as `Jun 2027` and day-month dates such as `03/04/2026` stay text; percent cells hold the precision the sheet displays (Docling reads the formatted value). Two tables of text columns only that follow each other directly with the same width are both left to passage search. A currency in a question is not checked against a column that shows none.
-- Impact: such dates cannot be filtered by range, and averages of percent columns use rounded values.
-- Proposed fix: a month type, a date format per document, and raw percent values from openpyxl.
+- Description: partial dates such as `Jun 2027` and day-month dates such as `03/04/2026` stay text; percent and currency cells hold the precision the sheet displays (Docling reads the formatted value). Two tables of text columns only that follow each other directly with the same width are both left to passage search. A currency in a question is not checked against a column that shows none.
+- Impact: such dates cannot be filtered by range, and sums and averages of percent and currency columns use rounded values (up to half a displayed unit per row).
+- Proposed fix: a month type, a date format per document, and raw percent and currency values from openpyxl.
 - Owner/target: when a real question needs it. Status: Open
 
 ### TD-0072 Document codes are recognised by shape
@@ -196,18 +222,20 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 ### TD-0060 Contextual chunking: serial LLM calls, approximate budgets, document in system prompt
 
 - Type: code Severity: medium Introduced: 2026-12-22 (spec 016, Chunking2/contextualizer/004, Evaluator minors 2-5)
-- Description: `contextualize` calls the LLM once per chunk, one at a time; `_cut`/`_truncate` cut by words after a token check, so a blurb or document window can exceed its token budget; untrusted document text sits in the system prompt (worst case: a manipulated blurb skews retrieval ranking; it never reaches payload text or citations, BR-CK2-01). `CHUNKER_VERSION = 2` makes the sweep re-index every indexed document on deploy, each with LLM calls; cost per 100 pages not measured yet (NFR-CK2-02).
+- Description: `contextualize` calls the LLM once per chunk, one at a time; `_cut`/`_truncate` cut by words after a token check, so a blurb or document window can exceed its token budget; untrusted document text sits in the system prompt (worst case: a manipulated blurb skews retrieval ranking; it never reaches payload text or citations, BR-CK2-01). `CHUNKER_VERSION = 2` makes the sweep re-index every indexed document on deploy, each with LLM calls; cost per 100 pages not measured yet (NFR-CK2-02). Measured 2026-12-27 with `CHUNK_CONTEXT_DOC_TOKENS=28000`: `FCA_Firm_Complaints_2026H1.xlsx` gave a prompt of about 69,200 tokens against a context window of 32,768. Ollama then kept the last 16,386 tokens and dropped the instructions at the start, so each call took about 135 s instead of 5 to 15 s, nothing was reused between calls, and the reply was a description of the table instead of a short context. Nothing in the app reports this. Workaround used for the ingest run: `CHUNK_CONTEXT_DOC_TOKENS=8000`.
 - Impact: slow indexing of large documents and a burst of LLM load after deploy; small budget overruns.
 - Proposed fix: bounded concurrency (e.g. 4) for blurb calls; token-slice cuts via `tokenizer.decode`; move the document into the user turn behind a delimiter; measure cost in task 005 and document rollout throttling in getting-started.
 - Update 2026-12-22 (D-0147): bounded concurrency (`CHUNK_CONTEXT_CONCURRENCY`) and Ollama `num_ctx` added; the whole document can now fit the window. Still open: the context step has no time budget of its own inside `INDEX_TIMEOUT_S` (3600 s), so a very large document on a slow local model can still time out and loop via the sweep; token cl100k counts differ from the Qwen tokenizer, so `CHUNK_CONTEXT_NUM_CTX` needs headroom.
+- Update 2026-12-28 (D-0189): spreadsheets skip the LLM step (FR-CK2-11). Still open for other long documents; the effect on recall for spreadsheets is not measured yet.
 - Owner/target: spec 016 tasks 005/007. Status: Open
 
 ### TD-0059 PII redaction: recall limits and re-ingest of earlier documents
 
 - Type: security Severity: medium Introduced: 2026-12-20 (D-0138)
-- Description: precision fixes trade recall: a single-word name ("Ravi") and names `en_core_web_sm` misses ("Contact Ravi Kumar on ...") pass through; a UPI ID or IFSC with no context scores 0.6 and is masked even in a code-like table. Documents ingested before D-0138 keep the old over-redacted parsed.json and chunks until re-ingested.
+- Description: precision fixes trade recall: a single-word name ("Ravi") and names `en_core_web_sm` misses ("Contact Ravi Kumar on ...") pass through; a UPI ID or IFSC with no context scores 0.6 and is masked even in a code-like table. Documents ingested before D-0138 keep the old over-redacted parsed.json and chunks until re-ingested. Found 2026-12-28 in `FCA_Firm_Complaints_2026H1.xlsx`: 44 `<PERSON>` and 9 `<PHONE_NUMBER>` replacements in a public table of firms. A column heading, firm names (one became `<PERSON> Society`) and complaint counts were hidden, so those cells can no longer be found or answered. Same day, `Chase_Deposit_Account_Agreement_2026.pdf`: the bank's own published helpline is stored as `<PHONE_NUMBER>` (18 replacements), so "how do I opt out of arbitration" cannot be answered with the number (question RB010).
 - Impact: some person names may reach the embedding provider and Cohere; old documents keep damaged tables.
 - Proposed fix: larger spaCy model or a name gazetteer if memory allows (D-0052, D-0055); a re-ingest job for versions parsed before D-0138; a redaction regression corpus (clean + PII docs, row-survival count).
+- Update 2026-12-28 (D-0188): on the 12 retail banking documents replacements went from 247 to 95; 648 of 648 planted names stay masked. Still masked wrongly: headings and terms the document never writes in lower case ("Marital Status", "Marking Lien"), companies without a legal form ("Virgin Money"), published landlines and office e-mail addresses. Documents ingested before need a new ingest.
 - Owner/target: Guardrails follow-up. Status: Open
 
 ### TD-0054 User lookup: wider auth seam and index proof on a hand-written query
