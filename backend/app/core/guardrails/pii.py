@@ -5,7 +5,10 @@ before it is sent to Cohere). Best effort until the milestone 7 guardrails layer
 
 D-0138: Indian identifiers (PAN, Aadhaar, UPI ID, IFSC) are detected too; weak matches under
 MIN_SCORE are ignored; a PERSON match must look like a name; no match may cross a table cell
-or a line, and markdown table rows are analysed cell by cell so redaction never breaks a row."""
+or a line, and markdown table rows are analysed cell by cell so redaction never breaks a row.
+
+D-0188: headings, terms, company names, clause and circular numbers and toll-free numbers are
+kept; the rules look at the form of the match and at the rest of the document."""
 
 import asyncio
 import re
@@ -36,7 +39,60 @@ _NAME = re.compile(rf"^{_WORD}(?:\s+{_WORD})+$")
 _TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
 
 
-def _keep(entity: str, value: str, allow: re.Pattern[str] | None = None) -> bool:
+# D-0188: numbers that only organisations have. A separator or the leading 1 is required,
+# because an Indian mobile number can start with the same digits (8885551234).
+_SERVICE_PHONE = re.compile(
+    r"^(?:"
+    r"\+?1[-. ]?\(?8(?:00|33|44|55|66|77|88)\)?[-. ]?\d{3}[-. ]?\d{4}"  # US, with country code
+    r"|\(?8(?:00|33|44|55|66|77|88)\)?[-. ]\d{3}[-. ]\d{4}"  # US, as 800-900-0001
+    r"|18[06]0[- ]\d[\d -]{2,9}\d"  # India 1800 and 1860
+    r"|(?:\+44 ?(?:\(0\) ?)?|0)(?:80[08]|3\d\d|84[345])[- ]\d[\d -]{4,8}\d"  # UK
+    r")$"
+)
+# A circular or document number such as 05319-2024.
+_REFERENCE = re.compile(r"^\d{4,6}-(?:19|20)\d{2}$")
+_PAN = re.compile(r"^[A-Z]{5}\d{4}[A-Z]$", re.I)
+# Handles people write in any case; others count as UPI only in lower case (not "Bank@Post").
+_UPI_BANKS = frozenset(
+    {"apl", "axl", "ibl", "okaxis", "okhdfcbank", "okicici", "oksbi", "paytm", "upi", "ybl"}
+)
+_COMPANY = r"(?i:Limited|Ltd|Plc|LLP|LLC|Inc|GmbH|Building\s+Society)\b"
+# The rest of a company name after the match; every word on the way is capitalised.
+_COMPANY_TAIL = re.compile(rf"^(?:\s+\(?[A-Z][\w&.]*\)?){{0,3}}?\s+(?:{_COMPANY}|Society\b)")
+_HAS_COMPANY = re.compile(rf"\b{_COMPANY}")
+_INITIAL = re.compile(r"^[A-Z]\.$")
+# Roman numerals and codes such as "I-C"; a name has none, apart from its initials.
+_CODE = re.compile(r"^(?:[IVX]+|[A-Z])(?:-[A-Z])?$")
+_LOWER_WORD = re.compile(r"(?<!\w)[^\W\d_A-Z][^\W\d_]*(?:['\-][^\W\d_]+)*(?!\w)")
+# An address or a link holds names in lower case: john.smith@example.com, /team/john-smith.
+_ADDRESS = re.compile(r"\S*[@/\\]\S*|\S+\.\S+")
+
+
+def _is_term(name: str, text: str, start: int, common: frozenset[str]) -> bool:
+    """D-0188: the match is a heading or a term, not a person: the same document writes each of
+    its words in lower case too. Names keep their capitals everywhere."""
+    words = name.split()
+    if any(_CODE.match(w) for w in words):
+        return True
+    if _INITIAL.match(words[0]):
+        # "C. Overdrafts" opens a line as a list marker; elsewhere "C. Price" is a person.
+        if text[:start].rpartition("\n")[2].strip():
+            return False
+        words = words[1:]
+    # "KYC Number": an acronym says nothing, the other words decide.
+    plain = [w for w in words if not (w.isupper() and 2 <= len(w) <= 4)]
+    return bool(plain) and all(w.lower().rstrip(".") in common for w in plain)
+
+
+def _keep(
+    entity: str,
+    text: str,
+    start: int,
+    end: int,
+    allow: re.Pattern[str] | None = None,
+    common: frozenset[str] = frozenset(),
+) -> bool:
+    value = text[start:end]
     if "|" in value or "\n" in value:
         return False
     # FR-CK2-04: firm, product and brand terms (PII_ALLOW_TERMS) are never personal data.
@@ -45,7 +101,31 @@ def _keep(entity: str, value: str, allow: re.Pattern[str] | None = None) -> bool
     if entity == "PERSON":
         # FR-CK2-04: "the Meridora Wallet" is a product; every word of a name is capitalised.
         name = value.strip()
-        return bool(_NAME.match(name)) and all(w[0].isupper() for w in name.split())
+        if not _NAME.match(name) or not all(w[0].isupper() for w in name.split()):
+            return False
+        if _HAS_COMPANY.search(name) or _COMPANY_TAIL.match(text[end:]):
+            return False
+        return not _is_term(name, text, start, common)
+    if entity in {"PHONE_NUMBER", "UK_NHS"}:
+        number = value.strip()
+        # Under 7 digits it is an amount or a count.
+        if sum(c.isdigit() for c in number) < 7 or "/" in number or _REFERENCE.match(number):
+            return False
+        # The match may start after the country code: look at the whole number.
+        before = re.search(r"\+?\d[-. ]$", text[:start])
+        return not any(
+            _SERVICE_PHONE.match(n) for n in (number, f"{before[0]}{number}" if before else number)
+        )
+    if entity == "IN_PAN":
+        return bool(_PAN.match(value.strip()))
+    if entity == "US_DRIVER_LICENSE":
+        return sum(c.isdigit() for c in value) >= 4
+    if entity == "IP_ADDRESS":
+        # A clause number: 3.2.1.1.
+        return re.fullmatch(r"\d(?:\.\d){3}", value.strip()) is None
+    if entity == "IN_UPI_ID":
+        bank = value.rpartition("@")[2]
+        return bank == bank.lower() or bank.lower() in _UPI_BANKS
     return True
 
 
@@ -118,18 +198,18 @@ class PresidioTextRedactor:
         """Load the model before the first call, not inside it."""
         await asyncio.to_thread(self._get)
 
-    def _redact_one(self, text: str, found: set[str]) -> str:
+    def _redact_one(self, text: str, found: set[str], common: frozenset[str]) -> str:
         if "|" in text and any(_TABLE_ROW.match(line) for line in text.split("\n")):
-            return "\n".join(self._redact_line(line, found) for line in text.split("\n"))
-        return self._redact_span(text, found)
+            return "\n".join(self._redact_line(line, found, common) for line in text.split("\n"))
+        return self._redact_span(text, found, common)
 
-    def _redact_line(self, line: str, found: set[str]) -> str:
+    def _redact_line(self, line: str, found: set[str], common: frozenset[str]) -> str:
         if not _TABLE_ROW.match(line):
-            return self._redact_span(line, found)
+            return self._redact_span(line, found, common)
         # Cells alone: the pipes and the row shape are never part of a match.
-        return "|".join(self._redact_span(cell, found) for cell in line.split("|"))
+        return "|".join(self._redact_span(cell, found, common) for cell in line.split("|"))
 
-    def _redact_span(self, text: str, found: set[str]) -> str:
+    def _redact_span(self, text: str, found: set[str], common: frozenset[str]) -> str:
         if not text.strip():
             return text
         analyzer, anonymizer = self._get()
@@ -141,7 +221,7 @@ class PresidioTextRedactor:
                 entities=self._entities,
                 score_threshold=MIN_SCORE,
             )
-            if _keep(r.entity_type, text[r.start : r.end], self._allow)
+            if _keep(r.entity_type, text, r.start, r.end, self._allow, common)
         ]
         if not results:
             return text
@@ -152,11 +232,12 @@ class PresidioTextRedactor:
     def _redact_sync(self, texts: list[str]) -> RedactedTexts:
         found: set[str] = set()
         cache: dict[str, str] = {}
+        common = frozenset(w for t in set(texts) for w in _LOWER_WORD.findall(_ADDRESS.sub(" ", t)))
         out = []
         for t in texts:
             # Repeated strings (e.g. section headings) are analysed once.
             if t not in cache:
-                cache[t] = self._redact_one(t, found)
+                cache[t] = self._redact_one(t, found, common)
             out.append(cache[t])
         return RedactedTexts(texts=out, entities=sorted(found))
 

@@ -1,5 +1,7 @@
 """FR-RET-11, D-0080: shared Presidio text redactor (moved from ingestion, D-0051/D-0052 types)."""
 
+import pytest
+
 from app.core.guardrails.pii import PresidioTextRedactor
 from tests.unit.auth_fakes import sync
 
@@ -95,3 +97,67 @@ async def test_fr_ck2_04_allow_terms_match_whole_words_only() -> None:
     redactor = PresidioTextRedactor(allow_terms=["Pri", "Sharm"])
     out = await redactor.redact_texts(["Contact Priya Sharma for questions."])
     assert "Priya Sharma" not in out.texts[0]
+
+
+# D-0188: false matches found in published bank documents (docs/retail-banking-real).
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Prevention of Money Laundering by the Government",
+        "3.2.1.1 Simplified procedure for settlement",
+        "Bank@Post is offered at 1,900 post offices",
+        "Opportunities@RBI",
+        "| Coutts & Company | 1648 | 16.85 | 164992 |",
+        "Instruction Circular 05319-2024 dated 27.12.2024",
+        "Circular 09/2025-26 dated 02/05/2025",
+        "| Ageas Retail Limited | 7 |",
+        "| Skipton Building Society | 7 |",
+        "Papers as in Annex I-C are needed",
+        "Call us at 1-800-935-9935 to opt out",
+        "Call 888-868-8618 at any time",
+        "Call 1800 1600 or 1800 202 6161 toll free",
+        "Call 0800 111 6768 for help",
+    ],
+)
+@sync
+async def test_d_0188_published_text_is_kept(text: str) -> None:
+    assert (await REDACTOR.redact_texts([text])).texts == [text]
+
+
+@sync
+async def test_d_0188_a_term_the_document_also_writes_in_lower_case_is_no_name() -> None:
+    texts = ["Legal Heirs", "C. Overdrafts", "KYC Number", "the legal heirs, overdrafts, a number"]
+    assert (await REDACTOR.redact_texts(texts)).texts == texts
+
+
+@pytest.mark.parametrize(
+    ("text", "value"),
+    [
+        ("PAN of the customer: ABCPE1234F", "ABCPE1234F"),
+        ("The server 192.168.10.24 was used", "192.168.10.24"),
+        ("Pay to rahul.sharma@okhdfcbank today", "rahul.sharma@okhdfcbank"),
+        ("Pay to RAHUL@YBL today", "RAHUL@YBL"),
+        ("My phone number is +91 98765 43210", "98765 43210"),
+        # Indian mobiles that start like a US toll-free number.
+        ("My mobile phone number is 8885551234", "8885551234"),
+        ("My mobile phone number is +91 88855 51234", "88855 51234"),
+        ("Contact John Smith, Acme Limited", "John Smith"),
+        ("John Smith joined Acme Limited", "John Smith"),
+        ("The legal heir is Priya Sharma", "Priya Sharma"),
+        ("Call 212-487-4444 to reach me", "212-487-4444"),
+    ],
+)
+@sync
+async def test_d_0188_personal_data_is_still_masked(text: str, value: str) -> None:
+    (out,) = (await REDACTOR.redact_texts([text])).texts
+    assert value not in out
+
+
+@sync
+async def test_d_0188_addresses_do_not_make_a_name_a_common_word() -> None:
+    texts = [
+        "The legal heir is Priya Sharma",
+        "priya.sharma@example.com",
+        "https://x.in/priya-sharma",
+    ]
+    assert "Priya Sharma" not in (await REDACTOR.redact_texts(texts)).texts[0]
