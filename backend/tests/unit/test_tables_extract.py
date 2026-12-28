@@ -9,6 +9,7 @@ from openpyxl import Workbook, load_workbook  # type: ignore[import-untyped]
 from openpyxl.worksheet.formula import ArrayFormula  # type: ignore[import-untyped]
 
 from app.modules.ingestion.formulas import fill_formulas
+from app.modules.ingestion.parsing import DoclingParser
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from app.modules.tables.extract import extract_tables, parse_date, parse_number
 from app.modules.tables.schemas import ColumnType
@@ -386,7 +387,9 @@ def test_fr_tsq_09_long_values_are_not_offered_cut() -> None:
     assert (out.columns[1].samples, out.columns[1].distinct) == (["short"], 2)
 
 
-@pytest.mark.parametrize("again", ["Loans FY24", "Loans FY24 (continued)"])
+@pytest.mark.parametrize(
+    "again", ["Loans FY24", "Loans FY24 (continued)", "Loans FY24 (cont'd)", "Contd."]
+)
 def test_fr_tsq_06_a_title_repeated_on_the_next_page_is_not_a_title_of_its_own(again: str) -> None:
     head = ["City", "Region", "Amount"]
     first = md(["Loans FY24"] * 3, head, ["Pune", "West", "500"], ["Goa", "West", "300"])
@@ -400,3 +403,216 @@ def test_fr_tsq_02_a_column_without_a_name_is_not_a_title() -> None:
     out = extract_tables(doc(("table", md(["", "Headcount"], ["Pune", "19"], ["Goa", "7"]))), 9)
     assert (out.tables, out.skipped) == ([], 1)
     assert parse_number("(-5)") is None
+
+
+def paged(*elements: tuple[str, str, int]) -> ParsedDocument:
+    return ParsedDocument(
+        page_count=9,
+        elements=[ParsedElement(kind=k, text=t, page=p, section=["S"]) for k, t, p in elements],  # type: ignore[arg-type]
+    )
+
+
+HEAD = ["City", "Region", "Amount"]
+AGAIN = md(HEAD, ["Agra", "North", "100"], ["Kochi", "South", "200"])
+
+
+@pytest.mark.parametrize("rest", [MORE, AGAIN])
+def test_fr_tsq_06_a_logo_between_the_parts_does_not_cut_a_table(rest: str) -> None:
+    logo = [("text", "EXAMPLE BANK", p) for p in (1, 2, 3)]
+    out = extract_tables(
+        paged(logo[0], ("table", CITIES, 1), logo[1], ("table", rest, 2), logo[2]), 99
+    )
+    assert [len(t.rows) for t in out.tables] == [2 + rest.count("\n") - (rest is AGAIN)]
+
+
+@pytest.mark.parametrize(
+    "between",
+    [
+        [("text", "* Provisional figures.")],
+        [("text", "Continued on next page")],
+        [("heading", "Repeated heading")],
+    ],
+)
+@pytest.mark.parametrize("rest", [MORE, AGAIN])
+def test_fr_tsq_06_parts_with_other_text_between_are_not_stored(
+    between: list[tuple[str, str]], rest: str
+) -> None:
+    out = extract_tables(
+        paged(
+            ("heading", "Repeated heading", 1),
+            ("table", CITIES, 1),
+            *((k, t, 2) for k, t in between),
+            ("table", rest, 2),
+        ),
+        99,
+    )
+    assert (out.tables, out.skipped) == ([], 1)
+
+
+def test_fr_tsq_06_a_table_with_its_own_lead_in_on_the_next_page_is_kept() -> None:
+    for lead in ("Limits for 2025:", "Table 4 Limits for 2025"):
+        out = extract_tables(
+            paged(("table", CITIES, 1), ("text", lead, 2), ("table", AGAIN, 2)), 99
+        )
+        assert [t.caption for t in out.tables] == ["", lead]
+    words = md(["", "Region", "Limit"], ["Agra", "North", "100"], ["Kochi", "South", "200"])
+    out = extract_tables(paged(("table", CITIES, 1), ("text", "x", 2), ("table", words, 2)), 99)
+    assert [len(t.rows) for t in out.tables] == [2]
+
+
+def test_fr_tsq_06_a_row_or_header_cut_by_the_page_break_drops_the_table() -> None:
+    cut = md(HEAD, ["", "(outskirts)", ""], ["Kochi", "South", "200"])
+    wider = md([*HEAD, "Remark"], ["Agra", "North", "old", "x"], ["Kochi", "South", "new", "y"])
+    for rest in (cut, wider):
+        assert extract_tables(paged(("table", CITIES, 1), ("table", rest, 2)), 99).tables == []
+
+
+def test_fr_tsq_06_a_legend_between_the_parts_does_not_hide_the_cut() -> None:
+    legend = md(["Code", "Meaning"], ["W", "West"], ["S", "South"])
+    out = extract_tables(doc(("table", CITIES), ("table", legend), ("table", MORE)), 99)
+    assert [t.columns[0].name for t in out.tables] == ["Code"]
+
+
+def test_fr_tsq_06_a_merged_label_in_a_real_sheet_does_not_cut_the_table() -> None:
+    wb = Workbook()
+    for row in (HEAD, ["Pune", "West", 500], ["Goa", "West", 300], [], ["South zone"]):
+        wb.active.append(row)
+    for row in (["Kochi", "South", 200], ["Salem", "South", 100]):
+        wb.active.append(row)
+    wb.active.merge_cells("A5:C5")
+    out = io.BytesIO()
+    wb.save(out)
+    parsed = DoclingParser()._parse_sync(out.getvalue(), "t.xlsx")
+    assert extract_tables(parsed, 99).tables == []
+
+
+WEST = [["Pune", "West", "500"], ["Goa", "West", "300"]]
+SOUTH = [["Kochi", "South", "200"], ["Salem", "South", "100"]]
+
+
+@pytest.mark.parametrize(
+    ("rows", "left_out"),
+    [
+        ([*WEST, ["Total West", "", "800"], *SOUTH, ["South total", "", "300"]], [2, 5]),
+        ([*WEST, ["West", "Total", "800"], *SOUTH, ["Total", "", "1100"]], [2, 5]),
+        ([["Total West", "", "800"], *WEST, *SOUTH], [0]),
+        ([["West zone", "", ""], *WEST, ["South zone"] * 3, *SOUTH], [0, 3]),
+        ([*WEST, ["Note: provisional", "", ""]], [2]),
+        ([*WEST, ["West total (INR crore)", "", "800"]], [2]),
+        ([*WEST, ["Carried forward", "", "800"]], [2]),
+        ([*WEST, ["TOTAL – WEST", "", "800"]], [2]),
+        ([*WEST, ["Sub-total for West", "", "800"]], [2]),
+        # A name or a total: nobody can tell.
+        ([*WEST, ["Total Energies", "", "77"]], None),
+        ([*WEST, ["Total Energies", "", "300"]], None),
+        ([["A", "x", "1"], ["B", "x", "2"], ["Total loss", "", "3"]], None),
+        # A rating, not a summary row.
+        ([["Good", "x", "410"], ["Average", "x", "300"], ["Poor", "x", "90"]], []),
+        ([["Pune", "Average", "410"], ["Goa", "Good", "300"]], []),
+    ],
+)
+def test_ac_tsq_03_subtotals_and_labels_are_not_records(
+    rows: list[list[str]], left_out: list[int] | None
+) -> None:
+    out = extract_tables(doc(("table", md(HEAD, *rows))), 99)
+    if left_out is None:
+        assert (out.tables, out.skipped) == ([], 1)
+        return
+    (t,) = out.tables
+    assert [i for i, x in enumerate(t.totals) if x] == left_out
+    assert t.columns[2].type == ColumnType.NUMBER
+
+
+@pytest.mark.parametrize(
+    ("text", "value"), [("$ (10.00)", -10), ("$ -", 0), ("₹(1,200)", -1200), ("$ 1,234.50", 1234.5)]
+)
+def test_fr_tsq_04_accounting_format(text: str, value: float) -> None:
+    number = parse_number(text)
+    assert number is not None and number[0] == value
+
+
+def test_fr_tsq_06_many_tables_in_one_section_are_read_fast() -> None:
+    rows = [[f"x{i}", "y", str(i)] for i in range(30)]
+    parts = [[("text", "Next"), ("table", md([f"A{k}", "B", "C"], *rows))] for k in range(300)]
+    start = time.perf_counter()
+    out = extract_tables(doc(*(el for part in parts for el in part)), 99)
+    assert len(out.tables) == 300
+    assert time.perf_counter() - start < 10
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["Theft", "4", "12.5"], ["Total loss", "4", "95"], ["Fire", "3", "40"]],
+        [["Death", "500000", "1200"], ["Total disability", "500000", "900"], ["Illness", "2", "3"]],
+        [["Theft", "1", "1"], ["Fire", "2", "0"], ["Total loss", "3", "1"]],
+        [["Death", "1", "100%"], ["Injury", "1", "50%"], ["Total loss", "2", "100%"]],
+    ],
+)
+def test_ac_tsq_03_a_record_named_total_is_never_left_out(rows: list[list[str]]) -> None:
+    out = extract_tables(doc(("table", md(["Cause", "Claims", "Paid"], *rows))), 99)
+    assert out.tables == []
+
+
+def test_fr_tsq_05_a_rounded_total_still_adds_up() -> None:
+    rows = [["Pune", "₹500.1234"], ["Goa", "₹300.2222"], ["Total West", "₹800.35"]]
+    (t,) = extract_tables(doc(("table", md(["City", "Rs."], *rows))), 99).tables
+    assert t.totals == [False, False, True]
+
+
+@pytest.mark.parametrize("rest", [MORE, AGAIN])
+@pytest.mark.parametrize(
+    ("first", "again"),
+    [
+        (("heading", "Limits"), ("heading", "Limits (continued)")),
+        (("text", "Schedule of Charges"), ("text", "Schedule of Charges")),
+        (
+            ("text", "Table 4: Limits"),
+            ("text", "Table 4: Limits (continued from previous page)"),
+        ),
+        (("text", "Table 4: Limits"), ("text", "Table 4 (contd.): Limits")),
+        (("heading", "Limits"), ("text", "Continued from previous page:")),
+        *(
+            (("heading", "Limits"), ("heading", again))
+            for again in (
+                "Limits (cont'd)",
+                "Limits (cont’d)",
+                "Limits (contd…)",
+                "Limits (2/2)",
+                "Limits – Page 2",
+                "Continued",
+                "(continued)",
+                "Continued from page 1",
+            )
+        ),
+        (("heading", "Table 4 Limits"), ("text", "Table 4 Limits")),
+        (("text", "Codes"), ("table", md(["Total"]))),
+        (("text", "Codes"), ("table", md(["Code", "Meaning"], ["W", "West"], ["S", "South"]))),
+    ],
+)
+def test_fr_tsq_06_a_title_repeated_in_any_form_is_no_new_table(
+    first: tuple[str, str], again: tuple[str, str], rest: str
+) -> None:
+    out = extract_tables(
+        paged((*first, 1), ("table", CITIES, 1), (*again, 2), ("table", rest, 2)), 99
+    )
+    assert "City" not in [t.columns[0].name for t in out.tables]
+
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [
+        ("Loans FY 2023/24", "Loans FY 2024/25"),
+        ("Position 31/12/2025", "Position 31/03/2026"),
+        ("Loans H1/2025", "Loans H2/2025"),
+        ("Act 12 of 2003", "Act 15 of 2019"),
+    ],
+)
+def test_fr_tsq_06_periods_in_a_title_are_no_page_numbers(first: str, second: str) -> None:
+    out = extract_tables(
+        paged(
+            ("heading", first, 1), ("table", CITIES, 1), ("heading", second, 2), ("table", AGAIN, 2)
+        ),
+        99,
+    )
+    assert [len(t.rows) for t in out.tables] == [2, 2]
