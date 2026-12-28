@@ -37,15 +37,13 @@ def compute_checks(
     figures_described: int | None = None,
     injection_risk: str | None = None,
     injection_reason: str | None = None,
+    injection_incomplete: bool = False,
+    injection_reviewed: bool = False,
 ) -> list[CheckResult]:
     checks = _base_checks(status, attempts, error, quarantine_reason, pii_entities)
     if S(status) == S.READY and quarantine_reason is None and injection_risk == "suspicious":
         # FR-INJ-12: ready but flagged for Admin review.
-        checks[2] = CheckResult(
-            name="prompt_injection",
-            result="issue_found",
-            detail=f"Suspicious: {injection_reason or 'no reason given'}; flagged for Admin review",
-        )
+        checks[2] = _suspicious(injection_reason, injection_incomplete, injection_reviewed)
     pii = checks[-1].result
     if pii in ("pending", "not_run"):
         # FR-FIG-07: same pending/not_run rules as `pii`; both run after a successful parse.
@@ -53,6 +51,21 @@ def compute_checks(
     else:
         figure = _figures(figures_total, figures_described)
     return [*checks, figure]
+
+
+def _suspicious(reason: str | None, incomplete: bool, reviewed: bool) -> CheckResult:
+    """FR-RRV-07: a review comes first; an unchecked section is not a finding."""
+    if reviewed:
+        return CheckResult(
+            name="prompt_injection", result="passed", detail="Marked safe by a manager"
+        )
+    if incomplete:
+        return CheckResult(name="prompt_injection", result="incomplete", detail="Not fully checked")
+    return CheckResult(
+        name="prompt_injection",
+        result="issue_found",
+        detail=f"Suspicious: {reason or 'no reason given'}; flagged for Admin review",
+    )
 
 
 def _figures(total: int | None, described: int | None) -> CheckResult:

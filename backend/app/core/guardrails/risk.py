@@ -5,7 +5,7 @@ path, and the document gets the highest level: Benign, Suspicious or Malicious."
 import asyncio
 import enum
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal, Protocol
 
 from pydantic import BaseModel
@@ -47,6 +47,7 @@ class CandidateRisk:
     rules: tuple[str, ...]
     excerpt: str
     reason: str
+    checked: bool = True  # FR-RRV-04: False when the cap or a failure rated it
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,13 @@ class RiskAssessment:
     def reason(self) -> str | None:
         top = [c for c in self.candidates if c.level == self.level]
         return top[0].reason if top and self.level > RiskLevel.BENIGN else None
+
+    @property
+    def incomplete(self) -> bool:
+        """FR-RRV-04: Suspicious only because sections were left unchecked."""
+        return self.level is RiskLevel.SUSPICIOUS and not any(
+            c.checked for c in self.candidates if c.level == self.level
+        )
 
 
 class InjectionRiskAssessor(Protocol):
@@ -142,16 +150,20 @@ class ContextualRiskAssessor:
                 to_judge.append(c)
         to_judge.sort(key=lambda c: c.score, reverse=True)
         for c in to_judge[self._max_judged :]:  # FR-INJ-07
-            results.append(self._result(c, RiskLevel.SUSPICIOUS, "not judged: judge cap reached"))
+            results.append(self._unchecked(c, "not judged: judge cap reached"))
         judged = await asyncio.gather(*(self._judge(c) for c in to_judge[: self._max_judged]))
         results.extend(judged)
-        results.sort(key=lambda r: r.level, reverse=True)
+        # FR-RRV-06: a verdict comes before an unchecked section, whose reason would hide it.
+        results.sort(key=lambda r: (r.level, r.checked), reverse=True)
         level = results[0].level if results else RiskLevel.BENIGN
         return RiskAssessment(level, results)
 
     def _result(self, c: _Candidate, level: RiskLevel, reason: str) -> CandidateRisk:
         excerpt = c.signals[0].text if c.signals else c.section.text[:EXCERPT_CHARS]
         return CandidateRisk(level, c.score, tuple(s.rule for s in c.signals), excerpt, reason)
+
+    def _unchecked(self, c: _Candidate, reason: str) -> CandidateRisk:
+        return replace(self._result(c, RiskLevel.SUSPICIOUS, reason), checked=False)
 
     async def _judge(self, c: _Candidate) -> CandidateRisk:
         try:
@@ -168,7 +180,7 @@ class ContextualRiskAssessor:
                 self._llm.complete_json(messages, JudgeVerdict), self._timeout
             )
         except Exception:  # noqa: BLE001  # BR-INJ-02: judge or redaction failure → Suspicious
-            return self._result(c, RiskLevel.SUSPICIOUS, "judge unavailable")
+            return self._unchecked(c, "judge unavailable")
         return self._result(c, RiskLevel[verdict.level.upper()], await self._clean(verdict.reason))
 
     async def _clean(self, reason: str) -> str:

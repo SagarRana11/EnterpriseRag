@@ -13,7 +13,7 @@ StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", 
 
 
 CheckName = Literal["malware", "parsing", "prompt_injection", "pii", "picture_description"]
-CheckState = Literal["pending", "passed", "issue_found", "not_run", "failed"]
+CheckState = Literal["pending", "passed", "issue_found", "incomplete", "not_run", "failed"]
 
 
 class CheckResult(BaseModel):
@@ -42,6 +42,8 @@ class VersionOut(BaseModel):
     # FR-INJ-12: contextual injection risk (spec 015); null before the scan.
     injection_risk: Literal["benign", "suspicious", "malicious"] | None = None
     injection_reason: str | None = None
+    injection_incomplete: bool = False  # FR-RRV-05
+    injection_reviewed_at: datetime | None = None
     created_at: datetime
     updated_at: datetime
     checks: list[CheckResult]

@@ -19,6 +19,7 @@ from app.modules.ingestion import jobs, service
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
 from app.modules.ingestion.pipeline import ERR_PARSE, MAX_PARSE_RETRIES
 from app.modules.ingestion.repository import SqlIngestionRepository
+from app.modules.ingestion.scanners import InjectionResult
 from app.modules.ingestion.schemas import ParsedDocument
 from app.modules.ingestion.storage import original_key, parsed_key
 from tests.integration.test_auth_schema_live import CFG
@@ -236,6 +237,38 @@ def test_ac_ing_08_pii_redacted_original_unchanged_types_recorded(migrated: None
                 v = await s.get(DocumentVersion, vid)
                 assert v is not None
                 assert {"CREDIT_CARD", "EMAIL_ADDRESS", "PERSON"} <= set(v.pii_entities)
+        finally:
+            await jobs.ingest_shutdown(ctx)
+
+    asyncio.run(go())
+
+
+def test_ac_rrv_05_new_assessment_clears_the_mark(migrated: None) -> None:
+    """FR-RRV-05, FR-RRV-09 on real Postgres; the assessor is fixed, no model is asked."""
+    tenant, doc = uuid.uuid4(), uuid.uuid4()
+
+    class Capped:
+        async def detect(self, title: str, document: ParsedDocument) -> InjectionResult:
+            return InjectionResult(
+                "suspicious", reason="not judged: judge cap reached", incomplete=True
+            )
+
+    async def go() -> None:
+        ctx = await _ctx()
+        ctx["injection"] = Capped()
+        try:
+            vid = await _add_version(ctx, tenant, doc, 1, "notes.md", b"# Notes\n\nFees apply.\n")
+            async with AsyncSession(ctx["db_engine"]) as s:
+                v = await s.get(DocumentVersion, vid)
+                assert v is not None
+                v.injection_reviewed_at, v.injection_reviewed_by = datetime.now(UTC), tenant
+                await s.commit()
+            assert await jobs.ingest_version(ctx, str(vid)) == "ready"
+            async with AsyncSession(ctx["db_engine"]) as s:
+                v = await s.get(DocumentVersion, vid)
+                assert v is not None
+                assert v.injection_risk == "suspicious" and v.injection_incomplete is True
+                assert v.injection_reviewed_at is None and v.injection_reviewed_by is None
         finally:
             await jobs.ingest_shutdown(ctx)
 

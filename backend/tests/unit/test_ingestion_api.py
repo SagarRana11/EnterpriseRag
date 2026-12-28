@@ -122,7 +122,8 @@ def test_ac_ing_02_ac_acc_02_document_outside_scope_is_404_on_every_route(
     """A user with no membership in the document's department cannot tell it exists."""
     up = _post(client, "a.txt", b"x").json()  # type: ignore[attr-defined]
     routes = _doc_routes(client)
-    assert len(routes) == 9  # 7 spec 003 (incl. parsed, FR-ING-18), access (FR-ACC-15), FR-INJ-11
+    # 7 spec 003 (incl. parsed, FR-ING-18), access (FR-ACC-15), FR-INJ-11, FR-RRV-01
+    assert len(routes) == 10
     for method, path in routes:
         url = path.replace("{document_id}", up["document_id"]).replace(
             "{version_id}", up["version_id"]

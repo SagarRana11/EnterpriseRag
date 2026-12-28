@@ -131,6 +131,7 @@ class InjectionResult:
     rules: tuple[str, ...] = ()
     score: float = 0.0
     excerpt: str | None = None
+    incomplete: bool = False  # FR-RRV-04
 
     @property
     def hit(self) -> bool:
@@ -190,4 +191,5 @@ class RiskInjectionDetector:
             top.rules,
             top.score,
             top.excerpt,
+            result.incomplete,
         )

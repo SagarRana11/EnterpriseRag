@@ -10,6 +10,7 @@ from datetime import datetime
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     DateTime,
     Enum,
@@ -143,6 +144,13 @@ class DocumentVersion(Base):
     # FR-INJ-09: benign | suspicious | malicious; null before the scan or for older rows.
     injection_risk: Mapped[str | None] = mapped_column(String(16))
     injection_reason: Mapped[str | None] = mapped_column(Text)
+    # FR-RRV-05: suspicious only because sections were left unchecked.
+    injection_incomplete: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    # FR-RRV-01: a manager marked the suspicious version safe; the finding above stays.
+    injection_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    injection_reviewed_by: Mapped[uuid.UUID | None] = mapped_column()
     # FR-FIG-07: pictures found and described at parse; null before parse or for older rows.
     figures_total: Mapped[int | None] = mapped_column(Integer)
     figures_described: Mapped[int | None] = mapped_column(Integer)

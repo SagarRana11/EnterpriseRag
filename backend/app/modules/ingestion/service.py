@@ -106,6 +106,8 @@ def _version_out(v: DocumentVersion) -> VersionOut:
         quarantine_reason=v.quarantine_reason,
         injection_risk=v.injection_risk,  # type: ignore[arg-type]  # written from RiskLevel
         injection_reason=v.injection_reason,
+        injection_incomplete=bool(v.injection_incomplete),
+        injection_reviewed_at=v.injection_reviewed_at,
         created_at=v.created_at,
         updated_at=v.updated_at,
         checks=compute_checks(
@@ -118,6 +120,8 @@ def _version_out(v: DocumentVersion) -> VersionOut:
             v.figures_described,
             v.injection_risk,
             v.injection_reason,
+            bool(v.injection_incomplete),
+            v.injection_reviewed_at is not None,
         ),
     )
 
@@ -432,6 +436,8 @@ async def quarantine_suspicious(
         raise NotFoundError(document_id)
     version.status = VersionStatus.QUARANTINED
     version.quarantine_reason = ADMIN_QUARANTINE_REASON
+    version.injection_reviewed_at = None  # FR-RRV-08
+    version.injection_reviewed_by = None
     changed = document.active_version_id == version.id
     if changed:
         others = [
@@ -450,6 +456,39 @@ async def quarantine_suspicious(
     )
     if changed:
         await notify_activated(notifier, admin.tenant_id, document_id)  # FR-CHK-01
+    return out
+
+
+async def mark_safe(
+    repo: IngestionRepository,
+    admin: CurrentUser,
+    document_id: uuid.UUID,
+    version_id: uuid.UUID,
+) -> VersionOut:
+    """FR-RRV-01..03: a manager clears the suspicious flag. The finding, the status and the
+    index stay as they are."""
+    version = await repo.version_for_update(admin.tenant_id, document_id, version_id)
+    if version is None:
+        await repo.rollback()
+        raise NotFoundError(version_id)
+    if (
+        version.status != VersionStatus.READY
+        or version.injection_risk != "suspicious"
+        or version.quarantine_reason is not None  # FR-RRV-02: already decided
+        or version.injection_reviewed_at is not None
+    ):
+        await repo.rollback()
+        raise ConflictError("only ready versions awaiting review can be marked safe")
+    version.injection_reviewed_at = datetime.now(UTC)
+    version.injection_reviewed_by = admin.id
+    out = _version_out(version)
+    await repo.commit()
+    event(
+        "suspicious_marked_safe",
+        user_id=admin.id,
+        document_id=document_id,
+        version_id=version_id,
+    )
     return out
 
 

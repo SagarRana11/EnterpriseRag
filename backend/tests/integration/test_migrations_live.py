@@ -15,7 +15,7 @@ from app.modules.access.schemas import unassigned_id
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0016_graphrag"
+HEAD = "0017_injection_review"
 
 
 def _versions() -> list[str]:
@@ -66,5 +66,43 @@ def test_ac_acc_08_migration_0009_moves_existing_documents_to_unassigned() -> No
         )
         assert rows == [([uuid.uuid5(tenant, "unassigned")], "internal")]
         assert uuid.uuid5(tenant, "unassigned") == unassigned_id(tenant)
+    finally:
+        command.downgrade(cfg, "base")
+
+
+def test_ac_rrv_06_migration_0017_keeps_rows_and_reverses() -> None:
+    import uuid
+
+    from tests.integration.test_auth_schema_live import _run
+
+    cfg = Config(str(BACKEND / "alembic.ini"))
+    command.downgrade(cfg, "base")
+    command.upgrade(cfg, "0016_graphrag")
+    tenant, doc, version = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+    risk = "SELECT injection_risk, injection_reason FROM document_versions WHERE id = :v"
+    finding = [("suspicious", "not judged: judge cap reached")]
+    try:
+        _run("INSERT INTO tenants (id, name) VALUES (:t, 'legacy')", {"t": tenant})
+        _run(
+            "INSERT INTO documents (id, tenant_id, title, source, created_by, department_ids) "
+            "VALUES (:d, :t, 'Old', 'upload', :u, ARRAY[CAST(:u AS uuid)])",
+            {"d": doc, "t": tenant, "u": uuid.uuid4()},
+        )
+        _run(
+            "INSERT INTO document_versions (id, tenant_id, document_id, version, object_key, "
+            "filename, mime_type, size_bytes, sha256, status, injection_risk, injection_reason) "
+            "VALUES (:v, :t, :d, 1, 'k', 'a.txt', 'text/plain', 1, 'x', 'ready', 'suspicious', "
+            "'not judged: judge cap reached')",
+            {"v": version, "t": tenant, "d": doc},
+        )
+        command.upgrade(cfg, "head")
+        assert _run(risk, {"v": version}) == finding
+        assert _run(
+            "SELECT injection_incomplete, injection_reviewed_at, injection_reviewed_by "
+            "FROM document_versions WHERE id = :v",
+            {"v": version},
+        ) == [(False, None, None)]
+        command.downgrade(cfg, "0016_graphrag")
+        assert _run(risk, {"v": version}) == finding
     finally:
         command.downgrade(cfg, "base")

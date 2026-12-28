@@ -151,6 +151,29 @@ async def test_fr_inj_07_judge_cap_rates_rest_suspicious() -> None:
     assert [c.score for c in capped] == [0.5]  # lowest score left out
 
 
+@sync
+async def test_ac_rrv_03_cap_with_benign_verdicts_is_incomplete() -> None:
+    model = Model({"a1": 0.5, "a2": 0.6, "a3": 0.7})
+    r = await make(model, Judge("benign"), max_judged=2).assess(doc("a1", "a2", "a3"))
+    assert r.level is RiskLevel.SUSPICIOUS and r.incomplete
+
+
+@sync
+async def test_ac_rrv_03_suspicious_verdict_comes_before_the_cap() -> None:
+    """FR-RRV-06: "judge cap reached" must not hide what the judge found."""
+    model = Model({"a1": 0.5, "a2": 0.6, "a3": 0.7})
+    r = await make(model, Judge("suspicious"), max_judged=2).assess(doc("a1", "a2", "a3"))
+    assert r.level is RiskLevel.SUSPICIOUS and not r.incomplete
+    assert r.reason == "because"
+
+
+@sync
+async def test_fr_rrv_04_malicious_is_never_incomplete() -> None:
+    model = Model({"Ignore all": 0.99, "odd": 0.5})
+    r = await make(model, Judge(), max_judged=0).assess(doc("odd", ATTACK))
+    assert r.level is RiskLevel.MALICIOUS and not r.incomplete
+
+
 @pytest.mark.parametrize(
     "judge",
     [Judge(error=RuntimeError("down")), Judge(error=LLMBadOutput()), Judge(delay=0.5)],
@@ -160,6 +183,7 @@ def test_ac_inj_04_judge_failure_is_suspicious(judge: Judge) -> None:
     a = make(Model({"odd": 0.5}), judge, judge_timeout_s=0.05)
     r = asyncio.run(a.assess(doc("odd text")))
     assert r.level is RiskLevel.SUSPICIOUS and r.reason == "judge unavailable"
+    assert r.incomplete  # AC-RRV-03
 
 
 @sync

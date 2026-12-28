@@ -137,3 +137,29 @@ def test_ac_fig_03_picture_description_check(
     assert (check.result, check.detail) == expected
     pending = compute_checks(S.PROCESSING, 1, None, None, [], 3, 1)[-1]
     assert pending.result == "pending"
+
+
+@pytest.mark.parametrize(
+    ("incomplete", "reviewed", "expected"),
+    [
+        (False, False, (ISSUE, "Suspicious: aimed at an AI; flagged for Admin review")),
+        (True, False, ("incomplete", "Not fully checked")),
+        (True, True, (OK, "Marked safe by a manager")),
+        (False, True, (OK, "Marked safe by a manager")),
+    ],
+)
+def test_ac_rrv_04_suspicious_check(
+    incomplete: bool, reviewed: bool, expected: tuple[str, str]
+) -> None:
+    check = compute_checks(
+        S.READY,
+        1,
+        None,
+        None,
+        [],
+        injection_risk="suspicious",
+        injection_reason="aimed at an AI",
+        injection_incomplete=incomplete,
+        injection_reviewed=reviewed,
+    )[2]
+    assert (check.name, check.result, check.detail) == ("prompt_injection", *expected)

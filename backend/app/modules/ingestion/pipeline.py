@@ -329,6 +329,10 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
     version.pii_entities = redacted.entities
     version.figures_total = figures_total
     version.figures_described = figures_described
+    version.injection_incomplete = injection.incomplete
+    # FR-RRV-09: a review counts for the assessment it was made on.
+    version.injection_reviewed_at = None
+    version.injection_reviewed_by = None
     if injection.level != "benign":
         version.injection_risk = injection.level
         version.injection_reason = (injection.reason or "")[:500] or None

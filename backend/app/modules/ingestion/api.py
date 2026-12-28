@@ -368,6 +368,19 @@ async def quarantine_suspicious_version(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
+@router.post("/{document_id}/versions/{version_id}/mark-safe")
+async def mark_version_safe(
+    document_id: uuid.UUID, version_id: uuid.UUID, repo: Repo, admin: Manager
+) -> VersionOut:
+    """FR-RRV-01: clear the suspicious flag (same permission as quarantine, D-0129)."""
+    try:
+        return await service.mark_safe(repo, admin, document_id, version_id)
+    except service.NotFoundError as exc:
+        raise _not_found() from exc
+    except service.ConflictError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+
+
 @router.patch("/{document_id}/access")
 async def update_document_access(
     document_id: uuid.UUID,

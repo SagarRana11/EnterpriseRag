@@ -148,3 +148,88 @@ def test_ac_inj_06_suspicious_event_listed_and_admin_quarantine(client: TestClie
     assert res.status_code == 200, res.text
     assert res.json()["status"] == "quarantined"
     assert c.post(f"/documents/{doc}/versions/{vid}/quarantine").status_code == 409
+
+
+def test_ac_rrv_01_02_05_mark_safe(client: TestClient, caplog: pytest.LogCaptureFixture) -> None:
+    """FR-RRV-01..03, FR-RRV-08 on real Postgres."""
+    import logging
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import text
+
+    c = client
+    hr = tag_uploads(c)
+    portal = _portal(c)
+    up = c.post("/documents", files={"file": ("a.txt", b"note")}, data={"title": "Memo"})
+    assert up.status_code in (200, 201, 202), up.text
+    doc, vid = up.json()["document_id"], up.json()["version_id"]
+    url = f"/documents/{doc}/versions/{vid}"
+
+    def store(status: str, risk: str, quarantine_reason: str | None = None) -> None:
+        async def run() -> None:
+            async with main.app.state.db_engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "UPDATE document_versions SET status=CAST(:s AS document_version_status), "
+                        "injection_risk=:r, injection_reason='aimed at an AI', "
+                        "quarantine_reason=:q WHERE id=:v"
+                    ),
+                    {"s": status, "r": risk, "q": quarantine_reason, "v": vid},
+                )
+                await conn.execute(
+                    text("UPDATE documents SET active_version_id=:v WHERE id=:d"),
+                    {"v": vid, "d": doc},
+                )
+
+        portal.call(run)
+
+    def reviewer() -> object:
+        async def read() -> object:
+            async with main.app.state.db_engine.connect() as conn:
+                row = await conn.execute(
+                    text("SELECT injection_reviewed_by FROM document_versions WHERE id=:v"),
+                    {"v": vid},
+                )
+                return row.scalar_one()
+
+        return portal.call(read)
+
+    for state in (
+        ("ready", "benign"),
+        ("quarantined", "suspicious", "Prompt-injection risk"),
+        ("ready", "suspicious", "approved after a quarantine"),
+    ):
+        store(*state)
+        assert c.post(f"{url}/mark-safe").status_code == 409, state
+
+    store("ready", "suspicious")
+    outsider = _user(c, "outsider@example.com")
+    assert c.post(f"{url}/mark-safe", headers=outsider).status_code == 404
+    member = c.get("/auth/me", headers=outsider).json()["id"]
+    put = c.put(f"/departments/{hr}/members", json={"user_id": member, "role": "viewer"})
+    assert put.status_code == 200, put.text
+    assert c.post(f"{url}/mark-safe", headers=outsider).status_code == 403
+    assert reviewer() is None
+    assert c.post(f"/documents/{doc}/versions/{uuid.uuid4()}/mark-safe").status_code == 404
+
+    # Two managers at once: the row lock lets one through.
+    with caplog.at_level(logging.INFO, logger="security"), ThreadPoolExecutor(6) as pool:
+        replies = list(pool.map(lambda _: c.post(f"{url}/mark-safe"), range(6)))
+    assert sorted(r.status_code for r in replies) == [200] + [409] * 5
+    out = next(r for r in replies if r.status_code == 200).json()
+    (audit,) = [r for r in caplog.records if r.getMessage() == "suspicious_marked_safe"]
+    me = c.get("/auth/me").json()["id"]
+    assert (vars(audit)["user_id"], vars(audit)["document_id"]) == (me, doc)
+    assert vars(audit)["version_id"] == vid
+    assert out["injection_reviewed_at"] and out["status"] == "ready"
+    assert (out["injection_risk"], out["injection_reason"]) == ("suspicious", "aimed at an AI")
+    check = next(k for k in out["checks"] if k["name"] == "prompt_injection")
+    assert (check["result"], check["detail"]) == ("passed", "Marked safe by a manager")
+    assert c.get(f"/documents/{doc}").json()["active_version_id"] == vid
+    assert str(reviewer()) == c.get("/auth/me").json()["id"]
+    assert c.post(f"{url}/mark-safe").status_code == 409
+
+    gone = c.post(f"{url}/quarantine")
+    assert gone.status_code == 200, gone.text
+    assert gone.json()["status"] == "quarantined"
+    assert gone.json()["injection_reviewed_at"] is None and reviewer() is None
