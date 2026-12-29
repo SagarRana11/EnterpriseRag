@@ -211,3 +211,13 @@ Refs: spec 017 Evaluation/live-run-agreement/005
 - 2026-12-27 (spec 018): seven Evaluator rounds missed split tables because the tests used hand-written elements. Real Docling output puts logos, footnotes and merged labels as text between the parts, cuts rows at the page break and adds header columns. Lesson: take test input for parser consumers from real parsed files first, then write the small cases.
 
 - 2026-12-28 (D-0188): a rule that keeps words the document also writes in lower case first unmasked real names, because `john.smith@example.com` holds them in lower case. Lesson: when a privacy rule learns from the text around it, take addresses and links out first, and test it with planted names inside real documents.
+
+- 2026-12-29 (D-0194): a new account answers every route with 403 until its temporary password is changed, so a test that expects 403 for a role passes for the wrong reason. Lesson: change the password first, and prove in the same test that the account can do something.
+
+- 2026-12-29 (D-0201): Docling's table model moves values between columns on wide tables with rotated headers, and the output still looks like a valid table. When reading PDF text directly, a raised footnote mark joins the number before it (`$0.04` and `1` became `$0.041`); PDFium's font size ignores the text matrix, so multiply both. Lesson: compare parser changes cell by cell with published PDFs before use, not only with the file that showed the fault.
+
+- 2026-12-29 (D-0209): Presidio gives every spaCy name the same score (0.85), so no threshold separates "Joining Meridora" from a person, and four rounds of exception rules only moved the errors. Lesson: when a rule list keeps growing, measure a better model on the real documents. Also: strip table cells before a model reads them; padding was three quarters of the tokens.
+
+- 2026-12-29 (D-0211): a caption in the wrong place hid that halves of a table were stored as whole tables; only comparing the SQL tables of all documents before and after showed it. Lesson: test a parser change on every document at hand and compare each consumer (sections, chunks, SQL tables), not only the parsed text.
+
+- 2026-12-29 (D-0212): a blank spaCy pipeline gives Presidio empty lemmas, and Presidio compares context words with the lemmas, so scores near words such as "phone" would drop without any error. Lesson: fill the lemmas when the model goes, and compare the matches of all other types before and after.

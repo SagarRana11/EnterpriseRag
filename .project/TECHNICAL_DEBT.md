@@ -8,6 +8,22 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0088 Some tables over a page break cannot be asked with SQL
+
+- Type: correctness Severity: medium Introduced: found 2026-12-29, Ingestion/outline/019 (D-0211)
+- Description: in PY-STD-021, Table 2 has a "COPY" watermark read into the header of its second page, and Table 3 has no number or date column, so FR-TSQ-06 cannot prove that the parts belong together and stores neither. Before D-0211 the parts were stored as separate tables, because the misplaced caption stood between them.
+- Impact: no exact counts or totals for such tables; their text stays searchable.
+- Proposed fix: drop watermark words from headers; join parts of the same width on consecutive pages when their column edges match, with tests on real documents first.
+- Owner/target: next table-questions pass. Status: Open
+
+### TD-0087 Name model: memory in containers and time for new text in cloud prompts
+
+- Type: performance Severity: medium Introduced: 2026-12-29, Ingestion/name-model/018 (D-0209, D-0210)
+- Description: (1) the name model adds about 1.4 GB (up to 2.4 GB seen while loading) to the worker and to the API; measured on the host only, the container limits (4g worker, 1g API, both services commented out in Compose) are not tested, and 1g cannot hold it. (2) With a cloud LLM, the first prompt with chunks not seen before took 11 to 18 s to mask on a busy machine; a repeat took under 1 s. The memory of seen sentences is lost at restart. (3) Festival names ("Ganesh Chaturthi") are still masked as persons; `PII_ALLOW_TERMS` can keep them.
+- Impact: the API container would stop for lack of memory; slow first answers with a cloud provider.
+- Proposed fix: raise the API limit before it runs in Compose; an int8 version of the model (about a quarter of the size); keep the results in Redis, or skip the second pass for chunk text that was masked at ingestion.
+- Owner/target: before the worker runs in Compose again. Status: Open
+
 ### TD-0081 Request spans still carry exception messages
 
 - Type: security Severity: low Introduced: found 2026-12-24 (Observability/content-trace/002, L-0027)

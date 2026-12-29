@@ -98,3 +98,31 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: service `get_parsed`, api route, tests
   - Verify: cd backend && uv run pytest -k "fr_ing_18 or ac_ing_02"
   - Evidence: 2026-12-10. service.get_parsed (tenant-scoped version lookup, parsed_key, ObjectNotFoundError/ValidationError → NotFoundError) and `GET /documents/{id}/versions/{vid}/parsed` returning `ParsedDocument`. Test test_fr_ing_18_parsed_output_admin_only (404 before parse, 200 with redacted text, 403 non-Admin, 404 unknown version); AC-ING-02 sweep now 9 routes; rejected version 404 even if its object remains. Evaluator PASS (minors fixed: rejected → 404, element cap in frontend). Unit suite 497 passed.
+- [~] Ingestion/import-progress/016 Report how far each picked Drive file got (D-0196)
+  - Covers: FR-ING-19, AC-ING-14
+  - Depends on: Ingestion/gdrive-picker/013
+  - Seams: `import_files` and `request_import` with the fake Drive (outcomes, reasons); the route over HTTP (Admin only). Not caught: real Google errors.
+  - Output: ingestion/{imports,connectors,jobs,api,schemas}.py, tests
+  - Verify: cd backend && uv run pytest tests/unit -k gdrive
+  - Evidence: 2026-12-29. Unit suite 1386 passed, ruff, mypy, pip-audit, docs, boundary and Compose checks pass; import log checked against real Redis; frontend checks and build pass, 368 tests. Not run: a real import through the restarted worker, make verify-integration. Pending: Evaluator.
+- [~] Ingestion/live-checks/017 Report the checks one by one while a version is processed (D-0207)
+  - Covers: FR-ING-20, AC-ING-15
+  - Depends on: Ingestion/check-report/014
+  - Seams: `process_version` with a repository that records every commit; `compute_checks` per step. Not caught: steps shorter than the poll interval.
+  - Output: ingestion/{checks,models,pipeline,scanners,schemas,service}.py, alembic 0018, tests
+  - Verify: cd backend && uv run pytest tests/unit -k ac_ing_15
+  - Evidence: 2026-12-29. Unit suite, ruff, mypy on app, docs, boundary and Compose checks pass; on throwaway stores test_migrations_live, test_ingestion_pipeline_live, test_ingestion_upload_live, test_ingestion_schema_live and test_guardrails_events_live pass (25). Migration 0018 applied to the owner's database. Not run: a real import through the restarted worker, the rest of make verify-integration. Pending: Evaluator.
+- [~] Ingestion/name-model/018 Find person names in documents with a stronger local model (D-0209, D-0210, D-0212)
+  - Covers: FR-ING-11, AC-ING-08
+  - Depends on: Ingestion/pii-redaction/010
+  - Seams: `PresidioTextRedactor` with a listed-names finder (unit); the real model (integration). Not caught: names in scripts other than Latin, single-word names.
+  - Output: core/guardrails/{names,pii}.py, main.py, worker.py, ingestion/jobs.py, Dockerfile, pyproject.toml, uv.lock, tests
+  - Verify: cd backend && uv run pytest tests/unit -k "d_0209 or d_0210 or d_0212" && uv run pytest -m integration tests/integration/test_person_names_live.py
+  - Evidence: 2026-12-29. ruff and mypy pass; unit suite 1488 passed with en-core-web-sm uninstalled, pip-audit clean, test_person_names_live 10 passed, docs and boundary checks pass. Real parser and filter: HR-HBK-001 masks 25 names and keeps every heading; HR-REG-010 masks 2391 of 2391 employee names and no other text, in 217 s on a busy machine. Three festival names in HR-POL-004 are still masked (TD-0087). After D-0210: reading by sentence finds the same names in 7 HR and bank documents; a short question takes 0.2 to 0.5 s to mask while a long prompt is being masked. The two HR results above were measured before D-0210. Not run: a real upload through the restarted worker, a real chat turn, the container memory, make check-frontend, make verify-integration in full. Pending: Evaluator.
+- [~] Ingestion/outline/019 Nest numbered headings and put table captions before their table (D-0211)
+  - Covers: FR-ING-21, FR-ING-22, AC-ING-16, AC-ING-17
+  - Depends on: Ingestion/parsing/007
+  - Seams: `_section_paths` and `_captions_before_tables` on records; `to_parsed` on a Docling document. Not caught: a heading or caption link Docling misses.
+  - Output: ingestion/parsing.py, tests/unit/test_ingestion_outline.py
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_ing_16 or ac_ing_17"
+  - Evidence: 2026-12-29. Old and new parser compared on 195 documents in docs/ (PDFs up to page 40): no text lost, 179 unchanged, SQL tables 85 to 82 (all 3 in PY-STD-021, TD-0088). Full unit run: 1485 passed, 1 failed (a wrong example in the end-to-end test of this task, since corrected; the 22 tests of this task pass). ruff, mypy, pip-audit, docs, boundary and Compose checks pass. Not run: make verify-integration, check-frontend (no frontend change), keyword search and reranking, a real upload through the restarted worker. Pending: Evaluator.

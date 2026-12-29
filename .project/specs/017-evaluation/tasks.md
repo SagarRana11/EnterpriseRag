@@ -76,3 +76,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: evaluation/{api,service,repository,schemas}.py; tests
   - Verify: make verify; make verify-integration
   - Evidence: tests/unit/test_evaluation_{runner,feedback,drafts}.py (AC-EVL-12..14); tests/integration/test_evaluation_live.py 3 passed on a throwaway Postgres 2026-12-23. Evaluator pending.
+- [~] Evaluation/lost-runs/010 Resume or fail a run whose job is gone
+  - Covers: FR-EVL-24, AC-EVL-15
+  - Depends on: Evaluation/run-job/003
+  - Batch: B5
+  - Seams: Arq job status; `evaluation.service.fail_run`
+  - Output: evaluation/{jobs,repository}.py; tests
+  - Verify: make verify
+  - Evidence: tests/unit/test_evaluation_runner.py (AC-EVL-15), 2026-12-29. Evaluator pending.

@@ -1,7 +1,7 @@
 # Spec: Ingestion core
 
 Feature code: ING
-Status: Implemented (D-0067 adds FR-ING-18, done same session; D-0066; FR-ING-17 added D-0064; first Implemented D-0061; approved D-0041)
+Status: Approved (D-0196 adds FR-ING-19, task open; was Implemented with D-0067, D-0066, D-0064, D-0061; approved D-0041)
 Approved by: sagar rana      Approved on: 2026-12-07 (D-0041)
 Related ADRs: [ADR-0001](../../../docs/adr/0001-modular-monolith-module-boundaries.md)
 
@@ -28,7 +28,7 @@ Chunking, embedding, indexing (milestone 4). Audio/video (milestone 12). Table-a
 - FR-ING-08: Malware scan with ClamAV before parsing; detection → status `rejected`, object deleted, security event (D-0039).
 - FR-ING-09: Docling parses all formats in FR-ING-07; scanned/image-only PDF pages go through OCR (RapidOCR, D-0040). Parsed output keeps page numbers and section headings for citations (milestone 5).
 - FR-ING-10: Prompt-injection scan on parsed text (heuristic rules behind an adapter; classifier in milestone 7, D-0040); detection → status `quarantined` with reason; Admin can approve (continues to `ready`) or reject (D-0039).
-- FR-ING-11: Presidio detects PII in parsed text; PII is redacted in stored parsed output; original in MinIO unchanged; detected entity types recorded in `pii_entities` (D-0039).
+- FR-ING-11: Presidio detects PII in parsed text; PII is redacted in stored parsed output; original in MinIO unchanged; detected entity types recorded in `pii_entities` (D-0039). Person names in documents are found by a local name model, not by spaCy; headings and terms stay as text (D-0209).
 - FR-ING-12: Parse/OCR failures retry up to 3 times with exponential backoff, then status `failed` with a safe error message (D-0039).
 - FR-ING-13: Google Drive connect: Admin completes OAuth; refresh token stored encrypted (`GDRIVE_TOKEN_KEY`); Admin registers Drive folders to sync.
 - FR-ING-14: Drive sync: `POST /connectors/gdrive/sync` (Admin) and a scheduled worker poll (`GDRIVE_POLL_MINUTES`); new Drive files create documents; changed files (Drive modifiedTime/md5) create a new version; unchanged skipped. Files deleted or trashed in Drive are ignored: Drive is only a source; documents are deleted only by an Admin in the platform (D-0040). Google Docs/Sheets/Slides exported to DOCX/XLSX/PPTX.
@@ -36,6 +36,10 @@ Chunking, embedding, indexing (milestone 4). Audio/video (milestone 12). Table-a
 - FR-ING-16: `ingestion.service` exposes a typed interface for milestone 4 to read parsed output of the active version (C-ARCH-2).
 - FR-ING-17 (amendment, D-0064): every `VersionOut` carries `checks`: one `CheckResult` (`name` ∈ {malware, parsing, prompt_injection, pii}; `result` ∈ {pending, passed, issue_found, not_run, failed}; safe `detail` or null) per ingestion check, computed from stored fields (no migration) per the mapping in [design](../../../docs/superpowers/specs/2026-12-09-upload-check-report-design.md). Details carry rule names and entity types only (NFR-ING-04).
 - FR-ING-18 (amendment, D-0067): `GET /documents/{id}/versions/{vid}/parsed` (Admin, tenant-scoped) returns the version's redacted parsed.json as `ParsedDocument`; 404 when it does not exist (not parsed yet, failed, malware or Admin rejected) or cannot be read.
+- FR-ING-19 (amendment, D-0196): `GET /connectors/gdrive/imports` (Admin, tenant-scoped) lists the picked files of the last day, newest first: `state` (queued, downloading, imported, unchanged, skipped, failed), a safe `reason` for a file that was not imported, and `document_id` once there is one. An import that stopped without an end is reported as failed.
+- FR-ING-20 (amendment, D-0207; replaces the "no migration" part and the order of FR-ING-17): while a version is `processing`, `document_versions.current_step` names the check that runs now, and each step is committed before it starts together with the results of the steps before it. That check has the result `running`, earlier ones their own result, later ones `pending`. The list follows the pipeline order: malware, parsing, picture_description, prompt_injection, pii. A retry or a failure clears the step and the results of the run before it.
+- FR-ING-21 (amendment, D-0211): a heading numbered "3.1" belongs to the section of the "3" before it, and "3.1.1" to that of "3.1", when the parser gave them the same level. It stays as it is without such a parent, when the parent is turned into text or a caption (FR-FIG-09), or when its number is not 1 to 3 above the one before it. A chapter ("5.") that is a display heading only by its height (FR-FIG-15) stays a sibling of the chapter before it. Levels that a document sets itself (Word, HTML) are kept.
+- FR-ING-22 (amendment, D-0211): a caption that the parser links to a table but reads after it is placed just before that table when it is drawn above it on the same page. Any other caption stays where it was read.
 
 ## Non-functional requirements
 - NFR-ING-01: All rows, objects and jobs carry `tenant_id`; queries filter by caller's `tenant_id` (D-0032).
@@ -79,6 +83,10 @@ Admin JWT on all endpoints (C-SEC-2). Tenant isolation by `tenant_id`. Malware s
 - AC-ING-11: Other tenant's document returns 404.
 - AC-ING-12: For each version state (pending, processing after scan, malware rejected, Admin rejected, failed, quarantined, ready with and without PII, ready after Admin approval) `checks` matches the design mapping, and no detail contains document text or PII values.
 - AC-ING-13: Admin gets the parsed output of a parsed version (redacted text); 404 before parsing and for an unknown version; non-Admin 403.
+- AC-ING-14: Every picked file is listed from the request on, and ends as imported, unchanged, skipped or failed; the last two carry a reason, and another tenant sees none of it.
+- AC-ING-15: A reader polling a version during a run sees each check go from pending to running to its result, one at a time; a document rated malicious or suspicious never shows the injection check as passed; a run that starts over shows nothing of the run before it.
+- AC-ING-16: "3.1" and "3.2" have "3." in their section path and "4.1" has "4."; restarted numbering, amounts, years and numbered cards are not nested under a wrong heading.
+- AC-ING-17: A caption drawn above its table comes just before it in the parsed output; one below the table, on another page or already before it does not move.
 - AC-ING-12: `make check-compose` passes with the new services.
 
 ## Dependencies

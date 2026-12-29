@@ -41,6 +41,10 @@ Hosted vision APIs; describing pictures in spreadsheets, audio or video; re-desc
 - FR-FIG-20 (D-0095): Each vision call sends `max_tokens` = `VISION_MAX_TOKENS` (default 512).
 - FR-FIG-21 (D-0095): Up to `VISION_CONCURRENCY` (default 2, 1..8) figures are described at once; the output keeps reading order, and a failed call drops only its own figure (FR-FIG-05).
 - FR-FIG-22 (D-0095): The prompt asks for Mermaid only for diagrams with visible arrows; a Mermaid block in the answer is kept only when it is closed and has a directed edge (`-->`, `==>`, `-.->`), otherwise it is removed.
+- FR-FIG-23 (D-0200): A picture with more than `VISION_MAX_PIXELS` (default 1200000) pixels is shrunk to that size, keeping its shape, before it is sent to the vision model.
+- FR-FIG-24 (D-0200): When a picture is not described, the log names its page and a fixed reason: `timeout`, `too_large`, `connection`, `http_<status>`, `empty_answer`, `unavailable` or `unknown`; never text from the service (NFR-FIG-02).
+- FR-FIG-25 (D-0206): A formula that Docling finds in a PDF but does not read is cut out of its page, whatever its size, and the vision model copies it as one line of plain text with its own prompt. It becomes a `text` element in its section; the heading above it stays a heading. Formulas count in `figures_total` and `figures_described`, and pictures come first under `VISION_MAX_PICTURES`.
+- FR-FIG-26 (D-0206): Each number of 3 or more digits that text recognition read in a formula must be in the model's answer with the same digits. Otherwise the formula is dropped and counted as not described, with the reason `numbers_differ` (FR-FIG-24).
 
 ## Non-functional requirements
 - NFR-FIG-01: Vision calls run in Ollama, not the worker; worker memory limit is unchanged (D-0044).
@@ -78,6 +82,8 @@ Images stay on the machine (local Ollama). Admin-only endpoints unchanged.
 - AC-FIG-09: Live: re-ingesting the owner's Careflow Order-Set PDF puts the "How it works" intro and the flow-chart description in one chunk.
 - AC-FIG-14: Unit: the request carries `max_tokens` 512; a Mermaid block with arrows is kept, one with only `---` lines or cut off is removed.
 - AC-FIG-15: Unit: with concurrency 2 and 4 of 5 pictures within the cap, at most 2 calls run at once, descriptions come back in reading order and a failed one is dropped. Live: Bikes PDF describe time measured in Langfuse at concurrency 1 vs 2.
+- AC-FIG-16: Unit: a 2402 x 1213 picture is sent with at most 1200000 pixels and the same shape, a small one unchanged; each failure is logged with its page and reason. Live: the HR board deck (5 pictures) has all 5 described.
+- AC-FIG-17: Unit: an unread formula under the size limits becomes text in its section; one whose long number changed is dropped, counted and logged; pictures come before formulas under the cap. Live: both formulas of HR-CMP-007 (pages 2 and 4) match the page, including `20,00,000`.
 
 ## Dependencies
 Ollama with `qwen2.5vl:7b` pulled (owner action); no new Python dependency (openai client exists).

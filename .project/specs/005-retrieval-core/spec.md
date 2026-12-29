@@ -37,7 +37,7 @@ Spec 004 indexes chunks in Qdrant, but nothing searches them yet.
 - FR-RET-06: Filters: `tenant_id` is always applied and comes from the JWT, never from the body. Optional `document_ids` (list) and `source` filters.
 - FR-RET-07: Each hit has `text`, `citation` {document_id, title, filename, version, section, page_start, page_end, timestamp_start, timestamp_end (null until milestone 12)} and `scores` {rrf, rerank, mmr_rank}.
 - FR-RET-08: `SearchResult.degraded` lists the stages skipped: `dense`, `rerank`, `mmr` (see Error handling).
-- FR-RET-09: `POST /retrieval/search {query, document_ids?, source?}` (Admin only) returns the `SearchResult`. Query length 1..`RETRIEVAL_MAX_QUERY_CHARS` (default 2000), else 422.
+- FR-RET-09: `POST /retrieval/search {query, document_ids?, source?, departments?}` (Super Admin, and Dept Admin for the departments they administer plus Org-wide, D-0194) returns the `SearchResult`. Query length 1..`RETRIEVAL_MAX_QUERY_CHARS` (default 2000), else 422.
 - FR-RET-11: Before reranking, the query is PII-redacted with the shared `PiiRedactor` (Presidio, identifier types per D-0051, D-0052); only the redacted query is sent to Cohere. Document names are redacted the same way (D-0192). Dense and BM25 encoding stay local and use the original query. Redactor failure: skip rerank, `degraded: ["rerank"]` (never send unredacted text, fail closed).
 - FR-RET-10: Only chunks of the active, indexed version of live documents are returned (BR-CHK-01; the swap window of FR-CHK-06 may return both versions briefly).
 
@@ -51,7 +51,7 @@ Spec 004 indexes chunks in Qdrant, but nothing searches them yet.
 
 ## Business rules
 - BR-RET-01: A search never returns another tenant's chunks.
-- BR-RET-02: Only Admins can call the debug search route in this step (D-0006 stays deferred).
+- BR-RET-02: The search route returns raw passages, so only Super Admins and Dept Admins can call it; a Dept Admin never gets passages of a department they do not administer (D-0194). Everyone else asks in the chat.
 
 ## User scenarios
 - Given an indexed PDF about leave policy, When an Admin searches "how many days of annual leave", Then the top hits come from that PDF with page numbers and section path.
@@ -78,7 +78,7 @@ Each degradation is logged (stage, ids) and counted in `retrieval_degraded_total
 
 ## Security and permissions
 - `COHERE_API_KEY` from settings only (SecretStr). Chunk text and the query are sent to Cohere; allowed by D-0002; text is PII-redacted at ingestion (FR-ING-11). The query is PII-redacted before it goes to Cohere (FR-RET-11, D-0080).
-- Admin-only route; tenant from JWT (BR-RET-01, BR-RET-02).
+- Super Admin and Dept Admin route (BR-RET-02); tenant from JWT (BR-RET-01, BR-RET-02).
 - Existing rate limit applies (20 req/min, roadmap step 2).
 
 ## Acceptance criteria
@@ -87,7 +87,7 @@ Each degradation is logged (stage, ids) and counted in `retrieval_degraded_total
 - AC-RET-03: Rerank reorders candidates (fake Reranker in CI; real Cohere test runs only when `COHERE_API_KEY` is set).
 - AC-RET-04: MMR drops a near-duplicate chunk in favour of a different relevant one.
 - AC-RET-05: Each degradation row in Error handling produces the stated response and `degraded` list.
-- AC-RET-06: Non-Admin gets 403; empty or over-long query gets 422.
+- AC-RET-06: A user who administers no department gets 403; a Dept Admin gets hits of their own department only and 403 for another (D-0194); empty or over-long query gets 422.
 - AC-RET-07: Chunking indexing still passes its full suite after the encoders move to `app/core/ai`.
 - AC-RET-08: After searches, `/metrics` exposes the retrieval metrics, and the Grafana dashboard JSON is provisioned and loads in the `monitoring` profile.
 - AC-RET-10: A query containing an email and a phone number reaches the Reranker with both redacted; dense/sparse encoders get the original; a failing redactor yields `degraded: ["rerank"]` and no Reranker call.

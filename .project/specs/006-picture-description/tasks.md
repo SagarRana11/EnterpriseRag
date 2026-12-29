@@ -60,3 +60,19 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked.
   - Output: core/config.py, core/ai/vision.py, ingestion/{pipeline,jobs}.py, .env.example, docker-compose.yml, docs/getting-started.md, unit tests
   - Verify: make verify; live Bikes PDF timing at concurrency 1 vs 2
   - Evidence: 2026-12-13. Settings VISION_MAX_TOKENS/VISION_CONCURRENCY; adapter sends max_tokens, clean_description drops arrowless or cut-off Mermaid; describe_figures uses a semaphore + gather, order kept. Tests test_fr_fig_20/22 (vision), test_fr_fig_21 (pipeline). make verify backend 585 passed, ruff/mypy/pip-audit clean; check-frontend pre-existing prettier failure. Pending: live timing, Evaluator.
+- [~] Figures/vision-limits/008 Shrink large pictures, name the reason of a skipped one
+  - Covers: FR-FIG-23, FR-FIG-24, AC-FIG-16
+  - Depends on: Figures/vision-speed/007
+  - Batch: B5
+  - Seams: core/ai vision adapter (`fit_image`, `VisionUnavailable.reason`); ingestion pipeline `describe_figures`
+  - Output: core/config.py, core/ai/vision.py, ingestion/pipeline.py, .env.example, docker-compose.yml, docs/getting-started.md, unit tests
+  - Verify: make verify; live describe of docs/hr/HR-BRD-2026-Q2_People_Review_Board_Paper.pptx
+  - Evidence: 2026-12-29. `fit_image` (Pillow, LANCZOS, off the event loop), `VisionUnavailable.reason`, page and reason in `ingestion_figure_skipped`. Tests test_ac_fig_16_* (vision, pipeline). Backend 1397 passed, ruff, mypy, pip-audit, docs, boundary and compose checks clean. Live, in process with VISION_CONCURRENCY=1: the HR board deck gave 5 of 5 descriptions (before: 3 of 5), 37 to 89 s per picture; the slide 5 chart values match the slide. Pending: worker restart and re-ingest of the deck, Evaluator.
+- [~] Figures/formulas/009 Read formulas that Docling finds but leaves empty
+  - Covers: FR-FIG-25, FR-FIG-26, AC-FIG-17
+  - Depends on: Figures/vision-limits/008
+  - Batch: B6
+  - Seams: core/ai `PictureDescriber.read_formula`; ingestion parsing (`to_parsed`), pipeline `describe_figures`
+  - Output: ingestion/{formula_images,parsing,pipeline,schemas}.py, core/ai/vision.py, unit tests
+  - Verify: make verify; live parse and read of docs/hr/HR-CMP-007_Compensation_and_Benefits_Standard_v4.0.pdf
+  - Evidence: 2026-12-29. Tests test_ac_fig_17_* (vision 1, parsing 2, pipeline 3). Backend 1421 unit tests passed; ruff, mypy, pip-audit, docs, boundary and compose checks clean. Live, in process: both formulas of HR-CMP-007 read in their sections, `VP=Fixed×T_grade×(0.6C+0.4P)×d/365` and `G=min(15/26×Basic_last×Y, 20,00,000)`, same as the page. Not run: integration tests. Pending: worker restart and re-ingest of the PDF, Evaluator.

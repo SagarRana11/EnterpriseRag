@@ -50,6 +50,7 @@ fintech-eval measures retrieval only: whether the right chunk was found. Nothing
 - FR-EVL-21: A Super Admin lists the tenant's runs, newest first, each with its status, summary, golden-set name and version (amendment 2026-12-23, D-0165).
 - FR-EVL-22: The thumbs-down queue shows each message's conversation and whether it already has a draft. A Super Admin reads the question and answer of one thumbs-down message at a time, and each read is audited like any other admin chat read (FR-ACC-18) (D-0165).
 - FR-EVL-23: Whoever may review drafts (FR-EVL-17) lists the names of golden sets, without their items or runs, to choose where an approved draft goes (D-0165).
+- FR-EVL-24: A worker sweep every 10 minutes finds runs that are `pending` or `running` while their job no longer exists. A run younger than 24 hours is queued again and resumes from its stored results; an older one becomes `failed` with the error `interrupted` (amendment 2026-12-29, D-0203).
 
 ## Non-functional requirements
 - NFR-EVL-01: Online evaluation adds no work to the chat request path. Sampling and judging run only in the worker.
@@ -108,6 +109,7 @@ fintech-eval measures retrieval only: whether the right chunk was found. Nothing
 - AC-EVL-12: Runs are listed newest first with golden-set name and version. Another tenant sees none, and a non-admin gets 403.
 - AC-EVL-13: The queue carries no question or answer text. Reading one message returns both and writes one `admin_chat_read` audit event. A message without a thumbs-down is 404. After promotion the message shows as promoted.
 - AC-EVL-14: A Super Admin and a Dept Admin get the golden-set names. Other users get 403.
+- AC-EVL-15: A run without a job resumes within 24 hours and fails after that. A run whose job is waiting or working, or that has just finished, is left alone.
 
 ## Dependencies
 - Specs 008/009 (agent `run_turn`, `Outcome`, citations), 013 (access scope), 004/016 (indexed chunks), 007 (Langfuse tracing).

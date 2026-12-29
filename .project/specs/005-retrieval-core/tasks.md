@@ -81,3 +81,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: retrieval/service.py, test_retrieval_search.py
   - Verify: make verify
   - Evidence: 2026-12-28, uncommitted. 441 related unit tests pass. Real Cohere scores on 42 questions: numbers in D-0192. Full make verify and Evaluator not run.
+- [~] Retrieval/dept-admin-search/009 Dept Admins search the departments they administer (D-0194)
+  - Covers: FR-RET-09, BR-RET-02, AC-RET-06
+  - Depends on: Retrieval/api/005
+  - Batch: B3
+  - Seams: `AccessService.resolve_search_scope` on fakes (catches a wrong role or department); `POST /retrieval/search` on real Postgres and Qdrant (catches a leak through the route)
+  - Output: access/service.py, retrieval/api.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-29, uncommitted. test_access_service (d_0194), test_retrieval_api_live 8 passed on throwaway stores (own confidential passage found, other department 403, viewer 403, both can open a chat). make check-backend passes, unit 1381. Full make verify-integration, a browser run and the Evaluator not run.

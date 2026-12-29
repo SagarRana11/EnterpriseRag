@@ -1,37 +1,48 @@
 # Progress
 
 ## Current state
-Phase: Phase 1, spec 016 Chunking phase 2 Implemented; spec 017 Evaluation tasks 001-008 [x] (2026-12-23), amendment D-0165 task 009 in progress; next roadmap step after evaluation (planning)
-Active spec: [018-tables-sql](specs/018-tables-sql/spec.md) and [019-graphrag](specs/019-graphrag/spec.md), both built (D-0169..D-0171), 018 Evaluator PASS 2026-12-27; earlier: [005-retrieval-core](specs/005-retrieval-core/spec.md) Implemented (D-0086); 004 Implemented (D-0078); 003 Implemented; [004-frontend-auth](../../frontend/.project/specs/004-frontend-auth/spec.md) (frontend records live in frontend/.project) Approved (D-0049), tasks 001..003 done, awaiting owner confirmation; 002 Implemented (D-0036)
-Active milestone: Ingestion core (branch `feat/ingestion-core`, from feat/auth); Auth done on feat/auth (pushed, not merged); Foundation on feat/foundation
-Active task: spec 017 Evaluation/admin-reads/009 (D-0165, frontend screens); tasks 001-008 [x] (task 005 closed after the Langfuse 4.x upgrade, D-0164). Spec 015 awaiting owner confirm for Implemented.
+Phase: Phase 1 closed 2026-12-29 with leftovers (D-0193); Phase 2 (hosted platform for many organizations, D-0198) in planning
+Active spec: none
+Active milestone: none; the leftovers are in the [roadmap](roadmap.md#phase-1-leftovers-d-0193)
+Active task: none; tasks still marked `[~]` or `[ ]` are Phase 1 leftovers
 Blockers: none.
-Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant tenant isolation approach (Phase 2 ADR, D-0032); compliance
-Next action: owner confirms D-0184. Then: live runs that need the local model on a quiet machine (`scripts/agent-live-check.py simple` and `complex`, `scripts/chunk-benchmark.py`, the LLM-backed integration tests), full `make verify`, close the Evaluator-passed tasks, `make infra` (starts the new backup service).
+Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant isolation at many organizations (HLD 022 proposes keeping ADR-0009 for now); compliance
+Next action: owner reviews [spec 022](specs/022-organizations/spec.md) (Draft) and [ADR-0012](../docs/adr/0012-row-level-security-per-organization.md) (Proposed); after approval, start batch B1.
 
 ## Session log (newest first, keep last 5)
-### 2026-12-28 (session 28, retail banking test set)
-Done: 12 real retail banking documents saved and ingested with local models only (D-0187); 48-question evaluation set and manual sheet; `scripts/ingest-folder.py`, `scripts/rag-e2e-check.py`; results in docs/evaluation/retail-banking/RESULTS.md: parsing 11 of 12 pass, recall@8 0.70 against a limit of 0.80. Langfuse image storage configured. TD-0086 added, TD-0059, TD-0060, TD-0085 updated. Not committed. Open: owner decides on the fixes for those four; answer evaluation not run.
-Later the same day (D-0189): spreadsheets skip the LLM context step (spec 016 task 008 [~], spec back to Approved); unit 1368 passed; not committed; the worker must be restarted; recall not measured, Evaluator not run.
-Later the same day (D-0192): the reranker sees the document name (spec 005 task 008 [~]); on 42 questions the right passage is first in 0.76 instead of 0.60; not committed, Evaluator not run.
-Later the same day (D-0191): the chat searches the message as typed and its rewrite (spec 008 task 008 [~]); 100 candidates are tested by the owner; not measured live, Evaluator not run, not committed.
-Later the same day (D-0190): at least 5 chunks go to the answer LLM, the 0.4 limit applies past that (spec 008 task 007 [~]); 323 agent, config and worker unit tests pass; not committed; Evaluator and a live chat turn not run; the worker must be restarted.
-Later the same day (D-0188): HTML layout tables and false redactions fixed (core/guardrails/pii.py, modules/ingestion/parsing.py) with tests; not committed; the worker must be restarted; RBI KYC, the RBI payment report, the Chase agreement and the FCA spreadsheet were ingested again with the owner's approval; recall@8 went from 0.70 to 0.79 (RESULTS.md).
-Tests run: unit 1339 passed; new integration test passed on throwaway stores; ruff, make check-docs, check-compose, check-boundaries pass; mypy has one error in the unchanged alembic 0016; full make verify and verify-integration not run.
-Files modified: docker-compose.yml, scripts/{ingest-folder,rag-e2e-check}.py, backend/tests/{unit/test_retail_banking_golden,integration/test_retail_banking_e2e_live}.py, docs/{retail-banking-real,evaluation,getting-started.md}, .project/{decisions,progress,TECHNICAL_DEBT}.md
-### 2026-12-27 (session 27, risk review)
-Done: spec 021 (D-0185) and frontend spec 014 (D-0186) built: mark-safe, "Not fully checked", judge's reason first; tasks [~], Evaluator PASS for both, minors fixed. Open for closing: diagrams, commit, owner confirmation. Migration 0017 is applied to the dev database; the worker must be restarted. Test documents added in docs/payments and docs/payments-real; four uploaded and indexed. TD-0085 found: the RBI report lost its body text.
-Tests run: backend unit 1337 passed; full integration on throwaway stores 178 passed, 1 skipped, then the changed files again after the Evaluator fixes; frontend make verify passes, 349 tests. No browser run.
-Files modified: backend/app/{core/guardrails/risk.py,modules/ingestion/*}, alembic 0017, tests, docs/getting-started.md, .project/{decisions,progress,TECHNICAL_DEBT}.md, specs/021; frontend repo
-### 2026-12-27 (session 26, Evaluator findings)
-Done: Evaluator rounds on spec 018 task 001 and spec 008 task 006 [~]; findings fixed (D-0184, owner to confirm), both PASS in the end; one minor each fixed afterwards. TD-0084 added, TD-0079 and TD-0071 updated. Not committed. The worker must be restarted; its sweep then extracts all tables again.
-Tests run: see the Evidence of both tasks; LLM-backed tests and full make verify-integration not run.
-Files modified: backend/app/modules/{tables/extract.py,agent/stream_filter.py,agent/prompts.py}, tests/unit/test_{tables_extract,agent_stream_filter}.py, .project/{decisions,progress,LEARNINGS,TECHNICAL_DEBT}.md, specs/{008,018}
-### 2026-12-26 (session 25, graph queue)
-Done: graph jobs and the graph sweep have their own queue beside parsing and indexing (D-0183, FR-GRF-11, spec 019 task 007 [~]); Evaluator PASS; TD-0083 found. All open backend work committed. The worker must be restarted to use it.
-Tests run: unit 1064 passed; 33 related integration tests passed on throwaway stores; make check-docs, check-boundaries, check-compose, pip-audit pass; frontend checks pass except the build, which was not run; full make verify-integration not run.
-Files modified: backend/app/{worker.py,core/jobs.py,core/config.py,modules/graphrag/service.py}, tests, .env.example, Makefile, docker-compose.yml, docs/getting-started.md, .project/{decisions,progress,TECHNICAL_DEBT}.md, specs/019
-### 2026-12-24 (session 24, rest of Phase 1)
-Done: roadmap step 14 out of scope (D-0177); spec 020 built: 90-day conversation retention, daily backup and restore, chunk benchmark script (D-0179); frontend specs 010, 011, 013 built (ratings, quarantine actions, users page, chat export). Evaluators: 004 tasks 010-015, 006, 007 task 001, 008, 009, 010, 017 task 009, 020 and frontend 006, 010-013 PASS; 018 FAIL three times, findings fixed afterwards. Fixed on the way: `.env.example` could not start the app, `AGENT_MIN_CHUNK_SCORE` default 0.4, a finished answer lost when the client leaves (D-0181). Not committed.
-Tests run: unit 1040 passed, then only the changed table tests again (95 passed); integration without LLM 149 passed, 1 timed out under load (test_evidence_e2e_live) and was not repeated; frontend 331 passed. Not run: LLM-backed integration tests, benchmark, live agent runs, frontend build (machine out of memory).
-Files modified: backend/app/modules/{conversation,evaluation,agent,tables}/*, core/config.py, worker.py, scripts/*, docker-compose.yml, Makefile, .env.example, docs, tests, .project/*; frontend repo
+### 2026-12-29 (session 36, heading numbers and table captions)
+Done: numbered headings nest by their number, and a table caption comes before its table (D-0211, spec 003 task 019 [~]). PY-STD-021 loses 3 partial SQL tables, accepted by the owner (TD-0088). Not committed. Open: restart the worker, then ingest documents again when the owner says so; owner confirms the agent decisions; Evaluator.
+Tests run: see the Evidence of the task.
+Files modified: backend/app/modules/ingestion/parsing.py, backend/tests/unit/test_ingestion_outline.py, .project/{decisions,progress,LEARNINGS,TECHNICAL_DEBT}.md, specs/003
+### 2026-12-29 (session 35, wrong person masking)
+Done: person names in documents are found by a stronger local model, so headings such as "Contacts by location" stay; chat, search, graph and evaluation use it too (D-0209, D-0210, spec 003 task 018 [~]). The spaCy model is removed (D-0212). Existing indexes kept on owner instruction. Not committed. Open: restart the worker and the API; owner confirms the agent decisions; Evaluator; memory in containers and masking time for cloud prompts (TD-0087).
+Tests run: see the Evidence of the task; make verify-integration not run in full.
+Files modified: backend/app/core/guardrails/{names,pii}.py, backend/app/{main,worker}.py, backend/app/modules/ingestion/jobs.py, backend/Dockerfile, tests, docs/getting-started.md, .project/{decisions,progress,LEARNINGS,TECHNICAL_DEBT}.md, specs/003
+### 2026-12-29 (session 34, checks one by one)
+Done: the running ingestion step is stored and the upload checks advance one by one (D-0207, spec 003 task 017 [~]; frontend D-0208). Migration 0018 applied locally. Not committed. Open: restart the worker, look at a real import in the browser, owner confirms the agent decisions, Evaluator.
+Tests run: see the Evidence of the task; frontend checks and build pass, 397 tests.
+Files modified: backend/app/modules/ingestion/{checks,models,pipeline,scanners,schemas,service}.py, alembic 0018, tests, .project/{decisions,progress}.md, specs/003, specs/022 plan (migration number); frontend repo
+### 2026-12-29 (session 33, tables with drawn borders)
+Done: fully bordered PDF tables are read from their borders, and Indian place names are no longer redacted as persons (D-0201). Table 3 of HR-CMP-007 matches the PDF in every cell. Not committed. Open: restart the worker and re-ingest affected PDFs; owner confirms the agent decisions; Evaluator; retrieval not measured.
+Tests run: every part of make verify passes (run side by side; unit 1410, frontend 388); test_ingestion_parsing_live 2 passed; make verify-integration not run in full.
+Files modified: backend/app/modules/ingestion/{ruled_tables,parsing}.py, backend/app/core/guardrails/pii.py, tests, .project/{decisions,progress,LEARNINGS}.md
+### 2026-12-29 (session 32, HR test documents)
+Done: 8 synthetic HR documents (1.1 to 4.7 MB; pdf, docx, xlsx, pptx, html) in docs/hr and in the owner's Google Drive, folder "Meridora HR (RAG test documents)"; answer key with 30 questions in docs/evaluation/hr/README.md (do not ingest it). Not indexed, on owner instruction. Not committed. Open: owner imports them; parsing and retrieval not measured.
+Tests run: all files pass validate_upload; make check-docs. No code changed.
+Files modified: docs/hr/, docs/evaluation/hr/README.md, .project/progress.md
+### 2026-12-29 (session 32, Phase 2 planning)
+Done: Phase 2 redefined as one hosted platform for many organizations (D-0198, roadmap); HLD 022 confirmed (D-0199); spec 022, plan and 13 tasks written as Draft, ADR-0012 Proposed. No code changed. Not committed. Open: owner approves the spec and the ADR; frontend spec for the new pages.
+Tests run: make check-docs passes; make verify not run, only documents changed.
+Files modified: .project/{decisions,progress,roadmap}.md, specs/022-organizations, docs/adr/0012
+### 2026-12-29 (session 31, Drive import progress)
+Done: picked Drive files report their state and reason (D-0196, spec 003 task 016 [~]); the Drive page shows them with the Upload card (frontend D-0197). Not committed. Open: why the owner's first import made no document is not known yet (worker log line `gdrive_import_completed` or `gdrive_import_failed`); restart the worker and import again; Evaluator, browser check.
+Tests run: see the Evidence of the task; make verify-integration not run.
+Files modified: backend/app/modules/ingestion/{imports,connectors,jobs,api,schemas}.py, tests, .project/{decisions,progress}.md, specs/003; frontend repo
+### 2026-12-29 (session 30, chat and search for department members)
+Done: Dept Admins can search the departments they administer (D-0194, spec 005 task 009 [~]); frontend shows the chat to every department member and the search to Dept Admins (frontend D-0195). Not committed. Open: owner confirms the agent decisions, browser check, Evaluator.
+Tests run: make check-backend passes, unit 1381; test_retrieval_api_live 8 passed on throwaway stores; frontend checks and build pass, 362 tests; full make verify-integration not run.
+Files modified: backend/app/modules/{access/service.py,retrieval/api.py}, tests, docs/getting-started.md, .project/{decisions,progress,LEARNINGS}.md, specs/005; frontend repo
+### 2026-12-29 (session 29, Phase 1 closed)
+Done: Phase 1 closed on owner instruction, leftovers listed in the roadmap (D-0193). No code, task marker or spec status changed. Not committed.
+Tests run: make check-docs passes (trace, links, append-only); make verify not run, only documents changed.
+Files modified: .project/{decisions,progress,roadmap}.md
