@@ -1,0 +1,124 @@
+# Tasks: PII policies and review (PII)
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [ ] PiiPolicies/detect-split/001 Detection separate from masking
+  - Covers: FR-PII-08, AC-PII-04
+  - Depends on: -
+  - Batch: B1
+  - Seams: `detect()` and `redact_texts()` in core/guardrails/pii.py, against recorded outputs of today
+  - Output: core/guardrails/pii.py, recorded regression texts, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/encryption/002 Encrypted originals and review copies
+  - Covers: FR-PII-30, NFR-PII-06, AC-PII-21
+  - Depends on: PiiPolicies/detect-split/001
+  - Batch: B1
+  - Seams: object store contract suite, run on the plain and the encrypting store; the encryption job on real MinIO
+  - Output: core/{encryption,config}.py, ingestion/{storage,jobs}.py, scripts for backup and restore checked, .env.example, docs/getting-started.md, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/policies/003 Policies, categories and engine
+  - Covers: FR-PII-01, FR-PII-02, FR-PII-03, FR-PII-04, FR-PII-05, BR-PII-02, BR-PII-08, AC-PII-01, AC-PII-02
+  - Depends on: PiiPolicies/encryption/002
+  - Batch: B2
+  - Seams: engine function; `/privacy/policies` and `/privacy/categories`
+  - Output: privacy/{models,repository,policy,service,schemas,api}.py, migration, start policies, access/policy/policy.csv, main.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/transforms/004 Keep, partial, alias and tag
+  - Covers: FR-PII-06, FR-PII-07, AC-PII-03
+  - Depends on: PiiPolicies/policies/003
+  - Batch: B2
+  - Seams: transformation function; alias code uniqueness on real Postgres
+  - Output: privacy/transform.py, `documents.alias_code`, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/classification/005 Context labels by rules and LLM
+  - Covers: FR-PII-09, FR-PII-10, FR-PII-11, NFR-PII-05, BR-PII-10, AC-PII-05, AC-PII-06
+  - Depends on: PiiPolicies/transforms/004
+  - Batch: B2
+  - Seams: classifier with a recording LLM fake; the labelled set on the local model
+  - Output: privacy/classify.py, temporary identifiers in core/guardrails, labelled synthetic set and results in docs/evaluation/pii, settings with measured values, tests
+  - Verify: make verify && make verify-integration; the live run on the local model
+  - Evidence:
+- [ ] PiiPolicies/review-gate/006 Ingestion stops at review
+  - Covers: FR-PII-12, FR-PII-13, FR-PII-31, NFR-PII-01, BR-PII-01, BR-PII-09, AC-PII-12, AC-PII-22
+  - Depends on: PiiPolicies/classification/005
+  - Batch: B3
+  - Seams: `process_version` and quarantine decision with the review port; review states (unit)
+  - Output: ingestion/{models,pipeline,service,checks,schemas,jobs}.py, privacy/{reviews,service}.py, migration, main.py, worker.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/review-api/007 Review view, corrections and marks for missed personal data
+  - Covers: FR-PII-14, FR-PII-15, FR-PII-16, FR-PII-32, NFR-PII-02, BR-PII-07, AC-PII-09, AC-PII-19, AC-PII-25
+  - Depends on: PiiPolicies/review-gate/006
+  - Batch: B3
+  - Seams: `/privacy/reviews` routes for each role
+  - Output: privacy/{api,service,schemas,repository}.py, access policy, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/release/008 Approve, release, reject
+  - Covers: FR-PII-18, FR-PII-19, FR-PII-20, BR-PII-03, AC-PII-07, AC-PII-08, AC-PII-17
+  - Depends on: PiiPolicies/review-api/007
+  - Batch: B3
+  - Seams: approve and reject routes; release job killed at each step, on real stores
+  - Output: privacy/{service,jobs}.py, ingestion release adapter, sweep, worker.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/admin-decisions/009 Exceptions, manual review and second person
+  - Covers: FR-PII-17, BR-PII-04, BR-PII-05, BR-PII-06, AC-PII-10, AC-PII-11
+  - Depends on: PiiPolicies/release/008
+  - Batch: B4
+  - Seams: request and decide routes with several departments and with one admin
+  - Output: privacy/{service,api,models}.py, migration, access/service.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/queue/010 Categories on upload and Drive, bulk approval, overdue
+  - Covers: FR-PII-22, FR-PII-23, FR-PII-24, AC-PII-13, AC-PII-14
+  - Depends on: PiiPolicies/admin-decisions/009
+  - Batch: B4
+  - Seams: upload and Drive folder routes; Drive sync with the fake Drive; bulk route; clock as a dependency
+  - Output: ingestion/{api,service,connectors,imports,schemas}.py, privacy/{service,api,jobs}.py, migration, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/re-evaluation/011 Policy changes and existing documents
+  - Covers: FR-PII-21, FR-PII-26, FR-PII-27, AC-PII-15, AC-PII-16
+  - Depends on: PiiPolicies/queue/010
+  - Batch: B4
+  - Seams: saving a policy; re-evaluation route; search before and after release on real Qdrant
+  - Output: privacy/{service,jobs}.py, ingestion/service.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/kept-values-search/012 Approved values in search and cloud requests
+  - Covers: FR-PII-28, FR-PII-29
+  - Depends on: PiiPolicies/re-evaluation/011
+  - Batch: B5
+  - Seams: `SearchService` and the redacting LLM with recording fakes
+  - Output: core/guardrails, retrieval/service.py, agent/{redacting_llm,service,graph}.py, conversation, evaluation, graphrag and tables wiring, main.py, worker.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/kept-values-answer/013 Approved values in answers
+  - Covers: NFR-PII-03, AC-PII-20
+  - Depends on: PiiPolicies/kept-values-search/012
+  - Batch: B5
+  - Seams: a streamed chat turn through the output rail
+  - Output: guardrails/service.py, agent/{service,stream_filter}.py, tests; latency result
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/dashboard-api/014 Overview and audit log
+  - Covers: FR-PII-25, AC-PII-18
+  - Depends on: PiiPolicies/kept-values-answer/013
+  - Batch: B6
+  - Seams: `/privacy/overview` and `/privacy/audit` on real Postgres
+  - Output: privacy/{repository,service,api,schemas}.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] PiiPolicies/end-to-end/015 Full journey, leak search, measurements, documents
+  - Covers: NFR-PII-04, AC-PII-23, AC-PII-24
+  - Depends on: PiiPolicies/dashboard-api/014
+  - Batch: B6
+  - Seams: the running stack from upload to a chat answer, local model
+  - Output: end-to-end test, measurement results, architecture.md, data-models.md, glossary.md, module diagrams, docs/getting-started.md, frontend-sync run
+  - Verify: make verify && make verify-integration; the live run on the local model
+  - Evidence:
