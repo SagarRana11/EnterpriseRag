@@ -10,8 +10,10 @@ greedily up to `max_tokens` with trailing pieces of up to `overlap` tokens repea
 start of the next chunk. Tables are kept whole when they fit, otherwise split by rows with
 the header repeated in each part; tables never overlap. Each table part starts with its
 context (D-0138): the section path and a short text just before the table (its caption or
-lead-in), so its embedding says what the table is about. Overlap is chosen in whole pieces,
-so a last piece longer than `overlap` means the next chunk starts without overlap.
+lead-in), so its embedding says what the table is about. Table cells lose the spaces that only
+line up columns; a table that is split repeats its real column names (FR-CHK-21, FR-CHK-22).
+Overlap is chosen in whole pieces, so a last piece longer than `overlap` means the next chunk
+starts without overlap.
 """
 
 import re
@@ -31,6 +33,10 @@ _SPLITTERS: tuple[re.Pattern[str], ...] = (
 _TABLE_RULE = re.compile(r"^\s*\|?\s*:?-{3,}")
 # D-0138: a text this short right before a table is read as its caption or lead-in.
 _CAPTION_MAX_TOKENS = 40
+_PIPE = re.compile(r"(?<!\\)\|")
+# A number, amount or date as a cell value; "Q3 FY26" and "Notice (days)" are names.
+_VALUE = re.compile(r"^\W{0,3}(?:(?:rs\.?|inr|usd|eur|gbp)\s*)?\W{0,3}\d", re.IGNORECASE)
+_NO_NAME = {"-", "--", "–", "—", "na", "n/a", "nil", "tbd", "pending", "free", "waived"}
 
 
 class Tokenizer(Protocol):
@@ -126,7 +132,8 @@ def _merge_small(
     FR-CHK-14: a group made only of small sections also absorbs a following small section
     of the same parent, so a run of short siblings (cards, list items) stays together. The
     total never exceeds `cap`; the merged key is the longest shared path (the parent
-    heading) when there is one."""
+    heading) when there is one. FR-CHK-20: without a shared heading only two small sections
+    merge, so a stray line does not give its title to the long section after it."""
     out: list[_Group] = []
     for key, els in groups:
         size = sum(count(e.text) for e in els)
@@ -134,8 +141,9 @@ def _merge_small(
             g = out[-1]
             related = key[: len(g.family)] == g.family and key != g.family
             absorbs = g.size < floor or (g.small_run and size < floor)
-            if related and absorbs and g.size + size <= cap:
-                shared = _shared(g.key, key)
+            shared = _shared(g.key, key)
+            fits = g.size + size <= cap and (bool(shared) or size < floor)
+            if related and absorbs and fits:
                 g.key, g.family = (shared, shared) if shared else (g.key, g.family)
                 g.elements += els
                 g.size += size
@@ -289,10 +297,29 @@ def _table_chunks(
     max_tokens: int,
     context: str = "",
 ) -> list[Chunk]:
-    text = el.text.strip()
+    text = _unpadded(el.text.strip())
     prefix = context + "\n\n" if context else ""
     if count(prefix + text) <= max_tokens:
         return [_chunk([_Piece(prefix + text, el.page)], section, "table")]
+    title, named = _named_columns(text)
+    if count(prefix + title) <= max_tokens // 4:
+        prefix, text = prefix + (title + "\n\n" if title else ""), named
+    return [
+        c
+        for part in _column_parts(text, prefix, count, max_tokens)
+        for c in _row_chunks(part, prefix, el.page, section, tokenizer, count, max_tokens)
+    ]
+
+
+def _row_chunks(
+    text: str,
+    prefix: str,
+    page: int | None,
+    section: tuple[str, ...],
+    tokenizer: Tokenizer,
+    count: Callable[[str], int],
+    max_tokens: int,
+) -> list[Chunk]:
     lines = text.split("\n")
     n_header = 2 if len(lines) > 1 and _TABLE_RULE.match(lines[1]) else 1
     header, rows = prefix + "\n".join(lines[:n_header]), lines[n_header:]
@@ -300,7 +327,7 @@ def _table_chunks(
     if room <= 0:
         # Header alone does not fit: fall back to plain token windows.
         return [
-            _chunk([_Piece(p, el.page)], section, "table")
+            _chunk([_Piece(p, page)], section, "table")
             for p in _split(text, tokenizer, count, max_tokens, len(_SPLITTERS))
         ]
     chunks: list[Chunk] = []
@@ -309,13 +336,123 @@ def _table_chunks(
         for part in _row_parts(row, header, tokenizer, count, room, max_tokens):
             if body and count(header + "\n" + "\n".join([*body, part])) > max_tokens:
                 chunks.append(
-                    _chunk([_Piece(header + "\n" + "\n".join(body), el.page)], section, "table")
+                    _chunk([_Piece(header + "\n" + "\n".join(body), page)], section, "table")
                 )
                 body = []
             body.append(part)
     if body:
-        chunks.append(_chunk([_Piece(header + "\n" + "\n".join(body), el.page)], section, "table"))
+        chunks.append(_chunk([_Piece(header + "\n" + "\n".join(body), page)], section, "table"))
     return chunks
+
+
+def _is_grid(lines: Sequence[str]) -> bool:
+    return (
+        len(lines) > 1
+        and bool(_TABLE_RULE.match(lines[1]))
+        and all(line.startswith("|") for line in lines)
+    )
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in _PIPE.split(line.strip().removeprefix("|").removesuffix("|"))]
+
+
+def _line(cells: Sequence[str]) -> str:
+    return "| " + " | ".join(cells) + " |"
+
+
+def _table(rows: Sequence[Sequence[str]]) -> str:
+    rule = "|" + "---|" * len(rows[0])
+    return "\n".join([_line(rows[0]), rule, *(_line(r) for r in rows[1:])])
+
+
+def _unpadded(text: str) -> str:
+    """FR-CHK-21: spaces and dashes that only line up the columns cost tokens and say nothing."""
+    lines = text.split("\n")
+    if not _is_grid(lines):
+        return text
+    rule = re.sub(r"\s+", "", re.sub(r"-{3,}", "---", lines[1]))
+    rows = [re.sub(r"\| {2,}", "| ", re.sub(r" {2,}\|", " |", line)) for line in lines]
+    return "\n".join([rows[0], rule, *rows[2:]])
+
+
+def _named_columns(text: str) -> tuple[str, str]:
+    """FR-CHK-22: (title, table) where the first line of the table names every column. Title
+    rows spread over the table are taken out, and a row of group names is joined with the row
+    of column names below it."""
+    lines = text.split("\n")
+    if not _is_grid(lines):
+        return "", text
+    rows = [_cells(line) for n, line in enumerate(lines) if n != 1]
+    if len({len(r) for r in rows}) != 1:
+        return "", text  # cells may sit under the wrong name
+    titles: list[str] = []
+    while len(rows) > 2 and len(rows[0]) > 1 and len({c for c in rows[0] if c}) == 1:
+        titles.append(next(c for c in rows[0] if c))
+        rows = rows[1:]
+    contents = any("...." in c for c in titles)  # a line of a table of contents
+    if contents or (titles and not (_names_values(rows) or _has_groups(rows))):
+        return "", text
+    title = "\n".join(titles)
+    if _has_groups(rows):
+        joined = [
+            g if n in ("", g) else n if not g else f"{g} / {n}"
+            for g, n in zip(rows[0], rows[1], strict=True)
+        ]
+        rows = [joined, *rows[2:]]
+    elif not title:
+        return "", text
+    return title, _table(rows)
+
+
+def _names_values(rows: Sequence[Sequence[str]]) -> bool:
+    """The first row holds names and the rows below hold values: in some column a name stands
+    over mostly numbers or dates. A table of words only gives no such proof."""
+    if len(rows) < 2 or sum(bool(c) for c in rows[0]) < 2:
+        return False
+    if any(_VALUE.match(c) or c.casefold() in _NO_NAME for c in rows[0]):
+        return False
+    for i, name in enumerate(rows[0]):
+        below = [r[i] for r in rows[1:] if r[i]]
+        if name and below and 2 * sum(bool(_VALUE.match(c)) for c in below) > len(below):
+            return True
+    return False
+
+
+def _has_groups(rows: Sequence[Sequence[str]]) -> bool:
+    """A merged cell is read as the same name over neighbouring columns."""
+    if not _names_values(rows[1:]) or not all(rows[1]):
+        return False
+    groups, names = rows[0], rows[1]
+    pairs = [i for i in range(1, len(groups)) if groups[i] and groups[i] == groups[i - 1]]
+    return bool(pairs) and all(
+        names[i] and names[i - 1] and names[i] != names[i - 1] for i in pairs
+    )
+
+
+def _column_parts(
+    text: str, prefix: str, count: Callable[[str], int], max_tokens: int
+) -> list[str]:
+    """FR-CHK-23: a header over half of the chunk leaves no room for rows, so the columns are
+    divided and the first one, which names the row, is repeated."""
+    lines = text.split("\n")
+    room = max_tokens // 2
+
+    def fits(header: Sequence[str]) -> bool:
+        return count(prefix + _table([header])) <= room
+
+    if not _is_grid(lines):
+        return [text]
+    rows = [_cells(line) for n, line in enumerate(lines) if n != 1]
+    if len(rows) < 2 or len({len(r) for r in rows}) != 1 or fits(rows[0]):
+        return [text]
+    parts: list[list[int]] = []
+    for i in range(1, len(rows[0])):
+        if parts and fits([rows[0][j] for j in [*parts[-1], i]]):
+            parts[-1].append(i)
+        else:
+            parts.append([0, i])
+    return [_table([[r[j] for j in part] for r in rows]) for part in parts] or [text]
 
 
 def _row_parts(
