@@ -38,6 +38,7 @@ A heuristic rule match on document text quarantines the document at once; the Pr
 - FR-INJ-11: An Admin with quarantine rights on the document (D-0129) can quarantine a Suspicious `ready` version; it then follows the existing quarantine decide flow.
 - FR-INJ-12: Version detail and ingestion checks (`checks.py`) show the risk level and reason.
 - FR-INJ-13: Langfuse `injection_scan` span records level, rules and scores; excerpts only with `LANGFUSE_TRACE_CONTENT` (D-0094). Prometheus counter `ingestion_injection_risk_total{level}`.
+- FR-INJ-14 (D-0214): In a spreadsheet (`.xlsx`, `.csv`) the section of FR-INJ-03 and FR-INJ-04 is one cell with wording (three words, or 20 letters; an e-mail address is not wording), and the wording cells of a row together. Its heading path ends with the column header. Each different text is scanned once. The rules read every cell and every row; the model does not read names, codes, dates and amounts.
 
 ## Non-functional requirements
 - NFR-INJ-01: `low`, `high`, context cap and judge cap are settings; `low` 0.15 and `high` 0.9 from the labelled-set measurement (D-0142); context cap 512 tokens, judge cap 5 sections, judge timeout 30 s (D-0154).

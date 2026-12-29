@@ -130,3 +130,19 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: app/worker.py, core/{jobs,config}.py, chunking/service.py, tables/{service,jobs}.py, Makefile, docker-compose.yml, .env.example, docs/getting-started.md, tests
   - Verify: make check-backend; tests/integration/test_{worker,chunking_api,chunking_e2e,tables}_live.py
   - Evidence: 2026-12-24. Unit 1013 passed, ruff and mypy clean; integration on throwaway stores: worker + chunking API 8, chunking e2e 2, tables + ingestion pipeline 17 passed. Real `python -m app.worker`: ran one job from each queue, stopped on SIGINT with both health keys removed. Pending: Evaluator.
+
+- [~] Chunking/unrelated-sections/016 Unrelated sections merge only when both are short (D-0215)
+  - Covers: FR-CHK-20, AC-CHK-16
+  - Depends on: Chunking/api/007
+  - Seams: `chunk_document` (unit)
+  - Output: modules/chunking/chunker.py, tests/unit/test_chunking_chunker.py
+  - Verify: make check-backend
+  - Evidence: 2026-12-29: real file HR-MEM-2026-44 parsed and chunked: "Minutes of the emergency meeting" is its own section with its own table. Not done: other documents compared, integration tests, Evaluator.
+
+- [~] Chunking/table-headers/017 Split tables keep their column names; padding removed; wide tables divided by columns (D-0216)
+  - Covers: FR-CHK-21, FR-CHK-22, FR-CHK-23, AC-CHK-17, AC-CHK-18, AC-CHK-19
+  - Depends on: Chunking/unrelated-sections/016
+  - Seams: `chunk_document` (unit); parsed output of the ingested documents, old and new chunker compared (measurement)
+  - Output: modules/chunking/chunker.py, tests/unit/test_chunking_chunker.py, tests/integration/test_chunking_e2e_live.py
+  - Verify: make check-backend; tests/integration/test_chunking_e2e_live.py on throwaway stores
+  - Evidence: in progress

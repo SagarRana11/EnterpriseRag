@@ -103,6 +103,14 @@ Safe messages only: "embedding service unavailable", "vector store unavailable",
 - AC-CHK-14: Unit: the list and the detail show the same index state with one read for the list, null without a state, and still load when the read fails. Integration: the live route returns the fields.
 - FR-CHK-19 (D-0175): Index, unindex, re-tag, legacy migration and tables jobs have their own queue (`<main queue>:index`), apart from parsing. One worker process serves both queues, with `WORKER_PARSE_JOBS` and `WORKER_INDEX_JOBS` jobs at once (default 1 each). If the part serving one queue breaks, the process ends; unfinished jobs stay queued. Covered by AC-CHK-15.
 - AC-CHK-15: Unit: each job and cron belongs to exactly one queue, and every index job is sent to the index queue. Integration (real Redis): an index job sent after several parse jobs finishes while parse jobs still wait; a broken queue ends the process.
+- FR-CHK-20 (D-0215, amends FR-CHK-13): Two sections that share no heading merge only when both are under the floor. A long section therefore never takes the title of a short unrelated section before it. Covered by AC-CHK-16.
+- AC-CHK-16: Unit: a long top-level section after a short one keeps its own title, also in its table context; under a shared heading the two still merge.
+- FR-CHK-21 (D-0216, amends FR-CHK-03): In a table chunk, spaces and dashes that only line up the columns are removed. No cell text changes.
+- FR-CHK-22 (D-0216, amends FR-CHK-03): A table that is split repeats its real column names. When the first row holds group names (merged cells, read as the same name over neighbouring columns) and the second row holds the column names, the two are joined ("Pay and performance / CTC (INR lakh)"; a name that is the same in both rows is written once). Title rows that span the table go above it in every part. This happens only when the row names every column and stands over numbers or dates; a table in doubt keeps its first row as header, and a title too long to repeat leaves the table as it is. A table that fits in one chunk keeps its rows.
+- FR-CHK-23 (D-0216, amends FR-CHK-03): When the header takes more than half of a chunk, the table is divided by columns. Each part repeats the first column, so no row is cut in the middle for lack of room.
+- AC-CHK-17: Unit: a padded table comes out without padding, with escaped pipes and empty cells kept.
+- AC-CHK-18: Unit: every part of a split table with two header rows names group and column, and no row is lost; title rows are above every part; a second row with values, words only or a blank name, and a table of contents, are left as they are.
+- AC-CHK-19: Unit: a table with 41 columns is divided by columns within the token limit; every value still has its row and column name, and no row is cut.
 
 ## Dependencies
 - Spec 003 (Implemented, D-0061): `IngestionReader`, the version activation and deletion hooks.

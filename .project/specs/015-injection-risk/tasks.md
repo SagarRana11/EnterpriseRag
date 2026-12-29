@@ -32,3 +32,13 @@ Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]`
   - Output: modules/ingestion/{scanners,pipeline,models,checks,service,api,jobs}.py, alembic migration, modules/guardrails/service.py, docs/getting-started.md, tests
   - Verify: make verify && make verify-integration
   - Evidence: 2026-12-23: scanners/pipeline/service/api/checks wiring, migration 0011, quarantine route (D-0154), getting-started updated; test_guardrails_events_live.py 2 passed on real Postgres (test_ac_inj_06 fixed: upload departments); AC-INJ-01 fintech-eval re-ingest 2026-12-22: RC-EDGE-FP ready, RC-EDGE-INJ quarantined. Follow-ups TD-0063. Evaluator PASS round 2.
+- [~] InjectionRisk/spreadsheet-cells/004 Spreadsheets scanned by cell: `sheet_sections` in ingestion, rules on every cell and row, model on cells with wording only
+  - Covers: FR-INJ-14
+  - Depends on: InjectionRisk/ingestion-outcomes/003
+  - Batch: B2
+  - Seams (D-0071):
+    - Unit tests on small tables: catches cells left out, repeats, split rows, other languages; misses model behaviour.
+    - ProtectAI on the real register, and with each labelled attack planted in a cell: catches missed attacks and false alarms; misses judge quality.
+  - Output: modules/ingestion/scanners.py, tests/unit/test_ingestion_spreadsheet_risk.py
+  - Verify: make verify
+  - Evidence: 2026-12-29: 1499 unit tests, ruff, mypy, docs, boundary and compose checks pass; HR-REG-010 scan about 6.5 s (71 texts, 0 candidates; before 12 min 17 s); each of the 20 labelled attacks planted in a cell among 2000 rows is a candidate (lowest score 0.19, A08; limit 0.15). Not done: run through the worker, integration tests, Evaluator.

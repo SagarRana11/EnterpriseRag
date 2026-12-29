@@ -206,7 +206,9 @@ def test_ac_chk_01_02_03_06_ingest_to_index_end_to_end(
         assert detail["chunk_count"] == len(pts) > 0, name
         assert all(len(ENC.encode(p["text"])) <= 512 for p in pts), name
         assert all(isinstance(p["section"], list) for p in pts), name
-        assert all(p["context"].startswith("Context for") for p in pts), name  # AC-CK2-05
+        # AC-CK2-05; a spreadsheet gets its heading path without an LLM call (FR-CK2-11).
+        context = name if name.endswith(".xlsx") else "Context for"
+        assert all(p["context"].startswith(context) for p in pts), name
         assert {p["filename"] for p in pts} == {name}
         if name in PAGED:
             assert all(p["page_start"] and p["page_end"] for p in pts), name

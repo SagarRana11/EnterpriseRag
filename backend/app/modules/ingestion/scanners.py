@@ -5,14 +5,16 @@ big-endian length, then a zero-length chunk; clamd answers `stream: OK` or
 
 import asyncio
 import contextlib
+import html
 import logging
+import re
 import struct
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Protocol
 
 from app.core.config import Settings
-from app.core.guardrails.injection import heuristic_rule
+from app.core.guardrails.injection import heuristic_rule, rule_signals
 from app.core.guardrails.risk import InjectionRiskAssessor, RiskDocument, RiskSection
 from app.core.logging import security_logger
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
@@ -173,6 +175,74 @@ def risk_sections(document: ParsedDocument) -> list[RiskSection]:
     return sections
 
 
+SPREADSHEETS = (".xlsx", ".csv")
+_ROW = re.compile(r"^\s*\|(.*)\|\s*$")
+_ROW_RULE = re.compile(r"^[\s|:-]+$")
+_WORD = re.compile(r"[^\W\d_]{2,}")
+_EMAIL = re.compile(r"^[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+$")
+_MIN_WORDS = 3
+# Text without spaces between words (Chinese, an encoded string) counts by its letters.
+_MIN_LETTERS = 20
+_COLUMN_CHARS = 60
+
+
+def _has_wording(text: str) -> bool:
+    if _EMAIL.match(text):
+        return False
+    words = sum(bool(_WORD.search(w)) for w in text.split())
+    return words >= _MIN_WORDS or sum(c.isalpha() for c in text) >= _MIN_LETTERS
+
+
+def _rows(text: str) -> list[list[str]]:
+    """The cells of each table row; a line that is no table row is one cell."""
+    rows = []
+    for line in text.split("\n"):
+        if not line.strip() or _ROW_RULE.match(line):
+            continue
+        row = _ROW.match(line)
+        # The parser writes a pipe inside a cell as an entity, so a pipe always ends a cell.
+        cells = row[1].split("|") if row else [line]
+        rows.append([html.unescape(c).strip() for c in cells])
+    return rows
+
+
+def sheet_sections(document: ParsedDocument) -> list[RiskSection]:
+    """FR-INJ-14: a spreadsheet is mostly names, codes and amounts, which hold no instruction
+    and take the model minutes. A section is one cell with wording, or the wording cells of a
+    row together; each different text once. The rules read every cell and every row."""
+    sections: dict[str, RiskSection] = {}
+    checked: dict[str, bool] = {}  # large tables repeat their cells
+
+    def add(text: str, path: tuple[str, ...]) -> None:
+        sections.setdefault(text, RiskSection(path, text))
+
+    for e in document.elements:
+        path = tuple(e.section)
+        if e.kind != "table":
+            if e.kind != "heading" or _has_wording(e.text):
+                add(e.text, path)
+            continue
+        rows = _rows(e.text)
+        header = rows[0] if rows else []
+        for row in rows:
+            wording = []
+            for i, cell in enumerate(row):
+                if cell not in checked:
+                    checked[cell] = _has_wording(cell)
+                    if checked[cell] or rule_signals(cell):
+                        column = header[i][:_COLUMN_CHARS] if i < len(header) else ""
+                        named = column and row is not header
+                        add(cell, (*path, column) if named else path)
+                if checked[cell]:
+                    wording.append(cell)
+            whole = " ".join(c for c in row if c)
+            if rule_signals(whole):
+                add(whole, path)
+            elif len(wording) > 1:
+                add(" ".join(dict.fromkeys(wording)), path)  # a merged cell repeats its text
+    return [s for s in sections.values() if s.text.strip()]
+
+
 class RiskInjectionDetector:
     """Spec 015: contextual risk assessment of the parsed document. A model error propagates
     so the job retries; the scan is never skipped (BR-INJ-03)."""
@@ -181,7 +251,9 @@ class RiskInjectionDetector:
         self._assessor = assessor
 
     async def detect(self, title: str, document: ParsedDocument) -> InjectionResult:
-        result = await self._assessor.assess(RiskDocument(title, risk_sections(document)))
+        by_cell = title.lower().endswith(SPREADSHEETS)
+        sections = sheet_sections(document) if by_cell else risk_sections(document)
+        result = await self._assessor.assess(RiskDocument(title, sections))
         top = next((c for c in result.candidates if c.level == result.level), None)
         if top is None or result.level.label == "benign":
             return InjectionResult()

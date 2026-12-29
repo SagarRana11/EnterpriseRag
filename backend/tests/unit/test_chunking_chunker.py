@@ -3,7 +3,7 @@
 import pytest
 import tiktoken
 
-from app.modules.chunking.chunker import Chunk, chunk_document
+from app.modules.chunking.chunker import Chunk, _cells, chunk_document
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 
 ENC = tiktoken.get_encoding("cl100k_base")
@@ -262,3 +262,115 @@ def test_d_0138_heading_alone_before_table_is_not_its_own_chunk() -> None:
         _el(table, ["Sheet: Risks"], kind="table"),
     )
     assert [c.text for c in _chunks(doc)] == ["Table under: Sheet: Risks\n\n" + table]
+
+
+def test_ac_chk_16_long_top_level_section_keeps_its_own_title() -> None:
+    doc = _doc(
+        _el("Lakshmi N.", ["Lakshmi N."], page=4, kind="heading"),
+        _el("Signature of the employee", ["Lakshmi N."], page=4),
+        _el("Minutes", ["Minutes"], page=5, kind="heading"),
+        _el(_sentences(30), ["Minutes"], page=5),
+        _el("| Action | Due |\n|---|---|\n| Cars | Noon |", ["Minutes"], page=5, kind="table"),
+    )
+    chunks = chunk_document(doc, ENC, 512, 64, min_section_tokens=100)
+    assert [(c.section, c.page_start) for c in chunks] == [
+        (("Lakshmi N.",), 4),
+        (("Minutes",), 5),
+        (("Minutes",), 5),
+    ]
+    assert chunks[2].text.startswith("Table under: Minutes")
+
+
+def test_ac_chk_16_long_section_still_merges_under_a_shared_heading() -> None:
+    doc = _doc(_el("Short.", ["A", "A1"]), _el(_sentences(30), ["A", "A2"]))
+    chunks = chunk_document(doc, ENC, 512, 64, min_section_tokens=100)
+    assert [c.section for c in chunks] == [("A",)]
+
+
+def _md(*rows: list[str]) -> str:
+    lines = ["| " + " | ".join(r) + " |" for r in rows]
+    return "\n".join([lines[0], "|" + "---|" * len(rows[0]), *lines[1:]])
+
+
+def _table_lines(chunk: Chunk) -> list[str]:
+    return [line for line in chunk.text.split("\n") if line.startswith("|")]
+
+
+STAFF = [[f"E{i}", f"Person {i}", f"{i}.5", str(i % 5)] for i in range(80)]
+
+
+def test_ac_chk_17_column_padding_is_removed_and_text_kept() -> None:
+    padded = (
+        "| Name        | Amount   |\n|-------------|----------|\n"
+        "| a \\| b      | 12       |\n|             | 13       |"
+    )
+    [c] = _chunks(_doc(_el(padded, [], kind="table")))
+    assert c.text == "| Name | Amount |\n|---|---|\n| a \\| b | 12 |\n| | 13 |"
+
+
+def test_ac_chk_18_every_part_names_group_and_column() -> None:
+    table = _md(["Person", "Person", "Pay", "Pay"], ["ID", "Name", "CTC", "Rating"], *STAFF)
+    chunks = _chunks(_doc(_el(table, ["Staff"], kind="table")), max_tokens=150, overlap=0)
+    assert len(chunks) > 2
+    head = "| Person / ID | Person / Name | Pay / CTC | Pay / Rating |"
+    assert all(_table_lines(c)[0] == head and _n(c.text) <= 150 for c in chunks)
+    body = [line for c in chunks for line in _table_lines(c)[2:]]
+    assert body == ["| " + " | ".join(r) + " |" for r in STAFF]
+
+
+def test_ac_chk_18_same_name_in_both_rows_is_written_once() -> None:
+    table = _md(["ID", "Name", "Pay", "Pay"], ["ID", "Name", "CTC", "Rating"], *STAFF)
+    chunks = _chunks(_doc(_el(table, [], kind="table")), max_tokens=120, overlap=0)
+    assert {_table_lines(c)[0] for c in chunks} == {"| ID | Name | Pay / CTC | Pay / Rating |"}
+
+
+def test_ac_chk_18_title_rows_go_above_the_table() -> None:
+    names = ["ID", "Name", "CTC", "Rating"]
+    table = _md(["Staff list 2026", "", "", ""], ["In lakh"] * 4, names, *STAFF)
+    chunks = _chunks(_doc(_el(table, [], kind="table")), max_tokens=120, overlap=0)
+    head = "Staff list 2026\nIn lakh\n\n| ID | Name | CTC | Rating |\n"
+    assert len(chunks) > 2 and all(c.text.startswith(head) for c in chunks)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        # The second row holds values.
+        [["Item", "Fee", "Fee"], ["Card", "100", "200"], *[["Loan", "10", "20"]] * 60],
+        [["Item", "Fee", "Fee"], ["Card", "INR 5", "Free"], *[["Loan", "10", "20"]] * 60],
+        # Words only: nothing shows that the second row is a header.
+        [["Item", "Who", "Who"], ["Card", "Asha", "Ravi"], *[["Loan", "Mina", "Omar"]] * 60],
+        # A blank name: a section row, not column names.
+        [["Doc", "Doc", "Code"], ["A", "For firms", ""], *[["1", "PAN", "10"]] * 60],
+        # A table of contents.
+        [["Intro ........ 1", ""], ["Rules", "Page"], *[["Part", "10"]] * 60],
+    ],
+)
+def test_ac_chk_18_doubtful_header_is_left_as_it_is(rows: list[list[str]]) -> None:
+    chunks = _chunks(_doc(_el(_md(*rows), [], kind="table")), max_tokens=60, overlap=0)
+    assert [_cells(_table_lines(c)[0]) for c in chunks] == [rows[0]] * len(chunks)
+    body = [_cells(line) for c in chunks for line in _table_lines(c)[2:]]
+    assert body == rows[1:]
+
+
+def test_ac_chk_18_title_too_long_to_repeat_is_not_lost() -> None:
+    names = ["ID", "Name", "CTC", "Rating"]
+    table = _md([_sentences(6), "", "", ""], names, *STAFF)
+    chunks = _chunks(_doc(_el(table, [], kind="table")), max_tokens=120, overlap=0)
+    text = " ".join(c.text for c in chunks)
+    assert "S0 is a sentence" in text and "S5 is a sentence" in text
+
+
+def test_ac_chk_19_wide_table_is_divided_by_columns() -> None:
+    names = ["Grade", *[f"City number {i} / Mid" for i in range(40)]]
+    rows = [[f"G{g}", *[f"{g}.{i}" for i in range(40)]] for g in range(10)]
+    chunks = _chunks(_doc(_el(_md(names, *rows), ["Bands"], kind="table")), 200, 0)
+    assert all(_n(c.text) <= 200 for c in chunks)
+    seen: dict[tuple[str, str], str] = {}
+    for c in chunks:
+        head, _, *body = [_cells(line) for line in _table_lines(c)]
+        assert head[0] == "Grade"
+        for row in body:
+            assert len(row) == len(head)  # no row is cut
+            seen |= {(row[0], name): value for name, value in zip(head[1:], row[1:], strict=True)}
+    assert seen == {(r[0], n): v for r in rows for n, v in zip(names[1:], r[1:], strict=True)}
