@@ -8,6 +8,14 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0089 Sheets with two header rows cannot be asked with SQL
+
+- Type: correctness Severity: medium Introduced: found 2026-12-29, Chunking/table-headers/017 (D-0216)
+- Description: the parser reads merged header cells as a first row in which names repeat, and FR-TSQ-02 needs a unique name for every column. In HR-REG-010 the sheets "Employees", "Payroll Sep-2026", "Attendance Q2" and "Salary bands" and the main table of "Attrition" are therefore not stored as SQL tables; 5 smaller tables are.
+- Impact: no exact counts, totals or lookups over the 2,400 employees; only passage search reads these sheets.
+- Proposed fix: join the two header rows in `tables/extract.py` as FR-CHK-22 does for chunks, with one shared rule.
+- Owner/target: next table-questions pass. Status: Open
+
 ### TD-0088 Some tables over a page break cannot be asked with SQL
 
 - Type: correctness Severity: medium Introduced: found 2026-12-29, Ingestion/outline/019 (D-0211)
