@@ -34,6 +34,7 @@ from app.modules.ingestion.connectors import (
     sync_tenant,
 )
 from app.modules.ingestion.gdrive import TokenCipher, google_drive_factory
+from app.modules.ingestion.imports import RedisImportLog
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.notify import NULL_NOTIFIER
 from app.modules.ingestion.parsing import DoclingParser
@@ -247,7 +248,11 @@ async def gdrive_import(
         max_bytes=settings.ingest_max_bytes,
     )
     result = await import_files(
-        deps, uuid.UUID(tenant_id), file_ids, DocumentAccess.model_validate(access)
+        deps,
+        RedisImportLog(ctx["redis"]),
+        uuid.UUID(tenant_id),
+        file_ids,
+        DocumentAccess.model_validate(access),
     )
     return result.model_dump() if result is not None else "not_connected"
 

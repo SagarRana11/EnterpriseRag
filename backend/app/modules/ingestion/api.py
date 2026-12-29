@@ -28,6 +28,7 @@ from app.modules.ingestion.gdrive import (
     TokenCipher,
     google_drive_factory,
 )
+from app.modules.ingestion.imports import RedisImportLog
 from app.modules.ingestion.repository import (
     GdriveRepository,
     IngestionRepository,
@@ -44,6 +45,7 @@ from app.modules.ingestion.schemas import (
     GdriveFolderIn,
     GdriveFolderOut,
     GdriveImportIn,
+    GdriveImportOut,
     ParsedDocument,
     QuarantineDecision,
     SyncAccepted,
@@ -493,19 +495,24 @@ class ArqSyncEnqueuer:
 
     async def enqueue_import(
         self, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
-    ) -> None:
+    ) -> bool:
         queue = await get_queue(self._request)
-        await queue.enqueue_job(
+        job = await queue.enqueue_job(
             connectors.IMPORT_JOB,
             str(tenant_id),
             file_ids,
             access.model_dump(mode="json"),
             _job_id=connectors.import_job_id(tenant_id, file_ids),
         )
+        return job is not None
 
 
 def get_sync_enqueuer(request: Request) -> connectors.SyncEnqueuer:
     return ArqSyncEnqueuer(request)
+
+
+def get_import_log(request: Request) -> connectors.ImportLog:
+    return RedisImportLog(request.app.state.redis)
 
 
 DriveRepo = Annotated[GdriveRepository, Depends(get_gdrive_repo)]
@@ -514,6 +521,7 @@ OAuth = Annotated[OAuthClient, Depends(get_oauth)]
 Cipher = Annotated[TokenCipher, Depends(get_cipher)]
 DriveFactory = Annotated[DriveClientFactory, Depends(get_drive_factory)]
 SyncQueue = Annotated[connectors.SyncEnqueuer, Depends(get_sync_enqueuer)]
+Imports = Annotated[connectors.ImportLog, Depends(get_import_log)]
 
 
 def _unavailable() -> HTTPException:
@@ -628,15 +636,26 @@ async def gdrive_browse(
         raise _unavailable() from exc
 
 
+@connectors_router.get("/imports")
+async def gdrive_imports(imports: Imports, admin: Admin) -> list[GdriveImportOut]:
+    """FR-ING-19: how far each picked file got, also when it never became a document."""
+    return await connectors.list_imports(imports, admin)
+
+
 @connectors_router.post("/import", status_code=status.HTTP_202_ACCEPTED)
 async def gdrive_import(
-    body: GdriveImportIn, repo: DriveRepo, queue: SyncQueue, admin: Admin, access: Access
+    body: GdriveImportIn,
+    repo: DriveRepo,
+    queue: SyncQueue,
+    imports: Imports,
+    admin: Admin,
+    access: Access,
 ) -> SyncAccepted:
     """D-0060: queue an import of picked Drive files."""
     tags = DocumentAccess(department_ids=body.department_ids, classification=body.classification)
     try:
         await access.can_tag(admin, tags.department_ids, tags.classification)  # FR-ACC-08
-        await connectors.request_import(repo, queue, admin, body.file_ids, tags)
+        await connectors.request_import(repo, queue, imports, admin, body.file_ids, tags)
     except AccessDenied:
         raise _forbidden() from None
     except service.NotFoundError as exc:

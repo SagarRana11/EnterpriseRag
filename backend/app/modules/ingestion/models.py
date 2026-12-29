@@ -130,6 +130,8 @@ class DocumentVersion(Base):
         nullable=False,
         server_default=VersionStatus.PENDING.value,
     )
+    # FR-ING-20: name of the check running now; null when the pipeline is not running.
+    current_step: Mapped[str | None] = mapped_column(String(32))
     # Safe message only (FR-ING-12, NFR-ING-04): never document content.
     error: Mapped[str | None] = mapped_column(Text)
     attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))

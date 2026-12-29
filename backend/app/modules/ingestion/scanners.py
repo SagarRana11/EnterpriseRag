@@ -101,6 +101,7 @@ async def scan_version(
         return True
     ids = {"document_id": str(version.document_id), "version_id": str(version.id)}
     version.status = VersionStatus.REJECTED
+    version.current_step = None
     version.error = "Rejected: malware detected"
     await repo.commit()
     # Logged once the rejection is durable, before the delete can fail. NFR-ING-04: ids and

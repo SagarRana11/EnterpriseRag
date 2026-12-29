@@ -13,7 +13,9 @@ StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", 
 
 
 CheckName = Literal["malware", "parsing", "prompt_injection", "pii", "picture_description"]
-CheckState = Literal["pending", "passed", "issue_found", "incomplete", "not_run", "failed"]
+CheckState = Literal[
+    "pending", "running", "passed", "issue_found", "incomplete", "not_run", "failed"
+]
 
 
 class CheckResult(BaseModel):
@@ -110,6 +112,9 @@ class ParsedElement(BaseModel):
     context: str | None = Field(default=None, exclude=True, repr=False)
     # FR-FIG-19: chart figures get no Mermaid; the describe step strips it.
     chart: bool = Field(default=False, exclude=True)
+    # FR-FIG-25: set on a figure that is a formula, to the text recognition read there (may be
+    # empty). The describe step reads the formula and makes it a `text` element.
+    formula: str | None = Field(default=None, exclude=True, repr=False)
 
 
 class ParsedDocument(BaseModel):
@@ -213,6 +218,17 @@ class GdriveImportIn(BaseModel):
     )
     department_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
     classification: Classification = Classification.INTERNAL
+
+
+class GdriveImportOut(BaseModel):
+    """FR-ING-19: how far one picked Drive file got. `reason` is a safe message (NFR-ING-04)."""
+
+    file_id: str
+    name: str | None = None  # unknown until the worker has read the file's metadata
+    state: Literal["queued", "downloading", "imported", "unchanged", "skipped", "failed"]
+    reason: str | None = None
+    document_id: uuid.UUID | None = None
+    updated_at: datetime
 
 
 class SyncAccepted(BaseModel):

@@ -16,9 +16,10 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from prometheus_client import Counter
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.core import tracing
-from app.core.ai.vision import PictureDescriber
+from app.core.ai.vision import PictureDescriber, VisionUnavailable
 from app.core.jobs import RetryLater as RetryLater
 from app.core.jobs import backoff_s
 from app.core.logging import security_logger
@@ -34,7 +35,7 @@ from app.modules.ingestion.scanners import (
     ScannerUnavailableError,
     scan_version,
 )
-from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
+from app.modules.ingestion.schemas import CheckName, ParsedDocument, ParsedElement
 from app.modules.ingestion.storage import ObjectNotFoundError, ObjectStore, parsed_key
 
 # FR-ING-12 (D-0039): up to 3 retries after the first failed parse, exponential backoff.
@@ -96,6 +97,25 @@ class PipelineDeps:
 _MERMAID = re.compile(r"```mermaid.*?```", re.DOTALL)
 
 
+_NUMBER = re.compile(r"\d+(?:[.,]\d+)*")
+_CHECKED_DIGITS = 3
+
+
+def _long_numbers(text: str) -> set[str]:
+    numbers = (re.sub(r"\D", "", n) for n in _NUMBER.findall(text))
+    return {n for n in numbers if len(n) >= _CHECKED_DIGITS}
+
+
+async def _read_formula(describer: PictureDescriber, image_png: bytes, ocr: str) -> str:
+    """FR-FIG-26: a vision model can change a number (20,00,000 -> 20,000,000), and a wrong
+    formula is worse than a missing one. Text recognition loses fractions but copies long
+    numbers well, so each one it read must be in the answer."""
+    text = await describer.read_formula(image_png)
+    if not _long_numbers(ocr) <= _long_numbers(text):
+        raise VisionUnavailable("numbers_differ")
+    return text
+
+
 async def _describe_one(
     deps: PipelineDeps, e: ParsedElement, gate: asyncio.Semaphore, ids: dict[str, str]
 ) -> str | None:
@@ -115,12 +135,23 @@ async def _describe_one(
                     "section": e.section,
                 },
             ) as span:
-                text = await deps.describer.describe(e.image_png, e.context)
+                if e.formula is None:
+                    text = await deps.describer.describe(e.image_png, e.context)
+                else:
+                    text = await _read_formula(deps.describer, e.image_png, e.formula)
                 span.update(output=text)
                 return text
         except Exception as exc:
-            # NFR-FIG-02: ids and type name only.
-            log.warning("ingestion_figure_skipped", extra={**ids, "error": type(exc).__name__})
+            # NFR-FIG-02: ids, page, type name and a fixed reason word only (FR-FIG-24).
+            log.warning(
+                "ingestion_figure_skipped",
+                extra={
+                    **ids,
+                    "page": str(e.page),
+                    "error": type(exc).__name__,
+                    "reason": getattr(exc, "reason", "unknown"),
+                },
+            )
             return None
 
 
@@ -128,15 +159,18 @@ async def describe_figures(
     deps: PipelineDeps, parsed: ParsedDocument, ids: dict[str, str]
 ) -> tuple[ParsedDocument, int, int]:
     """Fill each `figure` element with the vision model's description, up to `max_pictures` in
-    reading order, `vision_concurrency` calls at a time; output keeps reading order (FR-FIG-04,
-    FR-FIG-21). Figures not described are dropped and the version goes on (FR-FIG-05). Never
-    raises, so a vision outage does not use the parse retry budget."""
+    reading order, pictures before formulas (FR-FIG-25), `vision_concurrency` calls at a time;
+    output keeps reading order (FR-FIG-04, FR-FIG-21). Figures not described are
+    dropped and the version goes on (FR-FIG-05). Never raises, so a vision outage does not use
+    the parse retry budget."""
     figures = [i for i, e in enumerate(parsed.elements) if e.kind == "figure"]
     total = len(figures)
+    # FR-FIG-25: a page full of formulas must not use up the cap before the pictures.
+    queue = sorted(figures, key=lambda i: parsed.elements[i].formula is not None)
     if total == 0:
         return parsed, 0, 0
     todo = (
-        [i for i in figures[: deps.max_pictures] if parsed.elements[i].image_png]
+        [i for i in queue[: deps.max_pictures] if parsed.elements[i].image_png]
         if deps.describer is not None
         else []
     )
@@ -160,6 +194,9 @@ async def describe_figures(
                 )
             continue
         described += 1
+        if e.formula is not None:  # FR-FIG-25: body text, so it stays with its explanation
+            elements.append(ParsedElement(kind="text", text=text, page=e.page, section=e.section))
+            continue
         if e.chart:  # FR-FIG-19: the model draws flowcharts of axis ticks
             text = _MERMAID.sub("", text).strip()
         if e.caption:  # FR-FIG-09
@@ -191,7 +228,25 @@ def _ids(v: DocumentVersion) -> dict[str, str]:
     return {"document_id": str(v.document_id), "version_id": str(v.id)}
 
 
+async def _start(deps: PipelineDeps, version: DocumentVersion, step: CheckName) -> None:
+    """FR-ING-20: committed before the step runs, with the results of the steps before it, so
+    someone watching sees the checks finish one by one."""
+    version.current_step = step
+    await deps.repo.commit()
+
+
+def _clear_progress(version: DocumentVersion) -> None:
+    """A run that starts over, or failed, must not show results of the run before it."""
+    version.current_step = None
+    version.figures_total = None
+    version.figures_described = None
+    version.injection_risk = None
+    version.injection_reason = None
+    version.injection_incomplete = False
+
+
 async def _fail(deps: PipelineDeps, version: DocumentVersion, message: str) -> None:
+    _clear_progress(version)
     version.status = VersionStatus.FAILED
     version.error = message
     await deps.repo.commit()
@@ -238,6 +293,9 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         await repo.rollback()  # BR-ING-04: soft-deleted documents are not processed
         return status
     version.status = VersionStatus.PROCESSING
+    _clear_progress(version)  # the run before may have been killed half way
+    if version.attempts == 0:
+        version.current_step = "malware"
     await repo.commit()
 
     # attempts counts parse runs started; a version with attempts > 0 already passed the scan.
@@ -246,6 +304,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
             clean = await scan_version(repo, deps.store, deps.scanner, version)
         except ScannerUnavailableError:
             version.status = VersionStatus.PENDING
+            version.current_step = None
             await repo.commit()
             log.warning("ingestion_scanner_unavailable", extra=_ids(version))
             raise RetryLater(SCANNER_RETRY_S) from None
@@ -261,7 +320,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         await _fail(deps, version, ERR_PARSE)
         return VersionStatus.FAILED
     version.attempts += 1
-    await repo.commit()
+    await _start(deps, version, "parsing")
     try:
         # FR-TRC-03: one trace per run, grouped with the index run by document id.
         with tracing.step(
@@ -273,6 +332,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
             data = await deps.store.get_bytes(version.object_key)
             parsed = await deps.parser.parse(data, version.filename)
             del data
+            await _start(deps, version, "picture_description")
             # FR-FIG-06: before the injection scan and redaction, so both cover model output.
             with tracing.step("describe_figures") as span:
                 span.record(input=functools.partial(_figures_view, parsed.elements))
@@ -280,6 +340,9 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
                     deps, parsed, _ids(version)
                 )
                 span.update(output={"total": figures_total, "described": figures_described})
+            version.figures_total = figures_total
+            version.figures_described = figures_described
+            await _start(deps, version, "prompt_injection")
             with tracing.step("injection_scan") as span:
                 span.record(input=functools.partial(_elements_view, parsed.elements))
                 injection = await deps.injection.detect(version.filename, parsed)
@@ -293,6 +356,13 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
                         "excerpt": injection.excerpt,
                     }
                 )
+            # Saved with the step, so a flagged document never shows this check as passed.
+            version.injection_risk = injection.level
+            version.injection_reason = (
+                (injection.reason or "")[:500] or None if injection.level != "benign" else None
+            )
+            version.injection_incomplete = injection.incomplete
+            await _start(deps, version, "pii")
             # FR-ING-11: only redacted text is stored; the original object stays unchanged.
             with tracing.step("pii_redaction") as span:
                 span.record(input=functools.partial(_elements_view, parsed.elements))
@@ -316,26 +386,26 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
     except EncryptedDocumentError:
         await _fail(deps, version, ERR_ENCRYPTED)  # retrying cannot help (plan)
         return VersionStatus.FAILED
+    except SQLAlchemyError:
+        raise  # the session is unusable; the sweep queues the version again
     except Exception as exc:
         # ParseError, or a store error: both use the FR-ING-12 retry budget. Type name only.
         extra = {**_ids(version), "attempt": str(version.attempts), "error": type(exc).__name__}
         if version.attempts > MAX_PARSE_RETRIES:
             await _fail(deps, version, ERR_PARSE)
             return VersionStatus.FAILED
+        _clear_progress(version)
+        await repo.commit()
         log.warning("ingestion_parse_retry", extra=extra)
         raise RetryLater(parse_backoff_s(version.attempts)) from None
 
     version.error = None
+    version.current_step = None
     version.pii_entities = redacted.entities
-    version.figures_total = figures_total
-    version.figures_described = figures_described
-    version.injection_incomplete = injection.incomplete
     # FR-RRV-09: a review counts for the assessment it was made on.
     version.injection_reviewed_at = None
     version.injection_reviewed_by = None
     if injection.level != "benign":
-        version.injection_risk = injection.level
-        version.injection_reason = (injection.reason or "")[:500] or None
         telemetry_risk(injection.level)
         if deps.risk_events is not None:
             # Error handling: a failed write fails the job so it retries.
@@ -350,8 +420,6 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
                 injection.excerpt,
             )
     else:
-        version.injection_risk = "benign"
-        version.injection_reason = None
         telemetry_risk("benign")
     if injection.hit:
         # FR-ING-10, FR-INJ-09: parsed.json is kept so an Admin approve needs no re-run. Reason

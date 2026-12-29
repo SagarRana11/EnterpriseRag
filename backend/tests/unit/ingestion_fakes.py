@@ -440,12 +440,31 @@ class FakeSyncEnqueuer:
     def __init__(self) -> None:
         self.tenants: list[uuid.UUID] = []
         self.imports: list[tuple[uuid.UUID, list[str]]] = []
+        self.accept = True
 
     async def enqueue_sync(self, tenant_id: uuid.UUID) -> None:
         self.tenants.append(tenant_id)
 
     async def enqueue_import(
         self, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
-    ) -> None:
+    ) -> bool:
         self.imports.append((tenant_id, file_ids))
         self.import_access = access
+        return self.accept
+
+
+class FakeRedisHash:
+    """The Redis hash commands RedisImportLog uses, with the bytes redis-py returns."""
+
+    def __init__(self) -> None:
+        self.data: dict[str, dict[bytes, bytes]] = {}
+        self.ttls: dict[str, int] = {}
+
+    async def hset(self, key: str, mapping: dict[str, str]) -> None:
+        self.data.setdefault(key, {}).update({k.encode(): v.encode() for k, v in mapping.items()})
+
+    async def expire(self, key: str, ttl_s: int) -> None:
+        self.ttls[key] = ttl_s
+
+    async def hgetall(self, key: str) -> dict[bytes, bytes]:
+        return dict(self.data.get(key, {}))

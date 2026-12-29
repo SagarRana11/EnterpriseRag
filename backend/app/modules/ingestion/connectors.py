@@ -7,8 +7,8 @@ import secrets
 import tempfile
 import uuid
 from dataclasses import dataclass
-from datetime import UTC, datetime
-from typing import BinaryIO, Protocol, cast
+from datetime import UTC, datetime, timedelta
+from typing import Any, BinaryIO, Literal, Protocol, cast
 
 from sqlalchemy.exc import IntegrityError
 
@@ -39,6 +39,7 @@ from app.modules.ingestion.schemas import (
     DriveItemOut,
     GdriveConnectionOut,
     GdriveFolderOut,
+    GdriveImportOut,
     SyncResult,
 )
 from app.modules.ingestion.service import (
@@ -59,6 +60,8 @@ STATE_TTL_S = 600  # D-0056: one-time OAuth state lives 10 minutes
 MAX_DEPTH = 20
 # Re-check the connection every N files so a disconnect stops a large folder quickly.
 LIVENESS_EVERY = 20
+# FR-ING-19: longer than the import job may run, so a file still downloading was interrupted.
+IMPORT_LOST_AFTER = timedelta(minutes=35)
 _SPOOL_BYTES = 8 * 1024 * 1024
 
 log = logging.getLogger(__name__)
@@ -75,7 +78,14 @@ class SyncEnqueuer(Protocol):
     async def enqueue_sync(self, tenant_id: uuid.UUID) -> None: ...
     async def enqueue_import(
         self, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
-    ) -> None: ...
+    ) -> bool:
+        """False when the same import is already queued or running."""
+        ...
+
+
+class ImportLog(Protocol):
+    async def put(self, tenant_id: uuid.UUID, items: list[GdriveImportOut]) -> None: ...
+    async def all(self, tenant_id: uuid.UUID) -> list[GdriveImportOut]: ...
 
 
 class ConnectorUnavailableError(Exception):
@@ -309,9 +319,43 @@ async def browse(
     return items
 
 
+ImportState = Literal["queued", "downloading", "imported", "unchanged", "skipped", "failed"]
+_INTERRUPTED = "The import was interrupted. Import the file again."
+_RECONNECT = "Google Drive access has ended. Reconnect Drive and import the file again."
+
+
+def _import(
+    file_id: str,
+    state: ImportState,
+    *,
+    name: str | None = None,
+    reason: str | None = None,
+    document_id: uuid.UUID | None = None,
+) -> GdriveImportOut:
+    return GdriveImportOut(
+        file_id=file_id,
+        name=name,
+        state=state,
+        reason=reason,
+        document_id=document_id,
+        updated_at=datetime.now(UTC),
+    )
+
+
+def _failure_reason(exc: Exception) -> str:
+    """NFR-ING-04: Google's own error text may hold file details, so only its status is shown."""
+    if isinstance(exc, DriveNotFoundError):
+        return "The file was not found in Google Drive."
+    status = getattr(getattr(exc, "resp", None), "status", None)
+    if status is not None:
+        return f"Google Drive refused the download (status {status})."
+    return f"The file could not be imported ({type(exc).__name__}). Try again."
+
+
 async def request_import(
     repo: GdriveRepository,
     enqueuer: SyncEnqueuer,
+    imports: ImportLog,
     admin: CurrentUser,
     file_ids: list[str],
     access: DocumentAccess,
@@ -321,8 +365,30 @@ async def request_import(
         raise NotFoundError("drive file")
     await _active(repo, admin.tenant_id)
     await repo.rollback()  # read-only
-    await enqueuer.enqueue_import(admin.tenant_id, ids, access)
+    before = [i for i in await imports.all(admin.tenant_id) if i.file_id in ids]
+    # Noted before the job exists, so a fast worker is never overwritten with `queued`.
+    await imports.put(admin.tenant_id, [_import(f, "queued") for f in ids])
+    try:
+        queued = await enqueuer.enqueue_import(admin.tenant_id, ids, access)
+    except Exception:
+        reason = "The import could not be queued. Try again."
+        await imports.put(admin.tenant_id, [_import(f, "failed", reason=reason) for f in ids])
+        raise
+    if not queued:
+        await imports.put(admin.tenant_id, before)
     event("gdrive_import_requested", user_id=admin.id, tenant_id=admin.tenant_id, files=len(ids))
+
+
+async def list_imports(imports: ImportLog, admin: CurrentUser) -> list[GdriveImportOut]:
+    """FR-ING-19: imports of the last day, newest first."""
+    lost_before = datetime.now(UTC) - IMPORT_LOST_AFTER
+    items = [
+        i.model_copy(update={"state": "failed", "reason": _INTERRUPTED})
+        if i.state == "downloading" and i.updated_at < lost_before
+        else i
+        for i in await imports.all(admin.tenant_id)
+    ]
+    return sorted(items, key=lambda i: i.updated_at, reverse=True)
 
 
 @dataclass
@@ -377,21 +443,32 @@ async def _token_live(repo: GdriveRepository, tenant_id: uuid.UUID, token: bytes
     )
 
 
+@dataclass(frozen=True)
+class FileOutcome:
+    kind: Literal["created", "updated", "unchanged", "skipped"]
+    reason: str | None = None
+    document_id: uuid.UUID | None = None
+
+    def count(self, result: SyncResult) -> None:
+        setattr(result, self.kind, getattr(result, self.kind) + 1)
+
+
 async def _sync_file(
     deps: SyncDeps,
     drive: DriveClient,
     tenant_id: uuid.UUID,
     owner_id: uuid.UUID,
     file: DriveFile,
-    result: SyncResult,
     access: DocumentAccess,
-) -> None:
+) -> FileOutcome:
     """`access` applies to a new document only; an existing one keeps its own (FR-ACC-15
     is the way to change it)."""
     filename = file.filename
-    if filename is None or (file.size is not None and file.size > deps.max_bytes):
-        result.skipped += 1
-        return
+    if filename is None:
+        return FileOutcome("skipped", "This file type cannot be imported.")
+    too_large = f"The file is too large (limit {deps.max_bytes // (1024 * 1024)} MB)."
+    if file.size is not None and file.size > deps.max_bytes:
+        return FileOutcome("skipped", too_large)
     repo = deps.repo
     document = await repo.drive_document_for_update(tenant_id, file.id)
     latest = None
@@ -399,14 +476,15 @@ async def _sync_file(
         if document.deleted_at is not None:
             # BR-ING-04: an Admin deleted it in the platform; Drive does not bring it back.
             await repo.rollback()
-            result.unchanged += 1
-            return
+            return FileOutcome(
+                "unchanged", "It was deleted here before, so Drive does not bring it back."
+            )
+        existing_id = document.id  # L-0014
         versions = await repo.versions(tenant_id, [document.id])
         latest = max(versions, key=lambda v: v.version, default=None)
         if latest is not None and latest.source_revision == file.revision:
             await repo.rollback()
-            result.unchanged += 1
-            return
+            return FileOutcome("unchanged", document_id=existing_id)
     # Release the row lock while downloading; re-taken below before numbering.
     await repo.rollback()
     with tempfile.SpooledTemporaryFile(max_size=_SPOOL_BYTES) as raw:
@@ -415,9 +493,10 @@ async def _sync_file(
             await drive.download(file, spool, deps.max_bytes)
             spool.seek(0)
             upload = validate_upload(filename, spool, deps.max_bytes)
-        except (DriveFileTooLargeError, UploadRejectedError):
-            result.skipped += 1
-            return
+        except DriveFileTooLargeError:
+            return FileOutcome("skipped", too_large)
+        except UploadRejectedError as exc:
+            return FileOutcome("skipped", exc.reason)
         spool.seek(0)
         document = await repo.drive_document_for_update(tenant_id, file.id)
         created = document is None
@@ -441,9 +520,9 @@ async def _sync_file(
                 # BR-ING-02: same bytes (e.g. only Drive metadata changed): no new version,
                 # but remember the marker so the next sync skips the download.
                 latest.source_revision = file.revision
+                existing_id = document.id
                 await repo.commit()
-                result.unchanged += 1
-                return
+                return FileOutcome("unchanged", document_id=existing_id)
             number = latest.version + 1 if latest else 1
         version = await store_version(
             repo,
@@ -457,10 +536,7 @@ async def _sync_file(
         )
     event("document_synced", tenant_id=tenant_id, document_id=document.id, version_id=version.id)
     await enqueue(deps.enqueuer, version.id)
-    if created:
-        result.created += 1
-    else:
-        result.updated += 1
+    return FileOutcome("created" if created else "updated", document_id=document.id)
 
 
 async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None:
@@ -515,9 +591,10 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
                     if not alive:
                         break
                 try:
-                    await _sync_file(
-                        deps, drive, tenant_id, owner_id, file, result, folder_access[row_id]
+                    outcome = await _sync_file(
+                        deps, drive, tenant_id, owner_id, file, folder_access[row_id]
                     )
+                    outcome.count(result)
                 except TokenRevokedError:
                     raise
                 except Exception as exc:
@@ -548,16 +625,39 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
     return result
 
 
+def _import_state(outcome: FileOutcome) -> ImportState:
+    if outcome.kind in ("created", "updated"):
+        return "imported"
+    if outcome.document_id is None:
+        return "skipped"  # nothing to show, also for a document deleted here (BR-ING-04)
+    return "unchanged"
+
+
 async def import_files(
-    deps: SyncDeps, tenant_id: uuid.UUID, file_ids: list[str], access: DocumentAccess
+    deps: SyncDeps,
+    imports: ImportLog,
+    tenant_id: uuid.UUID,
+    file_ids: list[str],
+    access: DocumentAccess,
 ) -> SyncResult | None:
-    """D-0060: import files picked in the browser through the sync path (FR-ING-14).
-    None when the tenant has no active connection."""
+    """D-0060: import files picked in the browser through the sync path (FR-ING-14), noting how
+    each one ends (FR-ING-19). None when the tenant has no active connection."""
     repo = deps.repo
+    open_ids = dict.fromkeys(file_ids)
+
+    async def note(file_id: str, state: ImportState, **fields: Any) -> None:
+        if state != "downloading":
+            open_ids.pop(file_id, None)
+        await imports.put(tenant_id, [_import(file_id, state, **fields)])
+
+    async def fail_open(reason: str) -> None:
+        await imports.put(tenant_id, [_import(f, "failed", reason=reason) for f in open_ids])
+
     try:
         connection = await _active(repo, tenant_id)
     except ConnectorUnavailableError:
         await repo.rollback()
+        await fail_open(_RECONNECT)
         return None
     token, owner_id = connection.encrypted_refresh_token, connection.created_by
     await repo.rollback()
@@ -565,15 +665,21 @@ async def import_files(
     try:
         drive = deps.drive_factory(deps.cipher.decrypt(token))
         for file_id in file_ids:
-            if not valid_drive_id(file_id):
-                result.failed += 1
-                continue
+            name: str | None = None
             try:
+                await note(file_id, "downloading")
                 file = await drive.file(file_id)
-                if file.is_folder:
-                    result.skipped += 1
-                    continue
-                await _sync_file(deps, drive, tenant_id, owner_id, file, result, access)
+                name = file.name[:500]
+                await note(file_id, "downloading", name=name)
+                outcome = await _sync_file(deps, drive, tenant_id, owner_id, file, access)
+                outcome.count(result)
+                await note(
+                    file_id,
+                    _import_state(outcome),
+                    name=name,
+                    reason=outcome.reason,
+                    document_id=outcome.document_id,
+                )
             except TokenRevokedError:
                 raise
             except Exception as exc:
@@ -582,6 +688,7 @@ async def import_files(
                     "gdrive_import_failed", extra={"file_id": file_id, "error": type(exc).__name__}
                 )
                 result.failed += 1
+                await note(file_id, "failed", name=name, reason=_failure_reason(exc))
     except TokenRevokedError:
         await repo.rollback()
         current = await repo.connection(tenant_id)
@@ -589,6 +696,11 @@ async def import_files(
             await _mark_revoked(repo, current)
         else:
             await repo.rollback()
+        await fail_open(_RECONNECT)
+    except BaseException:
+        # The job runs once (max_tries=1): a stopped worker or a timeout ends it for good.
+        await fail_open(_INTERRUPTED)
+        raise
     counts = {f"files_{k}": v for k, v in result.model_dump().items()}
     event("gdrive_import_completed", tenant_id=tenant_id, **counts)
     return result

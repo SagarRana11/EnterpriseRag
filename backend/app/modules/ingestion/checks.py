@@ -1,12 +1,20 @@
 """Per-check report derived from stored version fields (FR-ING-17, AC-ING-12; design
-docs/superpowers/specs/2026-12-09-upload-check-report-design.md). No per-check state is
-stored: the pipeline order malware → parse → injection detect → PII redact → quarantine or
-ready lets each status imply which checks ran."""
+docs/superpowers/specs/2026-12-09-upload-check-report-design.md). A finished version's status
+implies which checks ran. While it is processing, `current_step` says how far it is (FR-ING-20).
+Checks are listed in the order the pipeline runs them."""
 
 from app.modules.ingestion.models import VersionStatus
-from app.modules.ingestion.schemas import CheckResult, CheckState
+from app.modules.ingestion.schemas import CheckName, CheckResult, CheckState
 
 S = VersionStatus
+# FR-ING-20: the order of `pipeline.process_version`.
+STEPS: tuple[CheckName, ...] = (
+    "malware",
+    "parsing",
+    "picture_description",
+    "prompt_injection",
+    "pii",
+)
 
 
 def _what(reason: str) -> str:
@@ -39,18 +47,43 @@ def compute_checks(
     injection_reason: str | None = None,
     injection_incomplete: bool = False,
     injection_reviewed: bool = False,
+    current_step: str | None = None,
 ) -> list[CheckResult]:
-    checks = _base_checks(status, attempts, error, quarantine_reason, pii_entities)
+    if S(status) == S.PROCESSING and current_step in STEPS:
+        finished = [
+            CheckResult(name="malware", result="passed"),
+            CheckResult(name="parsing", result="passed"),
+            _figures(figures_total, figures_described),
+            _injection_so_far(injection_risk, injection_reason, injection_incomplete),
+        ]
+        at = STEPS.index(current_step)
+        return [
+            *finished[:at],
+            CheckResult(name=STEPS[at], result="running"),
+            *(CheckResult(name=n, result="pending") for n in STEPS[at + 1 :]),
+        ]
+    malware, parsing, injection, pii_check = _base_checks(
+        status, attempts, error, quarantine_reason, pii_entities
+    )
     if S(status) == S.READY and quarantine_reason is None and injection_risk == "suspicious":
         # FR-INJ-12: ready but flagged for Admin review.
-        checks[2] = _suspicious(injection_reason, injection_incomplete, injection_reviewed)
-    pii = checks[-1].result
+        injection = _suspicious(injection_reason, injection_incomplete, injection_reviewed)
+    pii = pii_check.result
     if pii in ("pending", "not_run"):
         # FR-FIG-07: same pending/not_run rules as `pii`; both run after a successful parse.
         figure = CheckResult(name="picture_description", result=pii)
     else:
         figure = _figures(figures_total, figures_described)
-    return [*checks, figure]
+    return [malware, parsing, figure, injection, pii_check]
+
+
+def _injection_so_far(risk: str | None, reason: str | None, incomplete: bool) -> CheckResult:
+    """The scan's result while later steps still run; the status is not decided yet."""
+    if risk == "malicious":
+        return CheckResult(name="prompt_injection", result="issue_found", detail="Rated malicious")
+    if risk == "suspicious":
+        return _suspicious(reason, incomplete, reviewed=False)
+    return CheckResult(name="prompt_injection", result="passed")
 
 
 def _suspicious(reason: str | None, incomplete: bool, reviewed: bool) -> CheckResult:

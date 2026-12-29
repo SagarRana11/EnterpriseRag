@@ -301,9 +301,9 @@ def test_ac_ing_12_detail_has_checks(client: TestClient) -> None:
     assert [c["name"] for c in checks] == [
         "malware",
         "parsing",
+        "picture_description",
         "prompt_injection",
         "pii",
-        "picture_description",
     ]
     assert {c["result"] for c in checks} == {"pending"}
     assert all("checks" in v for v in detail["versions"])

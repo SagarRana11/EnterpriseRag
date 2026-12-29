@@ -14,6 +14,9 @@ RO = "Prompt-injection rule matched: role_override"
 
 P, OK, ISSUE, NR, FAIL = "pending", "passed", "issue_found", "not_run", "failed"
 
+# FR-ING-20: the order the pipeline runs them in.
+ORDER = ["malware", "parsing", "picture_description", "prompt_injection", "pii"]
+
 CASES = {
     "pending": (S.PENDING, 0, None, None, [], [(P, None), (P, None), (P, None), (P, None)]),
     "processing_after_scan": (
@@ -106,18 +109,13 @@ CASES = {
 def test_ac_ing_12_mapping(case: str) -> None:
     status, attempts, error, reason, pii, expected = CASES[case]
     checks = compute_checks(status, attempts, error, reason, pii)
-    assert [c.name for c in checks] == [
-        "malware",
-        "parsing",
-        "prompt_injection",
-        "pii",
-        "picture_description",
-    ]
-    assert [(c.result, c.detail) for c in checks[:4]] == expected
+    assert [c.name for c in checks] == ORDER
+    figures = checks.pop(2)
+    assert [(c.result, c.detail) for c in checks] == expected
     pii_state = expected[3][0]
     # No counts stored: mirrors pii while pending/not run, else no pictures.
     figure = pii_state if pii_state in ("pending", "not_run") else "not_run"
-    assert (checks[4].result, checks[4].detail) == (figure, None)
+    assert (figures.result, figures.detail) == (figure, None)
 
 
 @pytest.mark.parametrize(
@@ -132,10 +130,10 @@ def test_ac_ing_12_mapping(case: str) -> None:
 def test_ac_fig_03_picture_description_check(
     total: int | None, described: int | None, expected: tuple[str, str | None]
 ) -> None:
-    check = compute_checks(S.READY, 1, None, None, [], total, described)[-1]
+    check = compute_checks(S.READY, 1, None, None, [], total, described)[2]
     assert check.name == "picture_description"
     assert (check.result, check.detail) == expected
-    pending = compute_checks(S.PROCESSING, 1, None, None, [], 3, 1)[-1]
+    pending = compute_checks(S.PROCESSING, 1, None, None, [], 3, 1)[2]
     assert pending.result == "pending"
 
 
@@ -161,5 +159,57 @@ def test_ac_rrv_04_suspicious_check(
         injection_reason="aimed at an AI",
         injection_incomplete=incomplete,
         injection_reviewed=reviewed,
-    )[2]
+    )[3]
     assert (check.name, check.result, check.detail) == ("prompt_injection", *expected)
+
+
+RUN = "running"
+
+
+@pytest.mark.parametrize(
+    ("step", "attempts", "expected"),
+    [
+        ("malware", 0, [RUN, P, P, P, P]),
+        ("parsing", 1, [OK, RUN, P, P, P]),
+        ("picture_description", 1, [OK, OK, RUN, P, P]),
+        ("prompt_injection", 1, [OK, OK, NR, RUN, P]),  # no pictures in this document
+        ("pii", 1, [OK, OK, NR, OK, RUN]),
+        (None, 1, [OK, P, P, P, P]),  # waiting for a retry, or an older row
+    ],
+)
+def test_ac_ing_15_processing_shows_the_running_step(
+    step: str | None, attempts: int, expected: list[str]
+) -> None:
+    checks = compute_checks(
+        S.PROCESSING, attempts, None, None, [], injection_risk="benign", current_step=step
+    )
+    assert [c.name for c in checks] == ORDER
+    assert [c.result for c in checks] == expected
+
+
+@pytest.mark.parametrize(
+    ("risk", "incomplete", "expected"),
+    [("malicious", False, ISSUE), ("suspicious", False, ISSUE), ("suspicious", True, "incomplete")],
+)
+def test_ac_ing_15_finished_steps_keep_their_findings(
+    risk: str, incomplete: bool, expected: str
+) -> None:
+    checks = compute_checks(
+        S.PROCESSING,
+        1,
+        None,
+        None,
+        [],
+        7,
+        3,
+        injection_risk=risk,
+        injection_incomplete=incomplete,
+        current_step="pii",
+    )
+    assert (checks[2].result, checks[2].detail) == (ISSUE, "3 of 7 pictures described")
+    assert checks[3].result == expected
+
+
+def test_ac_ing_15_a_finished_version_ignores_the_step() -> None:
+    checks = compute_checks(S.READY, 1, None, None, [], current_step="parsing")
+    assert not {c.result for c in checks} & {"running", "pending"}

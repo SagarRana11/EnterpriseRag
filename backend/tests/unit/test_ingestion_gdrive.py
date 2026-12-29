@@ -17,6 +17,7 @@ from app.core.config import Settings
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion import connectors, jobs
 from app.modules.ingestion.gdrive import DriveFile, TokenCipher, TokenRevokedError, valid_drive_id
+from app.modules.ingestion.imports import RedisImportLog
 from app.modules.ingestion.models import (
     ConnectionStatus,
     GdriveConnection,
@@ -24,6 +25,7 @@ from app.modules.ingestion.models import (
     Source,
     VersionStatus,
 )
+from app.modules.ingestion.schemas import GdriveImportOut
 from app.modules.ingestion.service import ConflictError, NotFoundError
 from tests.unit.auth_fakes import sync
 from tests.unit.ingestion_fakes import (
@@ -33,6 +35,7 @@ from tests.unit.ingestion_fakes import (
     FakeGdriveRepo,
     FakeOAuth,
     FakeObjectStore,
+    FakeRedisHash,
     FakeStates,
     FakeSyncEnqueuer,
     drive_file,
@@ -68,6 +71,8 @@ class World:
         self.drive = FakeDrive()
         self.cipher = TokenCipher(KEY)
         self.tokens: list[str] = []
+        self.redis = FakeRedisHash()
+        self.imports = RedisImportLog(self.redis)
         self.drive.folder_node(ROOT)
 
     def connect(self, tenant: uuid.UUID = TENANT) -> GdriveConnection:
@@ -616,11 +621,11 @@ async def test_d_0060_browse_errors(w: World) -> None:
 async def test_d_0060_request_import_enqueues_deduped_ids(w: World) -> None:
     q = FakeSyncEnqueuer()
     with pytest.raises(connectors.ConnectorUnavailableError):
-        await connectors.request_import(w.repo, q, ADMIN, ["f1"], ACCESS)
+        await connectors.request_import(w.repo, q, w.imports, ADMIN, ["f1"], ACCESS)
     w.connect()
     with pytest.raises(NotFoundError):
-        await connectors.request_import(w.repo, q, ADMIN, ["bad id'"], ACCESS)
-    await connectors.request_import(w.repo, q, ADMIN, ["f1", "f2", "f1"], ACCESS)
+        await connectors.request_import(w.repo, q, w.imports, ADMIN, ["bad id'"], ACCESS)
+    await connectors.request_import(w.repo, q, w.imports, ADMIN, ["f1", "f2", "f1"], ACCESS)
     assert q.imports == [(TENANT, ["f1", "f2"])]
 
 
@@ -631,13 +636,15 @@ async def test_d_0060_import_files_through_sync_path(w: World) -> None:
     w.add("elsewhere", drive_file("p1", "a.png", b"x", mime="image/png"), b"x")
     w.add("elsewhere", w.drive.folder_node("sub1"), b"")
 
-    result = await connectors.import_files(w.deps(), TENANT, ["f1", "p1", "sub1", "nope"], ACCESS)
+    result = await connectors.import_files(
+        w.deps(), w.imports, TENANT, ["f1", "p1", "sub1", "nope"], ACCESS
+    )
 
     assert result is not None
     assert (result.created, result.skipped, result.failed) == (1, 2, 1)
     assert {d.source_ref for d in w.repo.documents.values()} == {"f1"}
     assert len(w.queue.jobs) == 1
-    again = await connectors.import_files(w.deps(), TENANT, ["f1"], ACCESS)
+    again = await connectors.import_files(w.deps(), w.imports, TENANT, ["f1"], ACCESS)
     assert again is not None and again.unchanged == 1
 
 
@@ -662,3 +669,78 @@ async def test_d_0060_import_job(w: World) -> None:
     assert (
         await jobs.gdrive_import(ctx, str(TENANT), ["f1"], ACCESS_JSON, repo=w.repo) == "disabled"
     )
+
+
+async def _states(w: World) -> dict[str, tuple[str, str | None]]:
+    out = await connectors.list_imports(w.imports, ADMIN)
+    return {i.file_id: (i.state, i.reason) for i in out}
+
+
+@sync
+async def test_fr_ing_19_each_picked_file_reports_its_outcome(w: World) -> None:
+    w.connect()
+    w.add("x", drive_file("ok", "a.txt", b"alpha"), b"alpha")
+    w.add("x", drive_file("png", "a.png", b"x", mime="image/png"), b"x")
+    w.add("x", drive_file("big", "b.txt", b"b" * 2000), b"b" * 2000)
+    w.add("x", drive_file("fake", "c.pdf", b"not a pdf"), b"not a pdf")
+    ids = ["ok", "png", "big", "fake", "gone"]
+
+    await connectors.request_import(w.repo, FakeSyncEnqueuer(), w.imports, ADMIN, ids, ACCESS)
+    assert set((await _states(w)).values()) == {("queued", None)}
+    await connectors.import_files(w.deps(), w.imports, TENANT, ids, ACCESS)
+
+    states = await _states(w)
+    assert states["ok"] == ("imported", None)
+    assert states["png"] == ("skipped", "This file type cannot be imported.")
+    assert states["big"][0] == "skipped" and "too large" in str(states["big"][1])
+    assert states["fake"] == ("skipped", "file content does not match its type")
+    assert states["gone"] == ("failed", "The file was not found in Google Drive.")
+    rows = {i.file_id: i for i in await connectors.list_imports(w.imports, ADMIN)}
+    assert rows["ok"].name == "a.txt"
+    assert rows["ok"].document_id == next(iter(w.repo.documents))
+
+
+@sync
+async def test_fr_ing_19_import_of_a_deleted_document_says_so(w: World) -> None:
+    w.connect()
+    w.add("x", drive_file("f1", "a.txt", b"alpha"), b"alpha")
+    await connectors.import_files(w.deps(), w.imports, TENANT, ["f1"], ACCESS)
+    next(iter(w.repo.documents.values())).deleted_at = datetime.now(UTC)
+    await connectors.import_files(w.deps(), w.imports, TENANT, ["f1"], ACCESS)
+    state, reason = (await _states(w))["f1"]
+    assert state == "skipped" and "deleted" in str(reason)
+
+
+@sync
+async def test_fr_ing_19_revoked_or_missing_connection_fails_every_file(w: World) -> None:
+    await connectors.import_files(w.deps(), w.imports, TENANT, ["f1"], ACCESS)
+    assert (await _states(w))["f1"][0] == "failed"
+    w.connect()
+    w.drive.revoked = True
+    await connectors.import_files(w.deps(), w.imports, TENANT, ["f2", "f3"], ACCESS)
+    states = await _states(w)
+    assert states["f2"][0] == states["f3"][0] == "failed"
+    assert "Reconnect" in str(states["f3"][1])
+
+
+@sync
+async def test_fr_ing_19_repeated_pick_keeps_the_running_state(w: World) -> None:
+    w.connect()
+    w.add("x", drive_file("f1", "a.txt", b"alpha"), b"alpha")
+    await connectors.import_files(w.deps(), w.imports, TENANT, ["f1"], ACCESS)
+    q = FakeSyncEnqueuer()
+    q.accept = False  # the same job is still in the queue
+    await connectors.request_import(w.repo, q, w.imports, ADMIN, ["f1"], ACCESS)
+    assert (await _states(w))["f1"][0] == "imported"
+
+
+@sync
+async def test_fr_ing_19_lost_download_is_reported_failed_and_tenants_apart(w: World) -> None:
+    old = datetime.now(UTC) - timedelta(hours=1)
+    await w.imports.put(
+        TENANT,
+        [GdriveImportOut(file_id="f1", name="a.txt", state="downloading", updated_at=old)],
+    )
+    assert (await _states(w))["f1"][0] == "failed"
+    other = ADMIN.model_copy(update={"tenant_id": uuid.uuid4()})
+    assert await connectors.list_imports(w.imports, other) == []

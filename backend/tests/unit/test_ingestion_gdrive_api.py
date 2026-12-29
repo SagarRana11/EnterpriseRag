@@ -17,6 +17,7 @@ from app.modules.auth.models import Role, User
 from app.modules.auth.security import create_access_token
 from app.modules.ingestion import api
 from app.modules.ingestion.gdrive import TokenCipher
+from app.modules.ingestion.imports import RedisImportLog
 from app.modules.ingestion.models import ConnectionStatus, GdriveConnection
 from tests.unit.access_fakes import AccessWorld
 from tests.unit.auth_fakes import AllowAllLimiter, FakeRepo, make_user, settings
@@ -25,6 +26,7 @@ from tests.unit.ingestion_fakes import (
     FakeDrive,
     FakeGdriveRepo,
     FakeOAuth,
+    FakeRedisHash,
     FakeStates,
     FakeSyncEnqueuer,
     drive_file,
@@ -56,6 +58,7 @@ class Fakes:
         self.oauth = FakeOAuth()
         self.drive = FakeDrive()
         self.sync = FakeSyncEnqueuer()
+        self.imports = RedisImportLog(FakeRedisHash())
         self.cipher = TokenCipher(KEY)
 
 
@@ -79,6 +82,7 @@ def _client(
     o[api.get_cipher] = lambda: fakes.cipher
     o[api.get_drive_factory] = lambda: lambda _token: fakes.drive
     o[api.get_sync_enqueuer] = lambda: fakes.sync
+    o[api.get_import_log] = lambda: fakes.imports
     try:
         with TestClient(main.app, follow_redirects=False) as c:
             yield c
@@ -118,7 +122,7 @@ def test_br_ing_01_non_admin_forbidden_on_connector_routes(client: TestClient) -
         for method in ops:
             assert client.request(method, url, headers=_auth(USER)).status_code == 403, path
             checked += 1
-    assert checked == 9
+    assert checked == 10
 
 
 def test_fr_ing_13_connect_flow_end_to_end(client: TestClient, fakes: Fakes) -> None:
@@ -193,6 +197,8 @@ def test_d_0060_browse_and_import_routes(client: TestClient, fakes: Fakes) -> No
     resp = client.post("/connectors/gdrive/import", json={"file_ids": ["f1"], **TAGS}, headers=h)
     assert resp.status_code == 202
     assert fakes.sync.imports == [(ADMIN.tenant_id, ["f1"])]
+    listed = client.get("/connectors/gdrive/imports", headers=h)  # FR-ING-19
+    assert [(i["file_id"], i["state"]) for i in listed.json()] == [("f1", "queued")]
     assert (
         client.post(
             "/connectors/gdrive/import", json={"file_ids": [], **TAGS}, headers=h

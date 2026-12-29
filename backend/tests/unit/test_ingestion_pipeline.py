@@ -597,6 +597,92 @@ async def test_fr_fig_19_chart_description_loses_mermaid() -> None:
 
 
 @sync
+async def test_ac_fig_16_skipped_picture_is_logged_with_page_and_reason(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from types import SimpleNamespace
+
+    from app.core.ai.vision import VisionUnavailable
+    from app.modules.ingestion.pipeline import describe_figures
+
+    class Failing:
+        async def describe(self, image_png: bytes, context: str | None = None) -> str:
+            raise VisionUnavailable("timeout")
+
+    fig = ParsedElement(kind="figure", text="", page=10, section=[], image_png=b"x")
+    parsed = ParsedDocument(page_count=10, elements=[fig])
+    deps = SimpleNamespace(describer=Failing(), max_pictures=30, vision_concurrency=1)
+    with caplog.at_level("WARNING"):
+        await describe_figures(deps, parsed, {})  # type: ignore[arg-type]
+    record = next(r for r in caplog.records if r.message == "ingestion_figure_skipped")
+    assert (vars(record)["page"], vars(record)["reason"]) == ("10", "timeout")
+
+
+class _Reader:
+    """Answers `describe` with "pic" and `read_formula` with a fixed formula."""
+
+    def __init__(self, formula: str) -> None:
+        self.formula = formula
+
+    async def describe(self, image_png: bytes, context: str | None = None) -> str:
+        return "pic"
+
+    async def read_formula(self, image_png: bytes) -> str:
+        return self.formula
+
+
+def _formula(ocr: str) -> ParsedElement:
+    return ParsedElement(
+        kind="figure", text="", page=4, section=["5 Gratuity"], image_png=b"x", formula=ocr
+    )
+
+
+async def _read(
+    formula: str, elements: list[ParsedElement], cap: int = 30
+) -> tuple[ParsedDocument, int, int]:
+    from types import SimpleNamespace
+
+    from app.modules.ingestion.pipeline import describe_figures
+
+    deps = SimpleNamespace(describer=_Reader(formula), max_pictures=cap, vision_concurrency=1)
+    return await describe_figures(
+        deps,  # type: ignore[arg-type]
+        ParsedDocument(page_count=4, elements=elements),
+        {},
+    )
+
+
+@sync
+async def test_ac_fig_17_formula_becomes_text_in_its_section() -> None:
+    good = "G = min((15)/(26) × Basic_last × Y, 20,00,000)"
+    out, total, described = await _read(good, [_formula("G =min (15× × BasiClast×Y, 20,00,000)")])
+    assert [(e.kind, e.text, e.section) for e in out.elements] == [("text", good, ["5 Gratuity"])]
+    assert (total, described) == (1, 1)
+
+
+@sync
+async def test_ac_fig_17_formula_with_a_changed_number_is_dropped_and_counted(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level("WARNING"):
+        out, total, described = await _read(
+            "G = min(15/26 × Y, 20,000,000)", [_formula("G =min (15× Y, 20,00,000)")]
+        )
+    assert out.elements == [] and (total, described) == (1, 0)
+    record = next(r for r in caplog.records if r.message == "ingestion_figure_skipped")
+    assert vars(record)["reason"] == "numbers_differ"
+    assert "20,00,000" not in caplog.text
+
+
+@sync
+async def test_ac_fig_17_pictures_come_before_formulas_under_the_cap() -> None:
+    picture = ParsedElement(kind="figure", text="", page=9, section=[], image_png=b"x")
+    out, total, described = await _read("a = b", [_formula(""), picture], cap=1)
+    assert [e.text for e in out.elements] == ["pic"]
+    assert (total, described) == (2, 1)
+
+
+@sync
 async def test_fr_fig_21_parallel_calls_bounded_and_order_kept() -> None:
     import asyncio
     from types import SimpleNamespace
@@ -694,7 +780,7 @@ async def test_ac_inj_06_suspicious_is_ready_flagged_with_event() -> None:
     assert call[:3] == (TENANT, doc, v1) and call[3] == "suspicious"
     out = service._version_out(v)
     assert out.injection_risk == "suspicious"
-    assert out.checks[2].result == "issue_found" and "Suspicious" in (out.checks[2].detail or "")
+    assert out.checks[3].result == "issue_found" and "Suspicious" in (out.checks[3].detail or "")
 
 
 @sync
@@ -710,7 +796,7 @@ async def test_ac_rrv_05_new_assessment_stores_incomplete_and_clears_the_mark() 
     assert v.injection_incomplete is True
     reviewed = service._version_out(v).injection_reviewed_at
     assert reviewed is None and vars(v)["injection_reviewed_by"] is None
-    assert service._version_out(v).checks[2].result == "incomplete"
+    assert service._version_out(v).checks[3].result == "incomplete"
 
 
 @sync
@@ -785,3 +871,79 @@ async def test_fr_inj_11_last_ready_version_quarantined_unindexes() -> None:
     notifier = FakeNotifier()
     await service.quarantine_suspicious(env.repo, ADMIN, doc, v1, notifier)
     assert env.active(doc) is None and notifier.events == [("activated", TENANT, doc)]
+
+
+class StepRepo(FakePipelineRepo):
+    """Records what a poll would read after every commit."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.seen: list[tuple[str | None, list[str]]] = []
+
+    async def commit(self) -> None:
+        await super().commit()
+        for v in self.versions_by_id.values():
+            checks = service._version_out(v).checks
+            self.seen.append((v.current_step, [c.result for c in checks]))
+
+
+def _step_env(level: RiskLevel = RiskLevel.BENIGN) -> tuple[Env, StepRepo]:
+    env, repo = _risk_env(level), StepRepo()
+    env.repo = repo
+    env.deps = dataclasses.replace(env.deps, repo=repo)
+    return env, repo
+
+
+@sync
+async def test_ac_ing_15_each_step_is_committed_before_it_runs() -> None:
+    env, repo = _step_env()
+    _, vid = await env.upload()
+    repo.seen.clear()
+    assert await process_version(env.deps, vid) == VersionStatus.READY
+    assert repo.seen == [
+        ("malware", ["running", "pending", "pending", "pending", "pending"]),
+        ("parsing", ["passed", "running", "pending", "pending", "pending"]),
+        ("picture_description", ["passed", "passed", "running", "pending", "pending"]),
+        ("prompt_injection", ["passed", "passed", "not_run", "running", "pending"]),
+        ("pii", ["passed", "passed", "not_run", "passed", "running"]),
+        (None, ["passed", "passed", "not_run", "passed", "passed"]),
+    ]
+
+
+@sync
+async def test_ac_ing_15_a_malicious_document_never_shows_passed() -> None:
+    env, repo = _step_env(RiskLevel.MALICIOUS)
+    _, vid = await env.upload()
+    assert await process_version(env.deps, vid) == VersionStatus.QUARANTINED
+    assert "passed" not in {results[3] for _, results in repo.seen}
+
+
+class FailingRedactor(FakeRedactor):
+    async def redact(self, document: ParsedDocument) -> Any:
+        raise RuntimeError("model down")
+
+
+@sync
+async def test_ac_ing_15_a_failed_run_starts_over() -> None:
+    env, _ = _step_env(RiskLevel.SUSPICIOUS)
+    good = env.deps
+    env.deps = dataclasses.replace(env.deps, redactor=FailingRedactor())
+    _, vid = await env.upload()
+    v = env.repo.versions_by_id[vid]
+    for _ in range(MAX_PARSE_RETRIES):
+        with pytest.raises(RetryLater):
+            await process_version(env.deps, vid)
+        assert (v.current_step, v.injection_risk, v.figures_total) == (None, None, None)
+    assert await process_version(env.deps, vid) == VersionStatus.FAILED
+    assert (v.current_step, v.injection_risk) == (None, None)
+    _, other = await env.upload(b"other")
+    assert await process_version(good, other) == VersionStatus.READY
+
+
+@sync
+async def test_ac_ing_15_no_step_is_running_while_the_scanner_is_down() -> None:
+    env = Env(scanner_down=True)
+    _, vid = await env.upload()
+    with pytest.raises(RetryLater):
+        await process_version(env.deps, vid)
+    assert env.repo.versions_by_id[vid].current_step is None

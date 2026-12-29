@@ -122,6 +122,7 @@ def _version_out(v: DocumentVersion) -> VersionOut:
             v.injection_reason,
             bool(v.injection_incomplete),
             v.injection_reviewed_at is not None,
+            v.current_step,
         ),
     )
 
