@@ -15,6 +15,7 @@ from app.modules.ingestion.formula_images import formula_images, unread_formula
 from app.modules.ingestion.formulas import fill_formulas
 from app.modules.ingestion.ruled_tables import use_drawn_borders
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
+from app.modules.ingestion.upright_pages import PageReader, turn_pages
 
 log = logging.getLogger(__name__)
 
@@ -278,6 +279,45 @@ def _page_subtitles(recs: list[_Rec]) -> list[_Rec]:
         i = out.index(h) + 1
         out[i:i] = subs
     return out
+
+
+# FR-ING-23: the line printed under a signature. The name above it looks like a title.
+_SIGNATURE_LINE = re.compile(
+    r"^(signature( of\b|$)|signed by\b|authori[sz]ed signatory\b)", re.IGNORECASE
+)
+# Words of a real heading above a signature line ("Employee Declaration").
+_FORM_TITLE = re.compile(
+    r"\b(sign|approv|declar|acknowledg|accept|consent|undertak)", re.IGNORECASE
+)
+_NAME_WORDS = range(2, 5)
+
+
+def _person_like(text: str) -> bool:
+    words = text.split()
+    return (
+        len(words) in _NAME_WORDS
+        and all(w[0].isupper() for w in words)
+        and not any(c.isdigit() for c in text)
+        and not _FORM_TITLE.search(text)
+    )
+
+
+def _signatures_to_text(recs: list[_Rec]) -> None:
+    """FR-ING-23: a name just above a signature line is a signature, not a heading."""
+    for r, below in zip(recs, recs[1:], strict=False):
+        if (
+            r.kind == "heading"
+            and below.kind == "text"
+            and _person_like(r.text)
+            and _label_like(below.text)
+            and _SIGNATURE_LINE.match(below.text.strip())
+            and r.box is not None
+            and below.box is not None
+            and r.box[0] == below.box[0]
+            and 0 <= below.box[2] - r.box[2]
+            and below.box[2] - r.box[4] <= _SUBTITLE_GAP
+        ):
+            r.kind = "text"
 
 
 def _assign_levels(recs: list[_Rec]) -> None:
@@ -582,6 +622,7 @@ def to_parsed(
 
     recs = [r for r in _merge_numbers(recs) if not r.glyph]
     recs = _subtitles_after_headings(recs)
+    _signatures_to_text(recs)
     _assign_levels(recs)
     recs = _captions_before_tables(_page_subtitles(recs))
     # FR-FIG-15: a display heading is a chapter title, never a figure caption.
@@ -872,6 +913,7 @@ class DoclingParser:
         self._context_words = context_words
         self._min_area = min_area
         self._converter: Any = None
+        self._page_reader: PageReader | None = None
         self._lock = threading.Lock()
         # Docling does not document `convert` as safe for concurrent calls on one converter.
         self._convert_lock = threading.Lock()
@@ -882,6 +924,29 @@ class DoclingParser:
                 self._converter = _build_converter(self._figures)
             return self._converter
 
+    def _with_upright_pages(self, data: bytes) -> bytes:
+        """FR-ING-24. A failure here leaves the pages as they are."""
+
+        def reader() -> PageReader:
+            # Most PDFs have no scans, so the models load on the first one.
+            if self._page_reader is None:
+                self._page_reader = PageReader()
+            return self._page_reader
+
+        try:
+            with self._convert_lock:
+                data, turned = turn_pages(
+                    data,
+                    lambda image: reader().find_lines(image),
+                    lambda image: reader().read_score(image),
+                )
+        except Exception as exc:  # noqa: BLE001
+            log.warning("upright_pages_skipped", extra={"error": type(exc).__name__})
+            return data
+        if turned:
+            log.info("sideways_pages_turned", extra={"pages": turned})
+        return data
+
     def _parse_sync(self, data: bytes, filename: str) -> ParsedDocument:
         from docling.datamodel.base_models import ConversionStatus, DocumentStream
 
@@ -891,6 +956,8 @@ class DoclingParser:
             data = _with_formula_values(data)
         elif filename.lower().endswith((".html", ".htm")):
             data = _without_layout_tables(data)
+        elif data.startswith(b"%PDF"):
+            data = self._with_upright_pages(data)
         try:
             with (
                 tracing.step(

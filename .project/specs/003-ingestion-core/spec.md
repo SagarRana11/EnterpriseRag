@@ -40,6 +40,8 @@ Chunking, embedding, indexing (milestone 4). Audio/video (milestone 12). Table-a
 - FR-ING-20 (amendment, D-0207; replaces the "no migration" part and the order of FR-ING-17): while a version is `processing`, `document_versions.current_step` names the check that runs now, and each step is committed before it starts together with the results of the steps before it. That check has the result `running`, earlier ones their own result, later ones `pending`. The list follows the pipeline order: malware, parsing, picture_description, prompt_injection, pii. A retry or a failure clears the step and the results of the run before it.
 - FR-ING-21 (amendment, D-0211): a heading numbered "3.1" belongs to the section of the "3" before it, and "3.1.1" to that of "3.1", when the parser gave them the same level. It stays as it is without such a parent, when the parent is turned into text or a caption (FR-FIG-09), or when its number is not 1 to 3 above the one before it. A chapter ("5.") that is a display heading only by its height (FR-FIG-15) stays a sibling of the chapter before it. Levels that a document sets itself (Word, HTML) are kept.
 - FR-ING-22 (amendment, D-0211): a caption that the parser links to a table but reads after it is placed just before that table when it is drawn above it on the same page. Any other caption stays where it was read.
+- FR-ING-23 (amendment, D-0215): a heading that looks like a person's name (two to four capitalised words, no digits) and stands just above a signature line ("Signature of the employee", "Signed by", "Authorised signatory") on the same page is text, so what follows stays in the section before it.
+- FR-ING-24 (amendment, D-0215): a PDF page without its own text whose text lines run up or down the page is turned by 90 or 270 degrees before parsing, in the direction that text recognition reads better. In doubt, or when this step fails, the page is parsed as it is. The stored original is not changed.
 
 ## Non-functional requirements
 - NFR-ING-01: All rows, objects and jobs carry `tenant_id`; queries filter by caller's `tenant_id` (D-0032).
@@ -87,6 +89,8 @@ Admin JWT on all endpoints (C-SEC-2). Tenant isolation by `tenant_id`. Malware s
 - AC-ING-15: A reader polling a version during a run sees each check go from pending to running to its result, one at a time; a document rated malicious or suspicious never shows the injection check as passed; a run that starts over shows nothing of the run before it.
 - AC-ING-16: "3.1" and "3.2" have "3." in their section path and "4.1" has "4."; restarted numbering, amounts, years and numbered cards are not nested under a wrong heading.
 - AC-ING-17: A caption drawn above its table comes just before it in the parsed output; one below the table, on another page or already before it does not move.
+- AC-ING-18: A name above a signature line is not a heading; a form title such as "Employee Declaration", a numbered heading, and a name with other text or a distant signature line below it stay headings.
+- AC-ING-19: Only the sideways scanned page of a file is turned, in the right direction and on top of a rotation it already has; an upright file is passed on unchanged, and so is one where the step fails.
 - AC-ING-12: `make check-compose` passes with the new services.
 
 ## Dependencies

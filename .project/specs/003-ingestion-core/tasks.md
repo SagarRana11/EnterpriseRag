@@ -126,3 +126,10 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: ingestion/parsing.py, tests/unit/test_ingestion_outline.py
   - Verify: cd backend && uv run pytest tests/unit -k "ac_ing_16 or ac_ing_17"
   - Evidence: 2026-12-29. Old and new parser compared on 195 documents in docs/ (PDFs up to page 40): no text lost, 179 unchanged, SQL tables 85 to 82 (all 3 in PY-STD-021, TD-0088). Full unit run: 1485 passed, 1 failed (a wrong example in the end-to-end test of this task, since corrected; the 22 tests of this task pass). ruff, mypy, pip-audit, docs, boundary and Compose checks pass. Not run: make verify-integration, check-frontend (no frontend change), keyword search and reranking, a real upload through the restarted worker. Pending: Evaluator.
+
+- [~] Ingestion/signatures-and-sideways-scans/020 Signatures are not headings; sideways scanned pages are turned (D-0215)
+  - Covers: FR-ING-23, FR-ING-24, AC-ING-18, AC-ING-19
+  - Seams: `_signatures_to_text` and `turn_pages` with fake text recognition (unit)
+  - Output: modules/ingestion/{parsing,upright_pages}.py, tests/unit/test_ingestion_{signatures,upright_pages}.py
+  - Verify: make check-backend
+  - Evidence: 2026-12-29: real file HR-MEM-2026-44 parsed and chunked: the signature is under "Form HR-F-21", and the page 6 table has its header row and the missing "UPI" row; one cell is misread (Complaints, 11 Nov night: 6, printed 9). Not done: other documents compared, integration tests, Evaluator.
