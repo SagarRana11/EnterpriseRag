@@ -1,7 +1,9 @@
 """Parsing adapter (FR-ING-09). Formats without layout models (no downloads) run in unit tests;
 PDF and OCR run in tests/integration/test_ingestion_parsing_live.py."""
 
+import io
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -545,3 +547,66 @@ async def test_td_0085_text_inside_nested_layout_tables_is_kept() -> None:
     assert "once in every two years" in doc.text and "closes the chapter" in doc.text
     (table,) = [e for e in doc.elements if e.kind == "table"]
     assert "Alpha" in table.text and "25" in table.text
+
+
+def _formula_doc() -> Any:
+    """Like page 4 of HR-CMP-007: a heading, a formula Docling found but did not read, text."""
+    from docling_core.types.doc.base import BoundingBox, CoordOrigin, Size
+    from docling_core.types.doc.common.reference import ProvenanceItem
+    from docling_core.types.doc.document import DoclingDocument
+    from docling_core.types.doc.labels import DocItemLabel
+
+    d = DoclingDocument(name="t")
+    d.add_page(page_no=1, size=Size(width=600, height=800))
+    d.add_heading(text="4.1 Formula", level=1)
+    box = BoundingBox(l=300, t=500, r=500, b=480, coord_origin=CoordOrigin.BOTTOMLEFT)
+    d.add_text(
+        label=DocItemLabel.FORMULA,
+        text="",
+        orig="G =min (15x, 20,00,000)",
+        prov=ProvenanceItem(page_no=1, bbox=box, charspan=(0, 0)),
+    )
+    d.add_text(label=DocItemLabel.TEXT, text="Y is the years of service.")
+    return d
+
+
+def _pdf(width: int = 600, height: int = 800) -> bytes:
+    import pypdfium2 as pdfium  # type: ignore[import-untyped]
+
+    pdf = pdfium.PdfDocument.new()
+    pdf.new_page(width, height)
+    out = io.BytesIO()
+    pdf.save(out)
+    pdf.close()
+    return out.getvalue()
+
+
+def test_ac_fig_17_unread_formula_is_cut_out_of_the_page() -> None:
+    from PIL import Image
+
+    from app.modules.ingestion.formula_images import formula_images
+
+    doc = _formula_doc()
+    images = formula_images(doc, _pdf())
+    assert list(images) == [doc.texts[1].self_ref]
+    width, height = Image.open(io.BytesIO(next(iter(images.values())))).size
+    # 200 x 20 points with a small margin, enlarged so small digits stay legible.
+    assert 600 <= width <= 640 and 60 <= height <= 80
+
+
+def test_ac_fig_17_formula_kept_in_its_section_whatever_its_size() -> None:
+    from app.modules.ingestion.parsing import to_parsed
+
+    doc = _formula_doc()
+    images = {doc.texts[1].self_ref: b"png"}
+    els = to_parsed(
+        doc, True, min_area=0.05, context_words=80, min_width=0.4, formulas=images
+    ).elements
+    # The heading stays a heading: it is the section title, not the formula's caption.
+    assert [(e.kind, e.section) for e in els] == [
+        ("heading", ["4.1 Formula"]),
+        ("figure", ["4.1 Formula"]),
+        ("text", ["4.1 Formula"]),
+    ]
+    assert els[1].image_png == b"png" and els[1].caption is None
+    assert els[1].formula == "G =min (15x, 20,00,000)"

@@ -11,7 +11,9 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 from app.core import tracing
+from app.modules.ingestion.formula_images import formula_images, unread_formula
 from app.modules.ingestion.formulas import fill_formulas
+from app.modules.ingestion.ruled_tables import use_drawn_borders
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 
 log = logging.getLogger(__name__)
@@ -102,6 +104,10 @@ class _Rec:
     line_h: float | None = None  # FR-FIG-15: height of the title line, set when merged
     inner: str | None = None  # FR-FIG-18: text printed inside a chart or diagram
     chart: bool = False  # FR-FIG-19: mostly numeric labels
+    formula: str | None = None  # FR-FIG-25: what text recognition read in a formula
+    png: bytes | None = None  # FR-FIG-25: the formula cut out of its page
+    ref: str = ""
+    captions: tuple[str, ...] = ()  # FR-ING-22: refs of the captions of a table
 
 
 _NUMBER = re.compile(r"^\d{1,2}\.?$")
@@ -349,6 +355,76 @@ def _assign_levels(recs: list[_Rec]) -> None:
         r.level = (above or parents or [_Rec("heading", "", None, None, 0)])[-1].level + 1
 
 
+# FR-ING-21: "3.1" belongs to "3"; a larger jump ("2.75 Lakh" after "2.1") is no heading number.
+_OUTLINE = re.compile(r"^(\d{1,2}(?:\.\d{1,2})*)\.?\s+\S")
+_OUTLINE_MAX_GAP = 3
+_CHAPTER = re.compile(r"^[1-9]\d?\.\s+\S")
+
+
+def _outline_number(text: str) -> tuple[int, ...] | None:
+    m = _OUTLINE.match(text)
+    return tuple(int(n) for n in m.group(1).split(".")) if m else None
+
+
+def _captions_before_tables(recs: list[_Rec]) -> list[_Rec]:
+    """FR-ING-22: a caption read after its table goes just before it. Only one drawn above the
+    table moves: one drawn below may belong to the next table."""
+    out = list(recs)
+    for t in recs:
+        for ref in t.captions:
+            c = next((r for r in out if r.ref == ref), None)
+            if c is None or c.kind != "text" or c.box is None or t.box is None:
+                continue
+            if c.box[0] != t.box[0] or c.box[4] > t.box[2] + _ROW_TOLERANCE:
+                continue
+            if out.index(c) > out.index(t):
+                out.remove(c)
+                out.insert(out.index(t), c)
+    return out
+
+
+def _section_paths(recs: list[_Rec], keep: set[int]) -> list[list[str]]:
+    """FR-ING-21: section path per record; "3.1" goes under the "3" before it. Without a clear
+    parent a heading keeps its place by level. `keep`: headings `restructure` never demotes."""
+    path: list[tuple[int, str]] = []
+    open_: dict[tuple[int, ...], tuple[list[tuple[int, str]], int]] = {}
+    chapter: tuple[int, int, list[tuple[int, str]]] | None = None  # number, level, path above
+    out: list[list[str]] = []
+    for i, r in enumerate(recs):
+        if r.kind == "heading":
+            level = r.level
+            num = _outline_number(r.text)
+            if level < 0 or (level == 0 and num is None):
+                open_, chapter = {}, None
+            above = None
+            parent = open_.get(num[:-1]) if num and len(num) > 1 else None
+            if num and parent and 0 < num[-1] - parent[1] <= _OUTLINE_MAX_GAP:
+                open_[num[:-1]] = (parent[0], num[-1])
+                if level <= parent[0][-1][0]:
+                    level, above = parent[0][-1][0], parent[0]
+            # FR-ING-21: a tall chapter title (FR-FIG-15) stays a sibling of the chapter before.
+            single = r.box is not None and not r.grid and bool(_CHAPTER.match(r.text))
+            follows = num and single and chapter and 0 < num[0] - chapter[0] <= _OUTLINE_MAX_GAP
+            if follows and chapter and {level, chapter[1]} == {0, 1}:
+                level, above = chapter[1], chapter[2]
+            path = (
+                [*above, (level, r.text)]
+                if above is not None
+                else [p for p in path if p[0] < level] + [(level, r.text)]
+            )
+            if num:
+                open_ = {k: v for k, v in open_.items() if k[: len(num)] != num}
+                # FR-FIG-09: `restructure` demotes these, so they hold no sections.
+                nxt = recs[i + 1] if i + 1 < len(recs) else None
+                figure = nxt is not None and nxt.kind == "figure" and nxt.formula is None
+                if i in keep or not (figure or _sentence_like(r.text)):
+                    open_[num] = (path, 0)
+                    if single:
+                        chapter = (num[0], level, path[:-1])
+        out.append([h for _, h in path])
+    return out
+
+
 def _above(p: _Rec, r: _Rec) -> bool:
     if p.page is None or r.page is None or p.page != r.page:
         return (p.page or 0) <= (r.page or 0)
@@ -361,12 +437,14 @@ def to_parsed(
     min_area: float = 0.0,
     context_words: int = 0,
     min_width: float = 0.0,
+    formulas: dict[str, bytes] | None = None,
 ) -> ParsedDocument:
     """Flatten a DoclingDocument into reading-order elements with their section path. With
     `figures`, each picture of at least `min_area` of its page, or `min_width` of its width,
     becomes a `figure` element carrying its PNG and empty text, for the describe step
     (FR-FIG-01, FR-FIG-02, FR-FIG-11). Text Docling nests inside a picture is kept
-    (FR-FIG-13)."""
+    (FR-FIG-13). A formula without text becomes a `figure` whatever its size, with its PNG from
+    `formulas` (by self_ref); without a PNG it is still counted (FR-FIG-25)."""
     from docling_core.types.doc.items.picture.picture import PictureItem
     from docling_core.types.doc.items.table.table import TableItem
     from docling_core.types.doc.items.text import SectionHeaderItem, TitleItem
@@ -465,6 +543,11 @@ def to_parsed(
                 )
                 pending_ref = ref
             continue
+        if figures and unread_formula(item):
+            page, box = _page_box(doc, item)
+            ocr = (item.orig or "").strip()
+            recs.append(_Rec("figure", "", page, box, formula=ocr, png=(formulas or {}).get(ref)))
+            continue
         if isinstance(item, TableItem):
             text = _table_body(item.export_to_markdown(doc=doc))
         else:
@@ -481,33 +564,43 @@ def to_parsed(
             recs.append(_Rec("heading", text, page, box, level, in_pic))
         else:
             kind = "table" if isinstance(item, TableItem) else "text"
-            recs.append(_Rec(kind, text, page, box, in_picture=in_pic, glyph=glyph))
+            linked = tuple(c.cref for c in getattr(item, "captions", ()))
+            recs.append(
+                _Rec(
+                    kind,
+                    text,
+                    page,
+                    box,
+                    in_picture=in_pic,
+                    glyph=glyph,
+                    ref=ref,
+                    captions=linked if kind == "table" else (),
+                )
+            )
     if pending is not None:
         recs.append(pending)
 
     recs = [r for r in _merge_numbers(recs) if not r.glyph]
     recs = _subtitles_after_headings(recs)
     _assign_levels(recs)
-    recs = _page_subtitles(recs)
+    recs = _captions_before_tables(_page_subtitles(recs))
     # FR-FIG-15: a display heading is a chapter title, never a figure caption.
     # FR-FIG-16: a picture's own title text is not a caption of that picture.
     titles = {
         i for i, r in enumerate(recs) if r.kind == "heading" and (r.level <= 0 or r.in_picture)
     }
-    path: list[tuple[int, str]] = []
     elements: list[ParsedElement] = []
-    for r in recs:
-        if r.kind == "heading":
-            path = [p for p in path if p[0] < r.level] + [(r.level, r.text)]
+    for r, section in zip(recs, _section_paths(recs, titles), strict=True):
         elements.append(
             ParsedElement(
                 kind=r.kind,  # type: ignore[arg-type]
                 text=r.text,
                 page=r.page,
-                section=[h for _, h in path],
-                image_png=_png(r.image) if r.image is not None else None,
+                section=section,
+                image_png=_png(r.image) if r.image is not None else r.png,
                 context=f"{_INNER_PREFIX}{r.inner}" if r.inner else None,
                 chart=r.chart,
+                formula=r.formula,
             )
         )
     return ParsedDocument(
@@ -608,7 +701,9 @@ def restructure(
         ]
         kind = e.kind
         if kind == "heading" and i not in (keep or set()):
-            is_caption = i + 1 < len(elements) and elements[i + 1].kind == "figure"
+            # FR-FIG-25: the heading above a formula is its section, not its caption.
+            nxt = elements[i + 1] if i + 1 < len(elements) else None
+            is_caption = nxt is not None and nxt.kind == "figure" and nxt.formula is None
             if is_caption or _sentence_like(e.text):
                 # Not a real heading: the section in effect before it continues.
                 before = out[-1].section if out else list(e.section[:-1])
@@ -624,7 +719,7 @@ def restructure(
     if context_words > 0:
         out = [
             e.model_copy(update={"context": _figure_context(out, i, context_words)})
-            if e.kind == "figure"
+            if e.kind == "figure" and e.formula is None
             else e
             for i, e in enumerate(out)
         ]
@@ -719,6 +814,26 @@ def _with_formula_values(data: bytes) -> bytes:
         return data
 
 
+def _read_drawn_borders(doc: Any, data: bytes) -> None:
+    """D-0201. A failure here leaves Docling's tables as they are."""
+    try:
+        replaced = use_drawn_borders(doc, data)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("ruled_tables_skipped", extra={"error": type(exc).__name__})
+        return
+    if replaced:
+        log.info("ruled_tables_used", extra={"tables": replaced})
+
+
+def _formula_images(doc: Any, data: bytes) -> dict[str, bytes]:
+    """FR-FIG-25. A failure here leaves the formulas unread; the picture check reports them."""
+    try:
+        return formula_images(doc, data)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("formula_images_skipped", extra={"error": type(exc).__name__})
+        return {}
+
+
 def _without_layout_tables(data: bytes) -> bytes:
     """TD-0085: Docling drops the text of tables that only lay out a page. A table that holds
     another table is one of those; its cells become blocks, the inner data tables stay."""
@@ -771,6 +886,7 @@ class DoclingParser:
         from docling.datamodel.base_models import ConversionStatus, DocumentStream
 
         converter = self._get()
+        formulas: dict[str, bytes] = {}
         if filename.lower().endswith(".xlsx"):
             data = _with_formula_values(data)
         elif filename.lower().endswith((".html", ".htm")):
@@ -795,6 +911,10 @@ class DoclingParser:
             raise ParseError(f"parse failed: {type(exc).__name__}") from exc
         if result.status not in (ConversionStatus.SUCCESS, ConversionStatus.PARTIAL_SUCCESS):
             raise ParseError(f"parse status {result.status.value}")
+        if data.startswith(b"%PDF"):
+            _read_drawn_borders(result.document, data)
+            if self._figures:
+                formulas = _formula_images(result.document, data)
         with tracing.step("docling.structure") as span:
             span.record(
                 input=lambda: {
@@ -806,7 +926,12 @@ class DoclingParser:
                 }
             )
             parsed = to_parsed(
-                result.document, self._figures, self._min_area, self._context_words, self._min_width
+                result.document,
+                self._figures,
+                self._min_area,
+                self._context_words,
+                self._min_width,
+                formulas,
             )
             span.record(output=lambda: [_element_view(e) for e in parsed.elements])
         return parsed
