@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "de9bd0f7-372b-45be-90b3-90aa125584d2",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/architecture-agent-latency-20261216-120000/candidate.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/009-agent-l2/hld.html",
+  "specification": {
+    "sha256": "2e9448dce617b51ac01fbc557ebd071189d60688e8a03de7ebfa2ff14aee8776",
+    "bytes": 3571
+  },
+  "artifact": {
+    "sha256": "87308280eca58d150d6b016223b0c2c1195cf81be116684c4dc1b8af58a41ad1",
+    "bytes": 956362
+  }
+}

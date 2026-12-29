@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "dataflow",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/hld-006/candidate.json",
+    "sha256": "c0db3e35d042d2f17a0747eae439cbc697533d8ebbf2cfef7674109fcebfed36",
+    "bytes": 4444
+  },
+  "artifact": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/006-picture-description/hld.html",
+    "sha256": "39fd22d1639fb0c4b9cda914d1b50a6875b599791a24193c59fd25fc344c8a40",
+    "bytes": 941476
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/006-picture-description/hld.finalize.json",
+    "summaryReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/006-picture-description/hld.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/006-picture-description/hld.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-12T10:02:12.569Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3821,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

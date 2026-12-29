@@ -1,0 +1,78 @@
+# Tasks: Platform Foundation (FND)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [x] Foundation/scaffold-backend/001 Scaffold backend uv project and module packages (was FND-001)
+  - Covers: FR-FND-01, AC-FND-01
+  - Depends on: -
+  - Output: backend/pyproject.toml, backend/app/{core,modules/*}, test importing app
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_01
+  - Evidence: 2026-12-03 `uv run pytest tests/unit -k ac_fnd_01` → 22 passed (red first: 22 failed); ruff format/check clean; mypy strict 35 files clean; `make verify` exit 0. Evaluator (fresh context): 0 blocker, 0 major, 4 minor; resolved: uvicorn removed (re-add in Foundation/health-endpoint/003), test now asserts file paths, core logging/db assigned to Foundation/settings/002 and Foundation/alembic-setup/004, backend/.gitignore kept (stops .venv/caches being committed). Commit: see Foundation/scaffold-backend/001 commit.
+- [x] Foundation/settings/002 Settings and .env.example (was FND-002)
+  - Covers: FR-FND-03, AC-FND-03, NFR-FND-01, AC-FND-11
+  - Depends on: Foundation/scaffold-backend/001
+  - Output: core/config.py, core/logging.py, .env.example, root .gitignore
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_fnd_03 or ac_fnd_11"
+  - Evidence: 2026-12-03 `uv run pytest tests/unit` → 33 passed, 1 warning (starlette httpx→httpx2 deprecation, pending owner decision); red first (collection error); ruff clean; mypy strict 38 files clean; `make verify` exit 0. Evaluator (fresh context, could not run commands): 0 blocker, 2 major, 4 minor. Major "unused type: ignore" refuted (removing it → mypy `Missing named argument`). Major AC-FND-03 process-exit gap fixed (subprocess test: exit≠0, key in stderr). Minors fixed: empty URLs rejected, LOG_LEVEL case-normalised, env cleared case-insensitively, required set hard-coded, check-ignore ignores global excludes. .env.example local placeholder creds accepted as non-secret.
+- [x] Foundation/health-endpoint/003 Health endpoint (was FND-003)
+  - Covers: FR-FND-02, AC-FND-02, FR-FND-10, AC-FND-12
+  - Depends on: Foundation/settings/002
+  - Output: core health checks, GET /health, unit + integration tests
+  - Verify: cd backend && uv run pytest -k ac_fnd_02
+  - Evidence: 2026-12-04 red first (collection error); `uv run pytest -q` → 47 passed, 5 deselected; `uv run pytest -m integration` against live postgres:17, redis:7, qdrant, neo4j:5 containers → 5 passed; manual: Neo4j stopped → 503 `{"neo4j":"down"}`, others ok; ruff, ruff format, mypy strict (42 files) clean; `make verify` exit 0. Evaluator (fresh context, ran commands): 0 blocker, 0 major, 5 minor; fixed: timeout dep no silent fallback, tests for build_checks keys and /health mounted, concurrency test uses Barrier (no wall clock), live test asserts all ok; httpx2 kept (D-0014). New settings: NEO4J_URL/USER/PASSWORD (SecretStr), HEALTH_CHECK_TIMEOUT_S=2.0 (value TBD - Requires confirmation). Integration tests excluded from default pytest via `integration` marker until Foundation/verify-and-ci/010 adds `make verify-integration`.
+- [x] Foundation/alembic-setup/004 Alembic setup (was FND-004)
+  - Covers: FR-FND-04, AC-FND-04
+  - Depends on: Foundation/settings/002
+  - Output: core/db.py, backend/alembic/, baseline revision, integration test
+  - Verify: make verify-integration
+  - Evidence: 2026-12-04 `uv run pytest -q` → 50 passed; integration test_migrations_live → 1 passed on disposable postgres:18.6 (asserts alembic_version after upgrade/downgrade/upgrade); ruff, ruff format, mypy strict clean; `make verify` exit 0. Evaluator (fresh context, re-ran commands): 0 blocker, 1 major (test did not assert version state) fixed; minor env.py dispose fixed; TD-0006 (engine per /health call), TD-0007 (verify-integration uses .env DB) logged. TD-0004 resolved.
+- [x] Foundation/arq-worker/005 Arq worker and ping job (was FND-005)
+  - Covers: FR-FND-05, AC-FND-05
+  - Depends on: Foundation/settings/002
+  - Output: backend/app/worker.py, enqueue path, integration test
+  - Verify: make verify-integration
+  - Evidence: 2026-12-04: unit 55 passed (ruff, mypy clean); `uv run --env-file ../.env.example pytest -m integration tests/integration/test_worker_live.py` 1 passed (API POST /internal/jobs/ping -> real WorkerSettings -> GET result pong); CLI smoke `arq app.worker.WorkerSettings` returned pong; make verify exit 0. Evaluator 2 rounds: 1 major fixed (D-0025), minors fixed or TD-0009..0011. Full `make verify-integration` blocked by local .env/container credential mismatch (other tests).
+- [x] Foundation/langfuse-tracing/006 Langfuse tracing wrapper (was FND-006)
+  - Covers: FR-FND-06, AC-FND-06
+  - Depends on: Foundation/settings/002
+  - Output: core/tracing.py, unit tests with fake client
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_06
+  - Evidence: 2026-12-04: `uv run pytest tests/unit -k ac_fnd_06` 9 passed (fake client: no-op without keys incl. blank, spans with keys, errors propagate, generators rejected, one startup log line); full unit 64 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blocker/major, 4 minors fixed; TD-0012.
+- [x] Foundation/boundary-check/007 Module boundary check (was FND-007)
+  - Covers: NFR-FND-02, AC-FND-10
+  - Depends on: Foundation/scaffold-backend/001
+  - Output: scripts/check-boundaries.py, fixture test
+  - Verify: make check-boundaries
+  - Evidence: 2026-12-04: make check-boundaries 0 violations on backend/app; deliberate auth->retrieval.api import -> exit 2 with file:line; test_boundaries.py 22 cases (internal imports fail incl. relative/nested-in-function, service/schemas pass, core->modules fails per D-0026, syntax error reported); unit 84 passed; make verify exit 0. Evaluator: 0 blocker/major; minors fixed (sorted output, syntax errors, limits documented).
+- [x] Foundation/frontend-skeleton/008 Frontend skeleton (was FND-008)
+  - Covers: FR-FND-08, AC-FND-08
+  - Depends on: Foundation/health-endpoint/003
+  - Output: sibling repo RAG_FRONTEND (D-0028): Next.js TS app, health page, Vitest test
+  - Verify: cd ../RAG_FRONTEND && npm test
+  - Evidence: 2026-12-04: `npm test` 9 passed (HealthStatus healthy/503 unhealthy/unreachable incl. 500, bad shape, non-JSON/loading; /api/health proxy forwards status+body, reads API_URL at request time, 502 when down); lint, tsc, prettier clean; build OK; npm audit 0; live: next start + uvicorn -> /api/health 503 body passed through, /api/other 404. Evaluator: 0 blockers; 2 majors fixed (D-0027 deps; runtime route handler instead of build-time rewrite); minors fixed. Local Node 26, target 22 unverified locally. Moved to repo RAG_FRONTEND (D-0028); `make verify` there: 9 tests passed, build OK, audit 0.
+- [x] Foundation/compose-stack/009 Docker Compose stack (was FND-009)
+  - Covers: FR-FND-07, AC-FND-07, NFR-FND-04, FR-FND-11, NFR-FND-05, AC-FND-15
+  - Depends on: Foundation/health-endpoint/003, Foundation/arq-worker/005, Foundation/frontend-skeleton/008
+  - Output: Dockerfiles, docker-compose.yml with observability profile
+  - Verify: docker compose up -d --wait && curl -f localhost:8000/health
+  - Evidence: 2026-12-05: live under separate project (.env.example, alt ports): `docker compose up -d --build --wait` all 7 core services healthy; /health 200 all deps ok; frontend /api/health proxied 200; POST /internal/jobs/ping -> worker -> pong; worker logs single JSON lines; alembic ran on api start; `--profile observability` Langfuse 3.227.1 /api/public/health 200; api/frontend non-root; ports 127.0.0.1 only. AC-FND-15: `make check-compose` core limits 4.62 GiB (test_compose_budget.py 5 cases). Unit 102 passed; ruff, mypy clean; make verify exit 0. Evaluator (own live run): 0 blocker/major; minors fixed or TD-0014, TD-0015.
+- [x] Foundation/instrumentation/011 Instrumentation: OTel, Prometheus metrics, JSON + security logs (was FND-011)
+  - Covers: FR-FND-13, AC-FND-14
+  - Depends on: Foundation/health-endpoint/003
+  - Output: core/telemetry.py, core/metrics.py, JSON logging in core/logging.py, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k ac_fnd_14
+  - Evidence: 2026-12-05: `uv run pytest tests/unit -k ac_fnd_14` 13 passed (metrics count+latency by route template, unknown routes/methods bounded, OTel server span via in-memory exporter, /metrics and /health not traced, OTLP only with endpoint, JSON logs incl. extras/exc_info, security event_type, single JSON handler + arq fix, Langfuse reuses core provider); unit 97 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blockers; 1 major resolved by D-0029 (TD-0013); minors fixed. TD-0010, TD-0012 resolved. No live OTLP/Prometheus run (009/012).
+- [x] Foundation/monitoring-profile/012 Monitoring Compose profile (was FND-012)
+  - Covers: FR-FND-12, AC-FND-13
+  - Depends on: Foundation/compose-stack/009, Foundation/instrumentation/011
+  - Output: monitoring/ configs (prometheus, grafana provisioning, loki, otel-collector), compose profile
+  - Verify: docker compose --profile monitoring up -d --wait && curl -f localhost:9090/-/ready
+  - Evidence: 2026-12-05: images pinned after pull (prometheus v3.16.0, grafana 13.3.2, loki 3.7.11, cadvisor v0.55.1, otelcol-contrib 0.166.0); promtool check config SUCCESS; otelcol validate OK. Live (separate project, alt ports, api/worker OTLP -> collector): `docker compose --profile monitoring up -d --wait` prometheus, grafana, cadvisor healthy, loki + collector running; /-/ready 200; Prometheus targets api, cadvisor, loki, otel-collector, prometheus all up=1; http_requests_total scraped from api; collector received app spans; app JSON logs in Loki labelled service_name api/worker/frontend; Grafana datasources Prometheus + Loki provisioned. test_monitoring_config.py 5 cases; unit 107 passed; ruff, mypy clean; make verify exit 0. Evaluator: 0 blockers; 1 major fixed (service label on logs); minors fixed (component renames, dead health_check removed, Grafana password required) or TD-0016 (no Docker healthcheck for shell-less Loki/collector: health = Prometheus `up`, accepted by D-0030).
+- [x] Foundation/verify-and-ci/010 Extend make verify and CI (was FND-010)
+  - Covers: FR-FND-09, AC-FND-09, NFR-FND-03
+  - Depends on: Foundation/001..009, Foundation/instrumentation/011, Foundation/monitoring-profile/012
+  - Output: Makefile targets verify, verify-integration; CI jobs
+  - Verify: make verify
+  - Evidence: 2026-12-05: `make verify` exit 0 runs docs, boundaries, compose budget, ruff format+lint, mypy, pytest 107 passed, pip-audit (no known vulns), RAG_FRONTEND verify (eslint, tsc, prettier, vitest, build, npm audit 0); injected lint error -> exit 2. `make verify-integration ENV_FILE=...` on fresh backing services: 7 passed. CI: RAG_PROJ verify.yml jobs verify + integration; RAG_FRONTEND verify.yml (node 22). CI not yet run on GitHub (TD-0017). Evaluator: 0 blocker/major; minors fixed (first-push BASE, CI teardown, docs) or TD-0017.

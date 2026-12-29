@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/hld-013-department-access/candidate.json",
+    "sha256": "214ecff94f82246d84ddf3180a352149ae9bc30ae7ba69bc234df56fa7704105",
+    "bytes": 5584
+  },
+  "artifact": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/013-department-access/hld.html",
+    "sha256": "10bb0feaca5daf43522b558889bf2f997f41580ff01e9ffb942f6ac8abfae848",
+    "bytes": 964160
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/013-department-access/hld.finalize.json",
+    "summaryReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/013-department-access/hld.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/013-department-access/hld.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-16T16:26:31.352Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3024,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 1,
+      "routesOverSuggestedBends": 2,
+      "routesOverSuggestedStretch": 1
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "c11",
+            "from": "conv",
+            "to": "ret",
+            "label": "Scope",
+            "collectionIndex": 10,
+            "artifactIndex": 11
+          },
+          "right": {
+            "id": "c16",
+            "from": "access",
+            "to": "events",
+            "label": "membership/lifecycle",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            845,
+            147
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "c3",
+            "from": "user",
+            "to": "conv",
+            "label": "chat",
+            "collectionIndex": 2,
+            "artifactIndex": 3
+          },
+          "bends": 4,
+          "stretch": 1.101,
+          "directCorridorBlockers": [
+            {
+              "id": "ing",
+              "label": "ingestion upload",
+              "box": [
+                280,
+                80,
+                170,
+                64
+              ]
+            }
+          ]
+        },
+        {
+          "relationship": {
+            "id": "c16",
+            "from": "access",
+            "to": "events",
+            "label": "membership/lifecycle",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "bends": 4,
+          "stretch": 1.471,
+          "directCorridorBlockers": [
+            {
+              "id": "ret",
+              "label": "retrieval fan-out",
+              "box": [
+                760,
+                204,
+                170,
+                64
+              ]
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "conv → ret crosses access → events: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

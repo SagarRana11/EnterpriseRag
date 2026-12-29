@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "2c0ccd6e-92e7-4904-a329-864d68e3c19c",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/Rag/backend/.archify/architecture-user-lookup-20261220-120000/candidate.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/.project/specs/014-user-lookup/hld.html",
+  "specification": {
+    "sha256": "d8eb13aba225bb5b54a80e963d3d9b40a587eb96e7c44734cb7d433208b0b935",
+    "bytes": 3089
+  },
+  "artifact": {
+    "sha256": "0c2695053d0166f153392fdd33b15b1da2350ac5339d8c8e7adc82d407288bb5",
+    "bytes": 955989
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "a5a129e8-e4d3-47fd-b0df-d924faf49473",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-012-b3/core.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/core-guardrails.html",
+  "specification": {
+    "sha256": "8987547e93872fc9c3da6d4805a0ae2c03a09ae5ae92d490ae091f8a4468aacb",
+    "bytes": 5087
+  },
+  "artifact": {
+    "sha256": "e06ab11f3ad666be79a53880cc011526c172f0a7bd1c0c032e98b9db20203737",
+    "bytes": 960892
+  }
+}

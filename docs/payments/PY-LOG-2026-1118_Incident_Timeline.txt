@@ -1,0 +1,56 @@
+================================================================================
+ INCIDENT INC-2026-1118                                  UPI OUTAGE, 18 NOV 2026
+ Document PY-LOG-2026-1118   Severity P1   Status CLOSED   Synthetic test data
+================================================================================
+
+1. TIMELINE (all times IST)
+
+  TIME      WHO                 EVENT
+  --------  ------------------  ------------------------------------------------
+  10:42:07  Hub monitor         TLS handshake errors on SW-BLR-02, 100 percent
+  10:44:30  Hub monitor         Alert UPI-SR-LOW, success rate 31.4 percent
+  10:51     Duty manager        Severity set to P1
+  10:58     Payment Technology  Failover to SW-HYD-01 started
+  11:06     Payment Technology  Failover failed: routing table dated 7 Nov,
+                                4 of 6 bank routes missing
+  11:19     Duty manager        Chief Operating Officer informed
+  11:40     Payment Technology  Cause found: client certificate expired at
+                                10:42:00 (serial 5F-20-A1)
+  12:35     Sponsor bank 1      New certificate accepted in the test system
+  13:02     Payment Technology  Certificate installed, 10 percent of traffic
+  13:17     Hub monitor         Success rate 98.7 percent, incident ended
+  14:30     Reconciliation      3,918 double debits found (retry without key)
+
+2. IMPACT BY SPONSOR BANK
+
+  +----------------+-----------+--------------+-----------+
+  | Bank           |    Failed | Value (INR   | Double    |
+  |                |  payments | crore)       | debits    |
+  +----------------+-----------+--------------+-----------+
+  | Sponsor bank 1 |  1,31,870 |        44.02 |     3,306 |
+  | Sponsor bank 2 |    52,336 |        18.45 |       612 |
+  +----------------+-----------+--------------+-----------+
+  | Total          |  1,84,206 |        62.47 |     3,918 |
+  +----------------+-----------+--------------+-----------+
+
+3. ROOT CAUSE
+
+  The certificate was listed in a spreadsheet with the wrong year (2027).
+  The reminder job reads only that spreadsheet. This is risk PR-02 in the
+  quarterly review.
+
+4. RAW LOG (extract)
+
+  2026-11-18T10:42:07.318+05:30 ERROR sw-blr-02 tls="cert expired" peer=npci-gw-1
+  2026-11-18T10:42:07.902+05:30 WARN  hub retry=1 idem_key=null txn=UPI8842190017
+  2026-11-18T10:58:41.006+05:30 INFO  hub failover target=sw-hyd-01 routes=2/6
+  2026-11-18T13:17:22.450+05:30 INFO  hub sr_1m=0.987 state=RECOVERED
+
+5. ACTIONS
+
+  No.  Action                                      Owner               Due
+  ---  ------------------------------------------  ------------------  -----------
+  1    Automatic certificate renewal               Payment Technology  15 Dec 2026
+  2    Daily copy of the routing table to HYD      Payment Technology  30 Nov 2026
+  3    Send an idempotency key with every retry    Hub team            25 Nov 2026
+  4    Failover drill every quarter                Duty managers       9 Jan 2027

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/architecture-agent-hld-20261213-120000/candidate.json",
+    "sha256": "635507871764ae9a8449b818f107513d18a6bc8d13c642c8957e1c9832399247",
+    "bytes": 3704
+  },
+  "artifact": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/008-agent-conversation/hld.html",
+    "sha256": "08c071edfbecb79ccba08ce823f358262e8236fcf0f435c1aadda0a932c1e5f2",
+    "bytes": 956994
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/008-agent-conversation/hld.finalize.json",
+    "summaryReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/008-agent-conversation/hld.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/008-agent-conversation/hld.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-13T10:21:06.190Z",
+    "source": "network",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 3892,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  }
+}

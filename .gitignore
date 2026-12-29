@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# OS / editors
+.DS_Store
+.idea/
+.vscode/
+
+# Build output / dependencies
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+__pycache__/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+docker-compose.override.yml
+.archify
+
+docs/loans-credit-real
+docs/rbi-loans-credit
+docs/loans-credit
+docs/payments-real
+docs/retail-banking-real/*
+!docs/retail-banking-real/SOURCES.md
+backups/

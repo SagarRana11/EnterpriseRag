@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "1ab00de1-4dbb-42a0-a9a4-73fc82d65e9a",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-013/conversation.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/conversation.html",
+  "specification": {
+    "sha256": "f9b1a0e8c884f79fa39b23430c1174b3044f313b29e93470a428c8c19b83d1b2",
+    "bytes": 3795
+  },
+  "artifact": {
+    "sha256": "bdc8f2e2108487255c5221f9560ab4eff8c54a28d9699e6ab8bfa039f33fd82b",
+    "bytes": 952143
+  }
+}

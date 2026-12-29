@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "bba251aa-a0e5-4d51-b60d-0c7594edb06e",
+  "status": "current",
+  "command": "deliver",
+  "type": "dataflow",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/hld-006/candidate.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/006-picture-description/hld.html",
+  "specification": {
+    "sha256": "c0db3e35d042d2f17a0747eae439cbc697533d8ebbf2cfef7674109fcebfed36",
+    "bytes": 4444
+  },
+  "artifact": {
+    "sha256": "39fd22d1639fb0c4b9cda914d1b50a6875b599791a24193c59fd25fc344c8a40",
+    "bytes": 941476
+  }
+}

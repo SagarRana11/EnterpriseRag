@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "d1e938aa-15a1-41b5-aa42-2493764a9db6",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/Rag/backend/.archify/task-014-b1/snap.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/docs/architecture/diagrams/progress/014-user-lookup-b1.html",
+  "specification": {
+    "sha256": "1b6202d25af77f6341ceddb88faec96c2ed52f708090601775e51d548063ef64",
+    "bytes": 2922
+  },
+  "artifact": {
+    "sha256": "1a4bc7f0e5bb0b594af20b90345e0ad6d3d87c934ce997fed8b3ca5034d86271",
+    "bytes": 953216
+  }
+}

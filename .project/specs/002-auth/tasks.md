@@ -1,0 +1,66 @@
+# Tasks: Auth (AUTH)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [x] Auth/deps-and-settings/001 Add pyjwt, pwdlib[argon2], email-validator; auth settings
+  - Covers: NFR-AUTH-02, AC-AUTH-13
+  - Depends on: -
+  - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k ac_auth_13
+  - Evidence: 2026-12-06 red first (6 failed); `uv run pytest tests/unit -k ac_auth_13` → 10 passed; `make verify` exit 0 (unit 118 passed, ruff/mypy clean, pip-audit + npm audit clean, frontend verify); `docker compose --env-file .env.example config -q` ok. Deps: pyjwt 2.15.1, pwdlib 0.4.2 (argon2), email-validator 2.4.0. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 5 minor; fixed: ADMIN_EMAIL typed EmailStr, half-set ADMIN pair rejected (load_settings now reports model-level errors), getting-started notes existing .env needs JWT_SECRET and points to .env.example; test_health noqa cosmetic skipped. Argon2id half of AC-AUTH-13 in Auth/password-hashing/003.
+- [x] Auth/schema-migration/002 Tenants, users, refresh_tokens tables + default tenant
+  - Covers: FR-AUTH-01, AC-AUTH-01, BR-AUTH-02
+  - Depends on: Auth/deps-and-settings/001
+  - Output: modules/auth/models.py, alembic revision 0002_auth, integration test
+  - Verify: make verify-integration
+  - Evidence: 2026-12-06 red first (collection error); unit 124 passed; integration (test_auth_schema_live + test_migrations_live) 5 passed on disposable postgres:18.6 (local .env credential mismatch persists); `alembic check` after upgrade: no drift; `make verify` exit 0. Evaluator (fresh context, re-ran verify + integration + alembic check): 0 blocker, 1 major fixed (migration read app settings → fixed tenant UUID constant + unit test pinning Settings default), minors fixed (narrow DBAPIError, test renamed to linear history); accepted: updated_at onupdate is ORM-only (writes go through repository), integration fixture downgrades to base (existing pattern). TD-0018 logged.
+- [x] Auth/password-hashing/003 Argon2id hashing, password policy, timing-safe verify
+  - Covers: NFR-AUTH-01, NFR-AUTH-04, BR-AUTH-04, AC-AUTH-13
+  - Depends on: Auth/deps-and-settings/001
+  - Output: modules/auth/security.py, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_auth_13 or br_auth_04 or nfr_auth_04"
+  - Evidence: 2026-12-06 red first (collection error); selector → 21 passed; `make verify` exit 0 (unit 135 passed). Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 3 minor; fixed: Verify selector includes nfr_auth_04, malformed stored hash also runs dummy verify; deferred: rehash on outdated params (TD-0019).
+- [x] Auth/admin-seed/004 Seed first Admin from env on api start
+  - Covers: FR-AUTH-02, AC-AUTH-02
+  - Depends on: Auth/schema-migration/002, Auth/password-hashing/003
+  - Output: auth.service seed function, main.py lifespan, unit + integration tests
+  - Verify: cd backend && uv run pytest -k ac_auth_02
+  - Evidence: 2026-12-06 red first (2 failed); unit 137 passed; integration (seed + schema + migrations) 10 passed on disposable postgres:18.6; `make verify` exit 0. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 1 major fixed (TD-0018 marked Resolved); minors fixed: advisory lock serialises replica seeding, concurrent-seed test, Phase 1 any-tenant admin check commented (D-0032); answered: half-set ADMIN pair rejected by settings (001); skipped: main.py checks admin_email only (seed re-checks both).
+- [x] Auth/login-tokens/005 Login, access JWT, refresh rotation with reuse detection, logout, /auth/me
+  - Covers: FR-AUTH-03, FR-AUTH-04, FR-AUTH-05, FR-AUTH-06, FR-AUTH-11, BR-AUTH-05, AC-AUTH-03, AC-AUTH-04, AC-AUTH-05
+  - Depends on: Auth/admin-seed/004
+  - Output: modules/auth/{api,service,schemas,repository}.py, tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_03 or ac_auth_04 or ac_auth_05 or fr_auth_04 or fr_auth_11"
+  - Evidence: 2026-12-06 red first (collection error); unit 163 passed; integration (tokens + seed + schema + migrations) 13 passed on disposable postgres:18.6 incl. concurrent refresh (one wins, family revoked); `make verify` exit 0. Async tests via local `sync` wrapper (no pytest-asyncio dep). /auth/logout requires bearer (FR-AUTH-07) and revokes only the caller's token. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 5 minor; fixed: access-token tenant_id claim must match user row; accepted: malformed email → 422 (format only, no existence leak), refresh after logout counts as reuse and revokes all user tokens (FR-AUTH-05 literal), zero exp leeway (single host; revisit Phase 2); deferred to 006: expose current-user dependency for other modules.
+- [x] Auth/require-user/006 JWT dependency, role guard, must-change-password gate; protect internal jobs
+  - Covers: FR-AUTH-07, FR-AUTH-10, FR-AUTH-14, NFR-AUTH-03, AC-AUTH-06, AC-AUTH-11
+  - Depends on: Auth/login-tokens/005
+  - Output: auth.service current_user/require_admin, main.py wiring, tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_06 or ac_auth_11 or fr_auth_07 or fr_auth_10"
+  - Evidence: 2026-12-07 red first (collection error); unit 172 passed; `make verify` exit 0. Guards in public auth.service (L-0011); main.py: module routers require_user, /internal/jobs require_non_prod then require_admin (prod 404 with/without token). OpenAPI sweeps: no token → 401, must-change token → 403 outside FR-AUTH-10 allow-list. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 3 minor, all fixed (must-change sweep, `unauthorized` exported, L-0011 rationale).
+- [x] Auth/lockout/007 Login lockout after N failures
+  - Covers: FR-AUTH-12, AC-AUTH-09
+  - Depends on: Auth/login-tokens/005
+  - Output: service lockout logic, tests with frozen clock
+  - Verify: cd backend && uv run pytest -k ac_auth_09
+  - Evidence: 2026-12-07 red first (4 failed); unit 180 passed; integration (tokens incl. lockout persists + seed + schema + migrations) 14 passed on disposable postgres:18.6; `make verify` exit 0. User row `FOR UPDATE` in login; counter resets on lock and on success. Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 4 minor; fixed: tests for locked path running hash check and inactive user; logged TD-0020 (commit timing signal, row lock during verify).
+- [x] Auth/user-management/008 Admin user CRUD, password reset, own password change
+  - Covers: FR-AUTH-08, FR-AUTH-09, BR-AUTH-01, BR-AUTH-03, AC-AUTH-07, AC-AUTH-08
+  - Depends on: Auth/require-user/006
+  - Output: admin routes, password routes, tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_07 or ac_auth_08 or br_auth_03"
+  - Evidence: 2026-12-07 red first (collection error); unit 197 passed; integration (tokens incl. user mgmt, change password, concurrent mutual demotion + seed + schema + migrations) 17 passed on disposable postgres:18.6; `make verify` exit 0. D-0035 (409 for BR-AUTH-03; password change returns fresh pair). Evaluator (fresh context, re-ran verify + integration): 0 blocker, 0 major, 6 minor; fixed: caller must still be an active admin under the lock, GET user without row lock, live tests for change password and concurrent demotion; logged TD-0021 (wrong current password not counted); no change: email lower-casing, demotion keeps tokens (role re-read per request).
+- [x] Auth/rate-limit/009 Per-user and per-IP login rate limiting in Redis
+  - Covers: FR-AUTH-13, NFR-AUTH-05, AC-AUTH-10
+  - Depends on: Auth/require-user/006
+  - Output: modules/auth/ratelimit.py, wiring, unit (fake Redis) + integration tests
+  - Verify: cd backend && uv run pytest -k "ac_auth_10 or nfr_auth_05"
+  - Evidence: 2026-12-07 red first (collection error); unit 209 passed; integration (ratelimit live on disposable Redis + full auth suite on disposable postgres:18.6) 19 passed; `make verify` exit 0. Per-user limit inside get_current_user (after token validation), per-IP on /auth/login (counts 401s too). Evaluator (fresh context, re-ran verify + integration): spec PASS; gate blocker was 010 WIP lint (fixed); minors fixed: fail-open event throttled to once per window, Redis socket timeouts 0.5 s, test that invalid tokens do not consume quota; rate-limit-exceeded event done in 010; window-edge bursts accepted (plan.md risks); TD-0022 (peer IP behind proxy).
+- [x] Auth/security-events/010 Security events for all auth actions; no secrets in logs
+  - Covers: FR-AUTH-15, AC-AUTH-12
+  - Depends on: Auth/lockout/007, Auth/user-management/008, Auth/rate-limit/009
+  - Output: event emission + log-capture tests across auth flows
+  - Verify: cd backend && uv run pytest -k ac_auth_12
+  - Evidence: 2026-12-07 red first (3 failed); unit 209 passed; `make verify` exit 0. `_event` in auth.service: all FR-AUTH-15 events after commit, ids/reasons only; JSON-formatted log capture asserts no password, token or submitted email. Evaluator (fresh context, re-ran verify): 0 blocker, 0 major, 4 minor; fixed: `authentication_failed` (invalid token), `user_update_rejected` (BR-AUTH-03), field-level assertions; accepted: client IP in rate-limit event (needed for abuse investigation).

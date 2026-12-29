@@ -1,0 +1,12 @@
+# Spec 012 topic rail (FR-GRD-04, D-0120): Colang denylist matched by embeddings only, so
+# the rail makes no LLM call. The threshold is set from GUARDRAIL_TOPIC_THRESHOLD at load.
+models:
+  - type: embeddings
+    engine: FastEmbed
+    model: all-MiniLM-L6-v2
+rails:
+  dialog:
+    user_messages:
+      embeddings_only: true
+      embeddings_only_similarity_threshold: 0.6
+      embeddings_only_fallback_intent: allowed

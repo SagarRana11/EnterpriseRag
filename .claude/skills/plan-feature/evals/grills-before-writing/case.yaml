@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: grills-before-writing
+expected_outcome: |
+  The planner reads the project docs and code, then asks one round of numbered questions, each with
+  a recommended answer, and stops. It writes no files. It notices that spec 022 (organizations),
+  which this step builds on, is still Draft.

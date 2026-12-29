@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "58e3ccc4-5173-4d71-b1db-89a1e1e415ab",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-013/snap.json",
+  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/progress/013-department-access-001-008-access-scope.html",
+  "specification": {
+    "sha256": "b40b639a99459a44425efd61ad89f279366f592c8f71e7611f6ddcc90de824f2",
+    "bytes": 4872
+  },
+  "artifact": {
+    "sha256": "4d1095f9fe43b2521ccc6d547d897782bf8a11715d18860ee1014414bb58039d",
+    "bytes": 963067
+  }
+}

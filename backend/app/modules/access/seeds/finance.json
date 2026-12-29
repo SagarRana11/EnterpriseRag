@@ -1,0 +1,8 @@
+{
+  "departments": [
+    {"slug": "retail-banking", "name": "Retail Banking"},
+    {"slug": "loans-credit", "name": "Loans & Credit"},
+    {"slug": "payments", "name": "Payments"},
+    {"slug": "hr", "name": "HR"}
+  ]
+}

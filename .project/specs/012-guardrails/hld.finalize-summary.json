@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "ok": true,
+  "command": "finalize",
+  "status": "pass",
+  "type": "architecture",
+  "quality": "showcase",
+  "specification": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/hld-guardrails/candidate.json",
+    "sha256": "0f90ee1f831f51b41c05fd6cc1456e60c54bb45a8304a5f6bcd6e4eeccfa60b1",
+    "bytes": 5756
+  },
+  "artifact": {
+    "path": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/012-guardrails/hld.html",
+    "sha256": "f4efadf050dcfb158424ac47cf436977458a23b73bfd1579d2021482839938cf",
+    "bytes": 964383
+  },
+  "gates": {
+    "validate": "pass",
+    "deliver": "pass",
+    "check": "pass",
+    "browser-check": "pass"
+  },
+  "diagnostics": [],
+  "diagnosticSummary": {
+    "total": 0,
+    "shown": 0,
+    "truncated": false
+  },
+  "evidence": {
+    "receipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/012-guardrails/hld.finalize.json",
+    "summaryReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/012-guardrails/hld.finalize-summary.json",
+    "browserCheckReceipt": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.project/specs/012-guardrails/hld.browser-check.json"
+  },
+  "update": {
+    "status": "current",
+    "installedVersion": "3.3.5",
+    "availableVersion": "3.3.5",
+    "releaseNotes": null,
+    "checkedAt": "2026-12-15T18:43:19.138Z",
+    "source": "cache",
+    "noticeRequired": false,
+    "noticeText": null
+  },
+  "visualReview": "not-requested",
+  "durationMs": 5198,
+  "browserCheck": {
+    "requested": true,
+    "ran": true
+  },
+  "visualReviewRecommendation": {
+    "action": "inspect-route-readability",
+    "signals": {
+      "resolvedCrossovers": 2,
+      "routesOverSuggestedBends": 2
+    },
+    "reason": "Automated gates passed, but crossings or detours still need perceptual review before claiming visual quality.",
+    "affectedRoutes": {
+      "crossings": [
+        {
+          "left": {
+            "id": "c4",
+            "from": "seam",
+            "to": "retr",
+            "label": "check_chunks",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "right": {
+            "id": "c17",
+            "from": "seam",
+            "to": "rl",
+            "label": "cooldown",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            579,
+            168
+          ],
+          "sharedNode": "seam"
+        },
+        {
+          "left": {
+            "id": "c9",
+            "from": "retr",
+            "to": "pi",
+            "label": "scan chunk",
+            "collectionIndex": 8,
+            "artifactIndex": 9
+          },
+          "right": {
+            "id": "c17",
+            "from": "seam",
+            "to": "rl",
+            "label": "cooldown",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "point": [
+            517,
+            236
+          ]
+        }
+      ],
+      "detours": [
+        {
+          "relationship": {
+            "id": "c4",
+            "from": "seam",
+            "to": "retr",
+            "label": "check_chunks",
+            "collectionIndex": 3,
+            "artifactIndex": 4
+          },
+          "bends": 3,
+          "stretch": 1.318
+        },
+        {
+          "relationship": {
+            "id": "c17",
+            "from": "seam",
+            "to": "rl",
+            "label": "cooldown",
+            "collectionIndex": 15,
+            "artifactIndex": 16
+          },
+          "bends": 4,
+          "stretch": 1.257,
+          "directCorridorBlockers": [
+            {
+              "id": "retr",
+              "label": "Retrieval rail",
+              "box": [
+                520,
+                204,
+                160,
+                64
+              ]
+            }
+          ]
+        }
+      ],
+      "truncated": false
+    },
+    "hints": [
+      "seam → retr and seam → rl cross next to seam: move node retr or rl so the two reach seam from different sides (for example one level with it, one directly above or below it).",
+      "retr → pi crosses seam → rl: move the node of whichever is a branch, return, or second entrance to the other side of the main path, so that relationship runs through an empty corridor.",
+      "seam → retr needs 3 bends: move node seam or retr so they share a row or column with matching centers, or sit diagonally with a clear corner."
+    ],
+    "repair": "Trace these relationships at the desktop viewport. For Architecture, use references/architecture-layout-repair.md: reflow a blocked main path or tangled connected scene, and repair an isolated defect locally only when the surrounding composition is accepted. Preserve all semantic content and user-fixed geometry. Rerun finalize once after the edit."
+  }
+}

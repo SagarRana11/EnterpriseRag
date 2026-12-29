@@ -1,0 +1,24 @@
+Fee code,Service,Channel,Customer type,Slab from (INR),Slab to (INR),Fee,Fee type,Tax,Valid from,Remarks
+F-IMP-M-1,IMPS transfer,Mobile app,Individual,1,"1,000",0,Fixed,18%,01-Dec-2026,No fee for senior citizens
+F-IMP-M-2,IMPS transfer,Mobile app,Individual,"1,001","25,000",₹4,Fixed,18%,01-Dec-2026,
+F-IMP-M-3,IMPS transfer,Mobile app,Individual,"25,001","1,00,000",₹8,Fixed,18%,01-Dec-2026,
+F-IMP-M-4,IMPS transfer,Mobile app,Individual,"1,00,001","5,00,000",₹14,Fixed,18%,01-Dec-2026,
+F-IMP-B-1,IMPS transfer,Branch,Individual,1,"25,000",₹10,Fixed,18%,01-Dec-2026,"Branch limit is lower than the app limit;
+ask the customer to use the app"
+F-IMP-B-2,IMPS transfer,Branch,Individual,"25,001","2,00,000",₹18,Fixed,18%,01-Dec-2026,
+F-NEF-B-1,NEFT transfer,Branch,Individual,1,"10,000",₹2,Fixed,18%,01-Dec-2026,
+F-NEF-B-2,NEFT transfer,Branch,Individual,"10,001","1,00,000",₹4.50,Fixed,18%,01-Dec-2026,
+F-NEF-B-3,NEFT transfer,Branch,Individual,"1,00,001","2,00,000",₹14,Fixed,18%,01-Dec-2026,
+F-NEF-B-4,NEFT transfer,Branch,Individual,"2,00,001",No limit,₹23,Fixed,18%,01-Dec-2026,
+F-NEF-O-1,NEFT transfer,"App, web",All,1,No limit,0,Fixed,18%,01-Dec-2026,"Free since 1 January 2020, ""no change"""
+F-RTG-B-1,RTGS transfer,Branch,All,"2,00,000","5,00,000",₹22,Fixed,18%,01-Dec-2026,
+F-RTG-B-2,RTGS transfer,Branch,All,"5,00,001",No limit,₹45,Fixed,18%,01-Dec-2026,
+F-NAC-R-1,"NACH return, not enough funds",Any,Individual,1,"5,000",₹150,Per return,18%,01-Dec-2026,At most 3 returns per mandate per month are charged
+F-NAC-R-2,"NACH return, not enough funds",Any,Individual,"5,001",No limit,₹295,Per return,18%,01-Dec-2026,
+F-NAC-C-1,"NACH return, not enough funds",Any,Company,1,No limit,₹475,Per return,18%,01-Dec-2026,
+F-WAL-W-1,Wallet to bank,App,Full KYC,1,"10,000",1.5%,"Percent, min ₹5",18%,01-Dec-2026,"First ₹2,000 of each month are free"
+F-WAL-W-2,Wallet to bank,App,Full KYC,"10,001","1,00,000",1.0%,"Percent, max ₹450",18%,01-Dec-2026,
+F-CC-U-1,UPI on credit card,App,All,1,"2,000",0,Percent,18%,01-Dec-2026,"Paid by the merchant, not by the customer"
+F-CC-U-2,UPI on credit card,App,All,"2,001",No limit,1.1%,Percent,18%,01-Dec-2026,
+F-FX-C-1,Card payment abroad,Any,All,1,No limit,3.5%,Percent,18%,01-Dec-2026,"Premium cards: 1.99%, ""Travel Plus"" cards: 0%"
+F-DUP-1,Duplicate receipt,"Branch, contact centre",All,,,₹50,Per page,18%,01-Dec-2026,

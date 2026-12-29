@@ -1,0 +1,128 @@
+# Tasks: Ingestion core (ING)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023).
+
+Batches: tasks sharing `Batch:` get one Evalpuator pass, one `make verify-integration` and one commit (D-0054).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [x] Ingestion/compose-budget/001 MinIO in core, ClamAV service, worker memory for Docling; total ≤ 8 GiB (D-0042)
+  - Covers: NFR-ING-03, AC-ING-12
+  - Depends on: -
+  - Output: docker-compose.yml, scripts/check-compose.py (if needed), docs/getting-started.md, measured peaks in Evidence
+  - Verify: make check-compose
+  - Evidence: 2026-12-07. Owner raised cap to 8 GiB (D-0042). MinIO moved to core (256m, buckets `documents` + `langfuse`, port `MINIO_PORT`); ClamAV `clamav/clamav-debian:1.5.5` (1536m, `ConcurrentDatabaseReload no`, L-0012); worker 512m → 2g (unmeasured until Docling installed, TD-0023). Measured on disposable project `ragmeasure` (arm64, Docker VM 7.75 GiB): ClamAV peak 1.07 GiB incl. EICAR scan (FOUND) + signature RELOAD, 0 limit hits, 0 OOM (at 1280m it hit the limit 984 times, anon 1.01 GiB → raised); MinIO peak 256 MiB with a 50 MB put/get round trip, anon 88 MiB (rest reclaimable cache), 0 OOM. `make check-compose`: core memory 7.88 GiB, 0 errors (AC-ING-12); headroom ~0.12 GiB, worker increases need cuts or owner decision (TD-0023). Evaluator: 0 blocker/major, 3 minors fixed.
+- [x] Ingestion/deps-and-settings/002 Add approved deps (D-0041) and ingestion settings
+  - Covers: FR-ING-07, NFR-ING-04
+  - Depends on: Ingestion/compose-budget/001
+  - Output: backend/pyproject.toml, uv.lock, core/config.py, .env.example, docs/getting-started.md, unit tests
+  - Verify: cd backend && uv run pytest tests/unit -k fr_ing_07
+  - Evidence: 2026-12-07. Deps (D-0041, D-0043): docling[rapidocr] 2.156.0, boto3, cryptography 50.0.2 (presidio-anonymizer caps <51), presidio-analyzer/anonymizer 2.2.366, en-core-web-lg 3.8.0 (URL source), google-api-python-client, google-auth-oauthlib; torch 2.15.0/torchvision 0.29.2 direct so Linux uses CPU index (0 nvidia packages in uv.lock); own clamd client instead of `clamd` (D-0043). Settings S3_*, INGEST_MAX_BYTES (50 MB), INGEST_MAX_RETRIES, CLAMAV_*, GDRIVE_* (all-or-none, Fernet key validated), secrets SecretStr; .env.example + Compose env. Tests: test_ingestion_settings.py (fr_ing_07, nfr_ing_04) 16 passed; make verify exit 0 (unit 224, pip-audit clean). Image build: torch 2.15.0+cpu, spaCy model loads; uv cache mount cut image 7.25 → 4.05 GB. Core cap 10 GiB (D-0044). Evaluator: 0 blocker/major; 3 minors fixed, orphan GDRIVE_TOKEN_KEY ignored (accepted).
+- [x] Ingestion/schema-migration/003 documents, document_versions, gdrive tables
+  - Covers: FR-ING-01, FR-ING-06, NFR-ING-01
+  - Depends on: Ingestion/deps-and-settings/002
+  - Output: modules/ingestion/models.py, alembic revision 0003_ingestion, integration test
+  - Verify: make verify-integration
+  - Evidence: 2026-12-07. modules/ingestion/models.py + alembic 0003_ingestion: documents, document_versions, gdrive_connections, gdrive_folders per plan; enums document_source, document_version_status (FR-ING-06); unique (document_id, version), index (tenant_id, sha256), partial unique (tenant_id, source_ref) where gdrive, one Drive connection per tenant; checks version>=1, size/attempts>=0; active_version_id FK SET NULL. No FKs to auth tables (C-ARCH-1). test_ingestion_schema_live.py 12 passed on disposable postgres/redis/qdrant/neo4j (project ragint); migration test HEAD 0003. verify-integration: 34 passed, 1 failed pre-existing (TD-0024, worker test lacks Admin JWT since Auth/006). alembic check: no drift. Evaluator: 0 blocker/major; added attempts + folder-uniqueness tests; index naming style left as is.
+- [x] Ingestion/object-store/004 ObjectStore adapter (boto3/MinIO) with tenant key layout
+  - Covers: FR-ING-02, NFR-ING-02
+  - Depends on: Ingestion/schema-migration/003
+  - Output: modules/ingestion/storage.py, unit + integration tests
+  - Verify: cd backend && uv run pytest -k "fr_ing_02 or nfr_ing_02"
+  - Evidence: 2026-12-07. modules/ingestion/storage.py: `ObjectStore` Protocol, `S3ObjectStore` (boto3, path-style, calls in threads, missing key → ObjectNotFoundError, idempotent delete, `open_stream`), key helpers `original_key`/`parsed_key` per FR-ING-02 layout; fake in tests/unit/ingestion_fakes.py. Streaming upload bounded (2 parts x 8 MiB, max_in_memory_upload_chunks=2, L-0013): measured tracemalloc peak ~33 MiB upload for both 48 and 128 MiB objects, ~2 MiB chunked download. Unit fr_ing_02/nfr_ing_02 8 passed; integration test_ingestion_storage_live 2 passed on disposable MinIO (ragint); verify-integration 38 passed, 1 failed pre-existing (TD-0024). Evaluator: 0 blocker/major; fixed: `open_stream` raises ObjectNotFoundError before streaming (for 404 in 005), body closed on early exit (test), retries mode standard; CHUNK name kept. Unit now 9 passed.
+- [x] Ingestion/upload-api/005 Upload, new version, sha256 dedupe, validation, list/get/download/delete
+  - Covers: FR-ING-03, FR-ING-05, FR-ING-07, BR-ING-01, BR-ING-02, BR-ING-04, AC-ING-02, AC-ING-03, AC-ING-11
+  - Depends on: Ingestion/object-store/004
+  - Output: modules/ingestion/{api,service,schemas,repository,validation}.py, main.py, tests
+  - Verify: cd backend && uv run pytest -k "ac_ing_02 or ac_ing_03 or ac_ing_11 or br_ing_02"
+  - Evidence: 2026-12-07. Routes under `/documents` (Admin-only router): upload (202), new version (202, or 200 for identical sha256 to latest, BR-ING-02), list, get with versions, streamed download (404 before streaming if missing), soft delete (BR-ING-04, objects kept), retry of `failed` (409 otherwise). validation.py: extension allowlist + magic bytes (PDF header, OOXML zip folder, UTF-8 text without NUL, HTML tag), size cap 413, empty 400, client path stripped. Security events document_uploaded/document_deleted/ingestion_retried with ids only (NFR-ING-04). Enqueue failure → 202 + warning (D-0045, TD-0025). New dep python-multipart 0.0.34 (D-0045). Tests: unit validation 25, service 13, API 9 (AC-ING-02 403 sweep over all 7 routes, AC-ING-03 nothing stored); make verify exit 0 (unit 284); live test_ingestion_upload_live 2 passed (real Postgres + MinIO, ragint); verify-integration 40 passed, 1 failed pre-existing (TD-0024). L-0014. Evaluator: 0 blockers; fixed validation off event loop (threadpool), D-0046 owner rule (dedupe vs latest whatever status) + test, early 413 on Content-Length (chunked: TD-0026), object deleted if put or commit fails, HTML downloaded as octet-stream, concurrent new-version live test (4 parallel → versions 1..5). Final: unit 288, verify-integration 41 passed + TD-0024.
+- [x] Ingestion/malware-scan/006 ClamAV scanner adapter; reject + delete + security event
+  - Covers: FR-ING-08, FR-ING-15, AC-ING-04
+  - Depends on: Ingestion/upload-api/005
+  - Output: modules/ingestion/scanners.py, tests (EICAR in integration)
+  - Verify: cd backend && uv run pytest -k ac_ing_04
+  - Evidence: 2026-12-07. scanners.py: `MalwareScanner` Protocol, `ClamdScanner` (own INSTREAM client, D-0043; 120 s timeout; connection/protocol errors → ScannerUnavailableError so the scan is never skipped), `scan_version` step: infected → `rejected` + safe error, object deleted, `malware_rejected` security event (ids + signature only). Compose: clamd StreamMaxLength 60M (uploads up to 50 MB), port on 127.0.0.1:CLAMAV_PORT. Unit 6 passed (fake clamd TCP server checks framing); live test_ingestion_scan_live 3 passed on real ClamAV + MinIO (EICAR rejected and deleted; clean passes; 30 MB stream accepted); make verify exit 0; verify-integration 44 passed, 1 failed pre-existing (TD-0024). Evaluator: 0 blockers; fixed: event logged after commit and before delete, delete failure logged + re-raised (TD-0027), LimitOverrunError and close resets handled, strict `stream: OK` parsing; tests for delete failure and oversized reply (unit 8). 008 must call scan_version, not repeat it.
+- [x] Ingestion/parsing/007 Docling + RapidOCR parser adapter; parsed.json with pages and sections
+  - Covers: FR-ING-09, AC-ING-01, AC-ING-05
+  - Depends on: Ingestion/object-store/004
+  - Output: modules/ingestion/parsing.py, fixtures, tests
+  - Verify: cd backend && uv run pytest -k "ac_ing_01 or ac_ing_05"
+  - Evidence: 2026-12-07. parsing.py: `DocumentParser` Protocol, `DoclingParser` (converter built once, RapidOCR for PDF, parse in a thread, one conversion at a time, TD-0028), `to_parsed` (reading-order elements: heading/text/table, page or None, heading path; title resets path); `ParseError` (retryable) and `EncryptedDocumentError` (no retry; /Encrypt in trailer, heuristic); messages carry no content (C-SEC-3). schemas.py `ParsedDocument` (schema_version 1) = parsed.json contract (D-0047). Fixtures: 9 files (PDF, scanned PDF, DOCX, PPTX, XLSX, CSV, HTML, MD, TXT), all < 200 KB. Unit 14 passed (all non-PDF formats with real Docling, section nesting, failure status, encrypted PDF); live test_ingestion_parsing_live 2 passed (PDF pages 1-2 + sections, scanned PDF OCR text "4200" on page 1). Host peak RSS ~1.45 GiB parsing PDF + scanned PDF + DOCX (container not measured, TD-0023 stays open). make verify exit 0 (unit 310). Full verify-integration not run this task (ragint down). Evaluator: 0 blocker/major; 5 minors fixed (section test, trailer-only /Encrypt, convert lock, heading docstring, failure-status test).
+- [x] Ingestion/pipeline-job/008 Arq ingest job: status lifecycle, retries, active version switch
+  - Covers: FR-ING-04, FR-ING-06, FR-ING-12, BR-ING-03, AC-ING-06, AC-ING-09
+  - Depends on: Ingestion/malware-scan/006, Ingestion/parsing/007
+  - Output: modules/ingestion/{pipeline,jobs}.py, worker.py, tests
+  - Verify: cd backend && uv run pytest -k "ac_ing_06 or ac_ing_09"
+  - Evidence: 2026-12-07. pipeline.py `process_version`: pending/processing → processing → scan_version (skipped once a parse run started) → parse → parsed.json → ready + active switch in one commit under document row lock (older version finishing late never replaces newer active). Retry budget: `attempts` counted and committed before each parse run (so timeout/OOM/kill also count); first run + 3 retries, backoff 10/20/40 s, then `failed` with safe message; encrypted PDF fails at once; store errors share the budget; ClamAV down → back to `pending`, retry 60 s, scan never skipped; terminal versions and soft-deleted documents untouched. jobs.py: Arq `ingest_version` (keep_result=0 so Admin retry can re-enqueue same id, timeout 900 s, max_tries 8) and `sweep` cron every 5 min (re-enqueue pending > 10 min / processing > 30 min, TD-0025 resolved; re-delete rejected originals from last 24 h with exists check, TD-0027 in progress). Registered in app/worker.py. Unit 15 (test_ingestion_pipeline) + worker test; live test_ingestion_pipeline_live 3 passed (real Postgres, MinIO, ClamAV, Docling: md → ready/active, EICAR v2 rejected keeps v1 active, v3 becomes active, broken PDF 3 retries then failed, sweep SQL). Live tests caught 2 expired-row reads after rollback that fakes missed (L-0016). make verify exit 0 (unit 325); verify-integration 49 passed, 1 failed pre-existing (TD-0024). Evaluator 2 rounds: round 1 1 major (crash/timeout retried forever) + 4 minors, fixed or TD-0031; round 2 0 blocker/major, 2 minors accepted as is (late activate failure waits for sweep; exhausted budget always reports parse message). Worker container memory not measured (TD-0023 open).
+- [x] Ingestion/injection-quarantine/009 Heuristic injection detector, quarantine and Admin decision
+  - Covers: FR-ING-10, FR-ING-15, AC-ING-07
+  - Depends on: Ingestion/pipeline-job/008
+  - Output: modules/ingestion/scanners.py, api quarantine-decision, tests
+  - Verify: cd backend && uv run pytest -k ac_ing_07
+  - Evidence: 2026-12-08. scanners.py: `InjectionDetector` Protocol + `HeuristicInjectionDetector` (5 bounded regex rule families: ignore_instructions, reveal_prompt, role_override with persona/no-limits cue, jailbreak, chat_markup; no ReDoS). Pipeline: detect on parsed text after parse; hit → parsed.json written, `quarantined`, reason names rule only, `document_quarantined` security event (no content, NFR-ING-04). service `decide_quarantine` + `POST /documents/{id}/versions/{vid}/quarantine-decision` (Admin, tenant-scoped, 409 unless quarantined): approve → `ready`, active only if newer (shared `should_activate`); reject → `rejected`, original kept, parsed.json deleted (D-0050); `quarantine_decision` event after commit. Sweep re-deletes malware rejections only (quarantine_reason null). Tests: unit injection 19 (hits + benign incl. evaluator sentences), pipeline 5 ac_ing_07, API 1 + AC-ING-02 sweep 8 routes; live ac_ing_07 approve/reject on real Docling + Postgres + MinIO. make verify exit 0; verify-integration 50 passed, 1 failed pre-existing (TD-0024). Evaluator 2 rounds: round 1 1 major (role_override false positives) + 3 minors fixed or accepted; round 2 0 blocker/major, minor false positives left to TD-0032.
+- [x] Ingestion/pii-redaction/010 Presidio redaction of parsed text; entity types recorded
+  - Covers: FR-ING-11, NFR-ING-04, AC-ING-08
+  - Depends on: Ingestion/pipeline-job/008
+  - Output: modules/ingestion/redaction.py, tests
+  - Verify: cd backend && uv run pytest -k ac_ing_08
+  - Evidence: 2026-12-08. redaction.py: `PiiRedactor` Protocol + `PresidioRedactor` (spaCy `en_core_web_sm` via NlpEngineProvider, D-0052; all recognizers except KEPT_TYPES DATE_TIME/LOCATION/URL/NRP/UUID/MAC_ADDRESS/ORGANIZATION, D-0051/D-0052/D-0055; spans → `<ENTITY_TYPE>`; element text and section paths redacted; one run at a time; warm-up at worker start). Pipeline: injection check on raw text, then redact, then parsed.json; `pii_entities` = sorted types only (NFR-ING-04); redactor errors use the FR-ING-12 retry budget, logged by type name. Worker: 3g + Arq max_jobs=1 (D-0055); Docling models baked into image (L-0017, TD-0033). Tests: unit redaction 5 (real Presidio), pipeline ac_ing_08 x2 + redactor failure; live ac_ing_08 (real Docling/Presidio/MinIO/Postgres: values gone from parsed.json, original byte-identical, types recorded). Container: fixtures peak 1.89 GiB of old 2g limit; e2e scanned PDF upload via api + worker containers → ready + active, worker peak 1370 MiB of 3g, oom_kill 0 (TD-0023 resolved). make verify exit 0 (unit 358); verify-integration 51 passed, 1 failed pre-existing (TD-0024). Evaluator 2 rounds: round 1 2 majors (worker memory; UUID/MAC redacted) resolved via owner decisions D-0052/D-0055 + 4 minors fixed; round 2 0 blocker/major, stale comment fixed, unpinned model download → TD-0033; UK_NHS mislabel of US phone accepted (value still removed).
+- [x] Ingestion/gdrive-connector/011 Admin OAuth, encrypted token, folders, manual + scheduled sync
+  - Covers: FR-ING-13, FR-ING-14, FR-ING-15, BR-ING-04, AC-ING-10
+  - Depends on: Ingestion/pipeline-job/008
+  - Batch: B1
+  - Output: modules/ingestion/gdrive.py, api connectors routes, worker cron, tests (fake DriveClient)
+  - Verify: cd backend && uv run pytest -k ac_ing_10
+  - Evidence: 2026-12-08. gdrive.py: `OAuthClient`/`DriveClient` Protocols, `GoogleOAuthClient` (drive.readonly, offline+consent, PKCE), `GoogleDriveClient` (threaded calls, paging, export to DOCX/XLSX/PPTX, capped download, 404→not found, revoke→TokenRevokedError, export limit→too large), `TokenCipher` (Fernet), Drive id allowlist. connectors.py: one-time Redis OAuth state (D-0056), connect/disconnect/folders, `sync_tenant` (recursive walk, skip unsupported/oversize, md5/modifiedTime revision marker, same-sha no version BR-ING-02, Drive deletions ignored and Admin-deleted docs not recreated BR-ING-04, revoked → status + event only for the failing token, liveness re-check per folder and every 20 files, `gdrive_sync_completed` counts event). Routes `/connectors/gdrive` (Admin) + public state-authenticated callback (D-0057); Arq `gdrive_sync` job + `gdrive_poll` cron; alembic 0004 (additive). Tests: unit 30+ incl. ac_ing_10, API 9, live sync on Postgres+MinIO+Redis. make verify exit 0 (unit 403); verify-integration 53 passed, 1 failed pre-existing (TD-0024). Evaluator 2 rounds: r1 1 blocker + 5 majors fixed (1 → TD-0034), r2 1 major fixed, minors 2–3 fixed, 4–5 accepted. TD-0034, TD-0035.
+- [x] Ingestion/gdrive-picker/013 Admin browses connected Drive and imports picked files (D-0060)
+  - Covers: FR-ING-14, BR-ING-01, BR-ING-04, D-0060
+  - Depends on: Ingestion/gdrive-connector/011
+  - Output: connectors.py browse/import, gdrive.py list children, api routes, Arq `gdrive_import` job, tests
+  - Verify: cd backend && uv run pytest -k gdrive
+  - Evidence: 2026-12-09. gdrive.py `children`/`file` (id allowlist, folders first then name). connectors.py `browse` (409 not connected/revoked, revoked → marked + event), `request_import` (strip, dedupe, Arq `_job_id` from tenant + hash of sorted ids so a repeated pick collapses), `import_files` via `_sync_file` (validation, revision versioning, BR-ING-02/04; folders and unsupported skipped, missing counted failed; picked files not re-polled). Routes GET /connectors/gdrive/browse, POST /connectors/gdrive/import (Admin, 1..50 ids each matching the allowlist → 422 otherwise, 202). Arq `gdrive_import` job. Unit gdrive 51 passed (routes incl. 51 ids/bad id 422, revoked 409, Admin-only 9 routes). make verify backend steps pass (unit 409); check-frontend fails on prettier in unrelated uncommitted RAG_FRONTEND spec 005 work. Evaluator 1 round: 0 blocker/major; minors fixed (job dedupe, 422 validation, tests, D-0060 docstring); its claim that revoked returns 503 was wrong (route returns 409, test pins it).
+- [x] Ingestion/service-interface/012 Typed read interface for chunking; end-to-end integration run
+  - Covers: FR-ING-16, NFR-ING-05, AC-ING-01
+  - Depends on: Ingestion/pii-redaction/010, Ingestion/injection-quarantine/009
+  - Batch: B1
+  - Output: ingestion.service/schemas read functions, e2e integration test, docs/getting-started.md
+  - Verify: make verify && make verify-integration
+  - Evidence: 2026-12-09. service.py `IngestionReader(engine, settings)` (public, ids only, NFR-ING-05): `get_active_parsed` → `ActiveParsed` (ids, title, filename, mime, source, `ParsedDocument`) or None (missing, deleted, other tenant, no active version, parsed.json missing or corrupt); `list_ready_versions(tenant_id, after, limit)` → `ReadyVersionRef` keyset on (documents.updated_at, id), limit clamped 1..500, `overlap_cursor` for the late-commit contract (TD-0037). Repository `active_versions` (tenant on both tables, live docs only). Unit test_ingestion_read 10 passed (fakes); live test_ingestion_e2e_live 1 passed: all 9 fixture formats uploaded via service → ingest_version → ready → read back via IngestionReader, OCR text on scanned PDF, other tenant empty (AC-ING-01). make verify backend steps pass (unit 419); check-frontend fails on prettier in unrelated uncommitted RAG_FRONTEND work. verify-integration 52 passed, 3 failed: TD-0024 and TD-0036 (both also fail without this change). Evaluator 2 rounds: r1 3 majors (internal types in interface, corrupt parsed.json, cursor skip) fixed or documented + TD-0037, 5 minors fixed; r2 PASS, TD type label fixed.
+- [x] Ingestion/check-report/014 Per-check report (`checks`) on every VersionOut
+  - Covers: FR-ING-17, AC-ING-12
+  - Depends on: Ingestion/service-interface/012
+  - Output: schemas `CheckResult`, service mapping function, tests
+  - Verify: cd backend && uv run pytest -k ac_ing_12
+  - Evidence: 2026-12-09. checks.py `compute_checks` (pure; status + attempts + error + quarantine_reason + pii_entities → 4 `CheckResult` in order malware, parsing, prompt_injection, pii); schemas `CheckResult`, `VersionOut.checks`; service `_version_out` fills it, so detail, latest_version and quarantine-decision responses carry it. Unit test_ingestion_checks 11 cases (pending, processing after scan, malware, Admin rejected, parse failed, failed before scan, retries exhausted, quarantined, ready clean/PII/approved) + API detail test: pytest -k ac_ing_12 14 passed. make verify backend steps pass (unit 431). Evaluator 1 round: PASS, 0 blocker/major; minors fixed (failed with attempts 0 → malware failed, `_rule` fallback, extra case); approved-after-quarantine kept as passed + detail per design.
+- [x] Ingestion/parsed-output/015 Admin route for a version's parsed.json
+  - Covers: FR-ING-18, AC-ING-13
+  - Depends on: Ingestion/check-report/014
+  - Output: service `get_parsed`, api route, tests
+  - Verify: cd backend && uv run pytest -k "fr_ing_18 or ac_ing_02"
+  - Evidence: 2026-12-10. service.get_parsed (tenant-scoped version lookup, parsed_key, ObjectNotFoundError/ValidationError → NotFoundError) and `GET /documents/{id}/versions/{vid}/parsed` returning `ParsedDocument`. Test test_fr_ing_18_parsed_output_admin_only (404 before parse, 200 with redacted text, 403 non-Admin, 404 unknown version); AC-ING-02 sweep now 9 routes; rejected version 404 even if its object remains. Evaluator PASS (minors fixed: rejected → 404, element cap in frontend). Unit suite 497 passed.
+- [~] Ingestion/import-progress/016 Report how far each picked Drive file got (D-0196)
+  - Covers: FR-ING-19, AC-ING-14
+  - Depends on: Ingestion/gdrive-picker/013
+  - Seams: `import_files` and `request_import` with the fake Drive (outcomes, reasons); the route over HTTP (Admin only). Not caught: real Google errors.
+  - Output: ingestion/{imports,connectors,jobs,api,schemas}.py, tests
+  - Verify: cd backend && uv run pytest tests/unit -k gdrive
+  - Evidence: 2026-12-29. Unit suite 1386 passed, ruff, mypy, pip-audit, docs, boundary and Compose checks pass; import log checked against real Redis; frontend checks and build pass, 368 tests. Not run: a real import through the restarted worker, make verify-integration. Pending: Evaluator.
+- [~] Ingestion/live-checks/017 Report the checks one by one while a version is processed (D-0207)
+  - Covers: FR-ING-20, AC-ING-15
+  - Depends on: Ingestion/check-report/014
+  - Seams: `process_version` with a repository that records every commit; `compute_checks` per step. Not caught: steps shorter than the poll interval.
+  - Output: ingestion/{checks,models,pipeline,scanners,schemas,service}.py, alembic 0018, tests
+  - Verify: cd backend && uv run pytest tests/unit -k ac_ing_15
+  - Evidence: 2026-12-29. Unit suite, ruff, mypy on app, docs, boundary and Compose checks pass; on throwaway stores test_migrations_live, test_ingestion_pipeline_live, test_ingestion_upload_live, test_ingestion_schema_live and test_guardrails_events_live pass (25). Migration 0018 applied to the owner's database. Not run: a real import through the restarted worker, the rest of make verify-integration. Pending: Evaluator.
+- [~] Ingestion/name-model/018 Find person names in documents with a stronger local model (D-0209, D-0210, D-0212)
+  - Covers: FR-ING-11, AC-ING-08
+  - Depends on: Ingestion/pii-redaction/010
+  - Seams: `PresidioTextRedactor` with a listed-names finder (unit); the real model (integration). Not caught: names in scripts other than Latin, single-word names.
+  - Output: core/guardrails/{names,pii}.py, main.py, worker.py, ingestion/jobs.py, Dockerfile, pyproject.toml, uv.lock, tests
+  - Verify: cd backend && uv run pytest tests/unit -k "d_0209 or d_0210 or d_0212" && uv run pytest -m integration tests/integration/test_person_names_live.py
+  - Evidence: 2026-12-29. ruff and mypy pass; unit suite 1488 passed with en-core-web-sm uninstalled, pip-audit clean, test_person_names_live 10 passed, docs and boundary checks pass. Real parser and filter: HR-HBK-001 masks 25 names and keeps every heading; HR-REG-010 masks 2391 of 2391 employee names and no other text, in 217 s on a busy machine. Three festival names in HR-POL-004 are still masked (TD-0087). After D-0210: reading by sentence finds the same names in 7 HR and bank documents; a short question takes 0.2 to 0.5 s to mask while a long prompt is being masked. The two HR results above were measured before D-0210. Not run: a real upload through the restarted worker, a real chat turn, the container memory, make check-frontend, make verify-integration in full. Pending: Evaluator.
+- [~] Ingestion/outline/019 Nest numbered headings and put table captions before their table (D-0211)
+  - Covers: FR-ING-21, FR-ING-22, AC-ING-16, AC-ING-17
+  - Depends on: Ingestion/parsing/007
+  - Seams: `_section_paths` and `_captions_before_tables` on records; `to_parsed` on a Docling document. Not caught: a heading or caption link Docling misses.
+  - Output: ingestion/parsing.py, tests/unit/test_ingestion_outline.py
+  - Verify: cd backend && uv run pytest tests/unit -k "ac_ing_16 or ac_ing_17"
+  - Evidence: 2026-12-29. Old and new parser compared on 195 documents in docs/ (PDFs up to page 40): no text lost, 179 unchanged, SQL tables 85 to 82 (all 3 in PY-STD-021, TD-0088). Full unit run: 1485 passed, 1 failed (a wrong example in the end-to-end test of this task, since corrected; the 22 tests of this task pass). ruff, mypy, pip-audit, docs, boundary and Compose checks pass. Not run: make verify-integration, check-frontend (no frontend change), keyword search and reranking, a real upload through the restarted worker. Pending: Evaluator.

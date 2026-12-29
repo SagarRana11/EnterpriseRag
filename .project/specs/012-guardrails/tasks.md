@@ -1,0 +1,61 @@
+# Tasks: Guardrails (GRD)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023). Batches per D-0054. Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked.
+
+- [x] Guardrails/ports-classifier/001 Ports, ProtectAI injection classifier adapter, toxicity adapter, dependency check (NeMo pins), image bake
+  - Covers: FR-GRD-02, NFR-GRD-04, AC-GRD-02
+  - Depends on: -
+  - Batch: B1
+  - Seams (D-0071):
+    - Adapter test on sample prompts: catches model load, threshold, windows; misses latency under load.
+  - Output: core/guardrails/*, pyproject.toml, uv.lock, Dockerfile, tests
+  - Verify: make verify
+  - Evidence: unit test_core_guardrails_injection_rules + integration test_core_guardrails_classifiers_live (20/20 attacks blocked, 0/20 benign, D-0117/D-0118); make verify 680 unit pass; verify-integration 100 pass; Evaluator 3 rounds then owner closed B1 (D-0119). Image bake not rebuilt yet.
+- [x] Guardrails/service-events/002 `GuardrailsService` with fail policy, `security_events` table, Admin list API
+  - Covers: FR-GRD-01, FR-GRD-09, FR-GRD-10, BR-GRD-01, BR-GRD-02, BR-GRD-04, NFR-GRD-05, AC-GRD-01, AC-GRD-06, AC-GRD-08
+  - Depends on: Guardrails/ports-classifier/001
+  - Batch: B1
+  - Seams (D-0071):
+    - Service with fake adapters: catches fail-open/closed, event shape; misses model quality.
+  - Note: the metric half of AC-GRD-06 is delivered by Guardrails/telemetry/006.
+    - API on real Postgres: catches tenant scope, filters, 403.
+  - Output: modules/guardrails/*, alembic migration, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: unit test_guardrails_telemetry (labels, error, cancelled), test_guardrails_service (traceback logged); integration test_guardrails_latency_live (50 turns: input rails p50 66 ms, p95 137 ms <= 300 ms, metrics exported; self-check variant p95 2.04 s = timeout -> D-0123 off by default); make verify backend 700 unit pass; verify-integration 106 pass 1 skip; Evaluator round 1 FAIL (lost tracebacks), round 2 PASS. AC-GRD-10 manual check waived by owner (D-0124). unit test_guardrails_service (8); integration test_guardrails_events_live (AC-GRD-08), test_migrations_live (0008); verify-integration 100 pass; owner closed B1 (D-0119).
+- [x] Agent/guarded-turn/003 Input (+3-turn window), retrieval and streamed output rails in the agent; `blocked` outcome
+  - Covers: FR-GRD-03, FR-GRD-05, FR-GRD-06, FR-GRD-07, FR-GRD-08, BR-GRD-03, NFR-GRD-01, NFR-GRD-02, AC-GRD-03, AC-GRD-04, AC-GRD-05
+  - Depends on: Guardrails/service-events/002
+  - Batch: B2
+  - Seams (D-0071):
+    - `run_turn` with fake LLM, fake search, fake guardrails: catches block points, chunk drop, mid-stream stop; misses real model behaviour.
+  - Output: agent/{graph,service,stream_filter,schemas}.py, conversation/service.py, tests
+  - Verify: make verify
+  - Evidence: unit test_agent_guarded_turn (7: AC-GRD-03/04/05, FR-GRD-07 whole answer, BR-GRD-01 fail closed, sentence buffer); make verify backend 687 unit pass; verify-integration 100 pass; Evaluator round 1 FAIL (whole-answer check), round 2 PASS; minors in TD-0047.
+- [x] Guardrails/nemo-topic/004 NeMo rails engine (custom LLM provider, self-check off), Colang topic denylist flow
+  - Covers: FR-GRD-04, FR-GRD-11
+  - Depends on: Agent/guarded-turn/003
+  - Batch: B3
+  - Seams (D-0071):
+    - Engine with fake LLM: catches flow match, fail open; misses LLM self-check quality.
+  - Output: modules/guardrails/rails/*, core/guardrails/nemo.py, core/config.py, .env.example, tests
+  - Verify: make verify
+  - Evidence: unit test_guardrails_service (topic block, fail open, injection wins), test_core_guardrails_nemo_port (port adapter, build backoff); integration test_core_guardrails_nemo_live (4 topics blocked, 5 benign pass, 0 LLM calls; self-check uses port); make verify backend 692 unit pass; verify-integration 102 pass; Evaluator round 1 FAIL (warm-up crash), round 2 PASS; D-0120; debt TD-0048. Docker bake not rebuilt.
+- [x] Guardrails/cooldown-ingestion/005 Repeat-block cooldown via rate limiter; ingestion scanner on classifier port
+  - Covers: FR-GRD-12, FR-GRD-13, AC-GRD-09
+  - Depends on: Guardrails/nemo-topic/004
+  - Batch: B3
+  - Seams (D-0071):
+    - Rate limiter + service unit test: catches cooldown trigger; misses Redis expiry timing.
+    - Ingestion pipeline test: catches quarantine on classifier hit.
+  - Output: auth/ratelimit.py, ingestion/scanners.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence: unit test_guardrails_service (strike on real hits only, before return, failure keeps block), test_ingestion_pipeline (AC-GRD-09 classifier quarantine), test_ingestion_injection, test_core_guardrails_injection_rules (bounded ONNX batches), test_agent_guarded_turn (blocked_by); integration test_guardrails_cooldown_live (3 strikes start 600 s cooldown, window set once, fail open), test_ingestion_pipeline_live; Evaluator round 1 FAIL (disconnect bypass, ONNX OOM), round 2 PASS; D-0121; debt TD-0049.
+- [x] Guardrails/telemetry/006 Metrics, Langfuse spans, Grafana panel, docs, live 50-turn latency + sample run
+  - Covers: NFR-GRD-03, AC-GRD-07, AC-GRD-10
+  - Depends on: Guardrails/cooldown-ingestion/005
+  - Batch: B3
+  - Seams (D-0071):
+    - Metrics registry test: catches labels; live run catches latency and dashboards.
+  - Output: modules/guardrails/telemetry.py, monitoring/grafana/dashboards/guardrails.json, docs/getting-started.md, integration test
+  - Verify: make verify && make verify-integration
+  - Evidence: unit test_guardrails_telemetry (labels, error, cancelled), test_guardrails_service (traceback logged); integration test_guardrails_latency_live (50 turns: input rails p50 66 ms, p95 137 ms <= 300 ms, metrics exported); make verify backend 700 unit pass; verify-integration 106 pass 1 skip; Evaluator round 1 FAIL (lost tracebacks), round 2 PASS. AC-GRD-10 manual check waived by owner (D-0124).

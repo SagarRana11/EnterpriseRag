@@ -1,0 +1,86 @@
+# Tasks: Evaluation (EVL)
+
+Task IDs: `Milestone/task-name/NNN` (D-0023). Batches share one Evaluator pass, one `make verify-integration` and one commit (D-0054).
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [x] Evaluation/golden-sets/001 Golden set models, migration, JSONL import and fintech-eval seed
+  - Covers: FR-EVL-01, FR-EVL-02, BR-EVL-01, AC-EVL-01
+  - Depends on: -
+  - Batch: B1
+  - Seams: `evaluation.service` (import), repository with fake in unit tests
+  - Output: evaluation/models.py, repository.py, service.py, schemas.py, api.py (golden-set routes); alembic 0012_evaluation; seed command; tests
+  - Verify: make verify; make verify-integration
+  - Evidence: tests/unit/test_evaluation_golden.py (12 passed); tests/integration/test_evaluation_live.py::test_ac_evl_01_seed_and_reimport_versions written; Evaluator G4 PASS round 2 (2026-12-23). Integration passed (see 003).
+- [x] Evaluation/checks-judge/002 Exact checks (citation, refusal) and local judge (faithfulness, correctness)
+  - Covers: FR-EVL-05, FR-EVL-06, FR-EVL-07, FR-EVL-08, FR-EVL-09, BR-EVL-04, NFR-EVL-04, AC-EVL-03, AC-EVL-04
+  - Depends on: -
+  - Batch: B1
+  - Seams: `LLM` port (core/ai/llm.py) with fake LLM; pure checks
+  - Output: evaluation/checks.py, judge.py; config `EVAL_JUDGE_MODEL`, `EVAL_JUDGE_TIMEOUT_S`; tests
+  - Verify: make verify
+  - Evidence: tests/unit/test_evaluation_metrics.py (17 passed); D-0156; Evaluator G4 PASS round 2.
+- [x] Evaluation/run-job/003 Run lifecycle, runner with resume, Arq job and run routes
+  - Covers: FR-EVL-03, FR-EVL-04, FR-EVL-10, BR-EVL-02, BR-EVL-03, NFR-EVL-02, AC-EVL-02, AC-EVL-06
+  - Depends on: Evaluation/golden-sets/001, Evaluation/checks-judge/002
+  - Batch: B1
+  - Seams: `agent.service.AgentService.run_turn` (fake agent in tests), `access.service.resolve_scope`
+  - Output: evaluation/runner.py, jobs.py; worker.py registration; run routes; config `EVAL_RUN_CONCURRENCY`; tests
+  - Verify: make verify; make verify-integration
+  - Evidence: tests/unit/test_evaluation_runner.py (resume, concurrency, retries, routes; 11 passed); D-0157; Evaluator G4 PASS round 2. Integration 2026-12-23: `make verify-integration` 125 passed; test_ac_evl_02_06 then failed (a fast agent's answers were lost when the failing item cancelled the checkpoint write) and was fixed in the runner (answered items store their checkpoint, no new item starts; unit test test_ac_evl_06_item_failure_keeps_answered_checkpoints); test_evaluation_live 3 passed; health and guardrail-latency failures were host load (Langfuse backlog) and pass on re-run; make verify backend 887 passed.
+- [x] Evaluation/report-gate/004 Report (JSON/Markdown), baseline deltas, gate and Langfuse experiment
+  - Covers: FR-EVL-11, FR-EVL-12, FR-EVL-13, AC-EVL-05
+  - Depends on: Evaluation/run-job/003
+  - Batch: B2
+  - Seams: `core/tracing` client (recording fake in tests)
+  - Output: evaluation/report.py; report route; config `EVAL_GATE_MAX_DROP`; tests
+  - Verify: make verify
+  - Evidence: tests/unit/test_evaluation_report.py (11 passed); D-0158; Evaluator G4 PASS round 2.
+- [x] Evaluation/live-run-agreement/005 Live run on fintech-eval corpus, fintech-eval `answers` command, judge agreement
+  - Covers: FR-EVL-20, NFR-EVL-03, AC-EVL-10, AC-EVL-11
+  - Depends on: Evaluation/report-gate/004
+  - Batch: B2
+  - Seams: public `/admin/eval` API (fintech-eval, external repo)
+  - Output: fintech-eval/evaluate.py `answers`; agreement set and result recorded in Evidence; docs/getting-started.md
+  - Verify: fintech-eval `evaluate.py answers --gate`; Langfuse experiment visible
+  - Evidence: evaluate.py `answers` and judge_agreement.py with golden/judge-agreement.jsonl (20 items). AC-EVL-11: qwen2.5:7b-instruct agreement correctness 0.95, faithfulness 0.85, 0 errors (≥ 0.80, D-0162). AC-EVL-10: live run 8c7f585b on the re-indexed corpus, 59 items, 0 errors, faithfulness 0.627, correctness 0.732, citation_accuracy 0.528, refusal 0.848 (unanswerable 1.000), saved as baseline; `answers --gate` run 56ed3226 PASS (deltas −0.006/+0.006). Langfuse: first push timed out (logged, run done, FR-EVL-13), so the client got a 30 s timeout (D-0163, unit test); replay lands traces and dataset items, but the 3.227 server rejects SDK 5 score batches, so per-item scores are not in Langfuse (TD-0067, needs owner approval to upgrade the server). Closed 2026-12-23 (D-0164): Compose Langfuse upgraded to 4.103.0; a push through `LangfuseSink` (experiment "v4 check", 3 items, correctness and refusal) lands with no 400: ClickHouse `scores` holds the 6 per-item scores and `events_core` the experiment (12 events). Langfuse v4 runs in events_only mode, so the old read APIs (`GET /api/public/scores`, dataset runs) return 404; check in the v4 UI (Experiments) or ClickHouse. The live answers run itself was not repeated after the upgrade (owner: not needed for the Langfuse check; the dev DB was wiped by integration tests).
+- [x] Evaluation/feedback/006 Thumbs feedback, conversation reads and promotion to draft
+  - Covers: FR-EVL-18, FR-EVL-19, AC-EVL-09
+  - Depends on: Evaluation/golden-sets/001
+  - Batch: B3
+  - Seams: new `conversation.service` reads `owned_message`, `list_recent_turns`
+  - Output: conversation/service.py reads; feedback model/route; promote route; tests
+  - Verify: make verify; make verify-integration
+  - Evidence: tests/unit/test_evaluation_feedback.py (5 passed); integration test_ac_evl_09_08 passed 2026-12-23; D-0161; Evaluator G4 PASS round 2.
+- [x] Evaluation/online-sampling/007 Online sample sweep, online scores, Prometheus gauges
+  - Covers: FR-EVL-14, FR-EVL-15, NFR-EVL-01, AC-EVL-07
+  - Depends on: Evaluation/feedback/006, Evaluation/checks-judge/002
+  - Batch: B3
+  - Seams: `conversation.service.list_recent_turns`; sweep plan/run (MD-8)
+  - Output: evaluation/sweep.py; cron in worker.py; config `EVAL_ONLINE_SAMPLE_RATE`, `EVAL_ONLINE_SWEEP_MINUTES`; metrics; tests
+  - Verify: make verify
+  - Evidence: tests/unit/test_evaluation_sweep.py (7 passed, incl. no evaluation import on the chat path); D-0159, D-0160; Evaluator G4 PASS round 2. Live: online scores are stored in Postgres; their Langfuse trace scores land since the v4 upgrade (D-0164).
+- [x] Evaluation/synthetic-drafts/008 Synthetic draft generation, review and versioned append
+  - Covers: FR-EVL-16, FR-EVL-17, AC-EVL-08
+  - Depends on: Evaluation/golden-sets/001, Evaluation/checks-judge/002
+  - Batch: B4
+  - Seams: new `chunking.service.sample_chunks`; `LLM` port
+  - Output: evaluation/synth.py; draft routes and job; chunking/service.py read; tests
+  - Verify: make verify; make verify-integration
+  - Evidence: tests/unit/test_evaluation_drafts.py (8 passed); D-0161; Evaluator G4 PASS round 2; integration passed 2026-12-23.
+- [~] Evaluation/admin-reads/009 Run list, thumbs-down detail and golden-set names for the admin screens
+  - Covers: FR-EVL-21, FR-EVL-22, FR-EVL-23, AC-EVL-12, AC-EVL-13, AC-EVL-14
+  - Depends on: Evaluation/run-job/003, Evaluation/feedback/006, Evaluation/synthetic-drafts/008
+  - Batch: B5
+  - Seams: `evaluation` routes; `access.service.audit_chat_read`
+  - Output: evaluation/{api,service,repository,schemas}.py; tests
+  - Verify: make verify; make verify-integration
+  - Evidence: tests/unit/test_evaluation_{runner,feedback,drafts}.py (AC-EVL-12..14); tests/integration/test_evaluation_live.py 3 passed on a throwaway Postgres 2026-12-23. Evaluator pending.
+- [~] Evaluation/lost-runs/010 Resume or fail a run whose job is gone
+  - Covers: FR-EVL-24, AC-EVL-15
+  - Depends on: Evaluation/run-job/003
+  - Batch: B5
+  - Seams: Arq job status; `evaluation.service.fail_run`
+  - Output: evaluation/{jobs,repository}.py; tests
+  - Verify: make verify
+  - Evidence: tests/unit/test_evaluation_runner.py (AC-EVL-15), 2026-12-29. Evaluator pending.

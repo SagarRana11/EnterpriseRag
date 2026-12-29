@@ -1,0 +1,506 @@
+# Core stack (FR-FND-07, FR-FND-11): api, worker, frontend + backing services.
+# Profile `observability`: self-hosted Langfuse v4 (ADR-0004). Profile `monitoring`: Prometheus,
+# Grafana, Loki, cAdvisor, OTel collector (FR-FND-12). Both opt-in, not counted in the budget.
+# Every core service has a memory limit; the sum must stay <= 10 GiB (AC-FND-15, D-0044,
+# `make check-compose`). Host ports come from .env (see .env.example) to avoid clashes.
+name: enterpriserag
+
+# json-file so the monitoring collector can tail app logs (the daemon default may be `local`,
+# a binary format). Rotation keeps disk use bounded.
+x-app-logging: &app-logging
+  driver: json-file
+  # `labels` writes the compose service name into each line; the collector maps it to service.name.
+  options: { max-size: 10m, max-file: "3", labels: com.docker.compose.service }
+
+x-app-env: &app-env
+  APP_ENV: ${APP_ENV:-local}
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  # In-network addresses; the host-side URLs in .env are for running outside Docker.
+  # POSTGRES_PASSWORD must be URL-safe (it is embedded in the URL).
+  DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}
+  REDIS_URL: redis://redis:6379/0
+  QDRANT_URL: http://qdrant:6333
+  NEO4J_URL: bolt://neo4j:7687
+  NEO4J_USER: ${NEO4J_USER:-neo4j}
+  NEO4J_PASSWORD: ${NEO4J_PASSWORD}
+  HEALTH_CHECK_TIMEOUT_S: ${HEALTH_CHECK_TIMEOUT_S:-2.0}
+  LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+  LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+  LANGFUSE_HOST: http://langfuse-web:3000
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${COMPOSE_OTEL_EXPORTER_OTLP_ENDPOINT:-}
+  JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
+  ACCESS_TOKEN_MINUTES: ${ACCESS_TOKEN_MINUTES:-15}
+  REFRESH_TOKEN_DAYS: ${REFRESH_TOKEN_DAYS:-7}
+  ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+  ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+  AUTH_LOCKOUT_THRESHOLD: ${AUTH_LOCKOUT_THRESHOLD:-5}
+  AUTH_LOCKOUT_MINUTES: ${AUTH_LOCKOUT_MINUTES:-15}
+  RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-20}
+  LOGIN_RATE_LIMIT_PER_MINUTE: ${LOGIN_RATE_LIMIT_PER_MINUTE:-10}
+  DEFAULT_TENANT_ID: ${DEFAULT_TENANT_ID:-00000000-0000-0000-0000-000000000001}
+  S3_ENDPOINT_URL: http://minio:9000
+  S3_ACCESS_KEY: minio # = MINIO_ROOT_USER of the minio service
+  S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  S3_BUCKET: ${S3_BUCKET:-documents}
+  INGEST_MAX_BYTES: ${INGEST_MAX_BYTES:-52428800}
+  INGEST_MAX_RETRIES: ${INGEST_MAX_RETRIES:-3}
+  CLAMAV_HOST: clamav
+  CLAMAV_PORT: "3310"
+  GDRIVE_CLIENT_ID: ${GDRIVE_CLIENT_ID:-}
+  GDRIVE_CLIENT_SECRET: ${GDRIVE_CLIENT_SECRET:-}
+  GDRIVE_REDIRECT_URI: ${GDRIVE_REDIRECT_URI:-}
+  GDRIVE_TOKEN_KEY: ${GDRIVE_TOKEN_KEY:-}
+  GDRIVE_POLL_MINUTES: ${GDRIVE_POLL_MINUTES:-30}
+  EMBED_PROVIDER: ${EMBED_PROVIDER:-local}
+  EMBED_BASE_URL: ${EMBED_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+  LLM_PROVIDER: ${LLM_PROVIDER:-local}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
+  LLM_ANTHROPIC_MODEL: ${LLM_ANTHROPIC_MODEL:-claude-opus-5-6}
+  LLM_ANTHROPIC_FAST_MODEL: ${LLM_ANTHROPIC_FAST_MODEL:-}
+  LLM_ANTHROPIC_EFFORT: ${LLM_ANTHROPIC_EFFORT-low}
+  EMBED_MODEL: ${EMBED_MODEL:-qwen3-embedding:0.6b}
+  EMBED_DIM: ${EMBED_DIM:-1024}
+  EMBED_BATCH: ${EMBED_BATCH:-100}
+  QDRANT_COLLECTION: ${QDRANT_COLLECTION:-chunks}
+  CHUNK_TOKENS: ${CHUNK_TOKENS:-512}
+  CHUNK_OVERLAP: ${CHUNK_OVERLAP:-64}
+  CHUNK_MIN_SECTION_TOKENS: ${CHUNK_MIN_SECTION_TOKENS:-100}
+  INDEX_MAX_RETRIES: ${INDEX_MAX_RETRIES:-3}
+  INDEX_SWEEP_MINUTES: ${INDEX_SWEEP_MINUTES:-5}
+  CONVERSATION_RETENTION_DAYS: ${CONVERSATION_RETENTION_DAYS:-90}
+  COHERE_API_KEY: ${COHERE_API_KEY:-}
+  RERANK_PROVIDER: ${RERANK_PROVIDER:-cohere}
+  RERANK_MODEL: ${RERANK_MODEL:-rerank-v3.5}
+  RERANK_TIMEOUT_S: ${RERANK_TIMEOUT_S:-0.6}
+  RETRIEVAL_PREFETCH: ${RETRIEVAL_PREFETCH:-50}
+  RETRIEVAL_CANDIDATES: ${RETRIEVAL_CANDIDATES:-20}
+  RETRIEVAL_FINAL_K: ${RETRIEVAL_FINAL_K:-8}
+  RETRIEVAL_MMR_LAMBDA: ${RETRIEVAL_MMR_LAMBDA:-0.7}
+  RETRIEVAL_MAX_QUERY_CHARS: ${RETRIEVAL_MAX_QUERY_CHARS:-2000}
+  CHUNK_PARENT_CHILD_ENABLED: ${CHUNK_PARENT_CHILD_ENABLED:-false}
+  CHUNK_PARENT_TOKENS: ${CHUNK_PARENT_TOKENS:-1024}
+  CHUNK_CHILD_TOKENS: ${CHUNK_CHILD_TOKENS:-128}
+  TABLE_QUERY_ENABLED: ${TABLE_QUERY_ENABLED:-true}
+  TABLE_CANDIDATES: ${TABLE_CANDIDATES:-5}
+  TABLE_MAX_ROWS: ${TABLE_MAX_ROWS:-50}
+  TABLE_MAX_STORED_ROWS: ${TABLE_MAX_STORED_ROWS:-20000}
+  TABLE_QUERY_TIMEOUT_MS: ${TABLE_QUERY_TIMEOUT_MS:-3000}
+  GRAPH_EXTRACT_MODEL: ${GRAPH_EXTRACT_MODEL:-}
+  GRAPH_EXTRACT_TIMEOUT_S: ${GRAPH_EXTRACT_TIMEOUT_S:-120}
+  GRAPH_BATCH_CHUNKS: ${GRAPH_BATCH_CHUNKS:-20}
+  GRAPH_MAX_CHUNKS: ${GRAPH_MAX_CHUNKS:-400}
+  GRAPH_MAX_HOPS: ${GRAPH_MAX_HOPS:-2}
+  GRAPH_MAX_EVIDENCE: ${GRAPH_MAX_EVIDENCE:-4}
+  GRAPH_MAX_RELATIONS: ${GRAPH_MAX_RELATIONS:-60}
+  GRAPH_QUERY_TIMEOUT_S: ${GRAPH_QUERY_TIMEOUT_S:-5}
+  VISION_ENABLED: ${VISION_ENABLED:-true}
+  VISION_BASE_URL: ${VISION_BASE_URL_DOCKER:-http://host.docker.internal:11434/v1}
+  VISION_MODEL: ${VISION_MODEL:-qwen2.5vl:7b}
+  VISION_TIMEOUT_S: ${VISION_TIMEOUT_S:-120}
+  VISION_MAX_PICTURES: ${VISION_MAX_PICTURES:-30}
+  VISION_MAX_TOKENS: ${VISION_MAX_TOKENS:-512}
+  VISION_CONCURRENCY: ${VISION_CONCURRENCY:-2}
+  VISION_MAX_PIXELS: ${VISION_MAX_PIXELS:-1200000}
+  VISION_MIN_AREA: ${VISION_MIN_AREA:-0.05}
+  VISION_MIN_WIDTH: ${VISION_MIN_WIDTH:-0.4}
+  VISION_CONTEXT_WORDS: ${VISION_CONTEXT_WORDS:-80}
+
+x-langfuse-env:
+  &langfuse-env # Own schema in the core Postgres; own Redis DB index.
+  DATABASE_URL: postgresql://${POSTGRES_USER:-rag}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-rag}?schema=langfuse
+  SALT: ${LANGFUSE_SALT:?set LANGFUSE_SALT in .env}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:?set LANGFUSE_ENCRYPTION_KEY in .env}
+  TELEMETRY_ENABLED: "false"
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: langfuse
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_CONNECTION_STRING: redis://redis:6379/1
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  # Pictures in traces. The SDK and the browser use this signed URL, so it needs the host address.
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://localhost:${MINIO_PORT:-9000}
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+
+services:
+  # api:
+  #   build: ./backend
+  #   logging: *app-logging
+  #   environment: *app-env
+  #   ports:
+  #     - "127.0.0.1:${API_PORT:-8000}:8000"
+  #   depends_on:
+  #     postgres: {condition: service_healthy}
+  #     redis: {condition: service_healthy}
+  #     qdrant: {condition: service_healthy}
+  #     neo4j: {condition: service_healthy}
+  #     minio: {condition: service_healthy}
+  #   healthcheck:
+  #     test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 12
+  #   # Spec 005 task 007: Presidio + spaCy sm (removed, D-0212) + FastEmbed bm25 in the API, ~467 MiB peak alone.
+  #   mem_limit: 1g
+
+  # worker:
+  #   build: ./backend
+  #   logging: *app-logging
+  #   command: ["python", "-m", "app.worker"]
+  #   environment: *app-env
+  #   depends_on:
+  #     redis: {condition: service_healthy}
+  #     minio: {condition: service_healthy}
+  #     clamav: {condition: service_healthy}
+  #     api: {condition: service_healthy}  # api runs the migrations
+  #   healthcheck:
+  #     # arq refreshes a health key in Redis while the worker loop runs.
+  #     test: ["CMD", "arq", "--check", "app.worker.WorkerSettings"]
+  #     interval: 30s
+  #     timeout: 10s
+  #     retries: 5
+  #     start_period: 15s
+  #   # Docling + RapidOCR + Presidio/spaCy sm (removed, D-0212): measured peak 1.89 GiB on small fixtures
+  #   # (TD-0023); 4g fits one parse and one index job at once (D-0175, supersedes D-0112);
+  #   # not measured with a graph job beside them (D-0183).
+  #   # Raise it with WORKER_PARSE_JOBS.
+  #   mem_limit: 4g
+
+  # frontend:
+  #   build: ${FRONTEND_DIR:-../frontend}
+  #   logging: *app-logging
+  #   environment:
+  #     API_URL: http://api:8000
+  #   ports:
+  #     - "127.0.0.1:${FRONTEND_PORT:-3001}:3000"
+  #   depends_on:
+  #     api: {condition: service_healthy}
+  #   healthcheck:
+  #     test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/"]
+  #     interval: 10s
+  #     timeout: 5s
+  #     retries: 12
+  #   mem_limit: 384m
+
+  postgres:
+    image: postgres:18.6-alpine3.24
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-rag}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-rag}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 512m
+
+  redis:
+    image: redis:7.4.5-alpine
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+    volumes:
+      - redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 256m
+
+  qdrant:
+    # Pinned (D-0068): sparse vectors + IDF modifier; keep in step with qdrant-client.
+    image: qdrant/qdrant:v1.20.3
+    ports:
+      - "127.0.0.1:${QDRANT_PORT:-6333}:6333"
+    volumes:
+      - qdrant-data:/qdrant/storage
+    healthcheck:
+      # Image ships no curl/wget; bash /dev/tcp probe of the readiness endpoint.
+      test:
+        [
+          "CMD-SHELL",
+          "bash -c 'exec 3<>/dev/tcp/127.0.0.1/6333 && printf \"GET /readyz HTTP/1.0\\r\\n\\r\\n\" >&3 && grep -q \"200\" <&3'",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    mem_limit: 1g
+
+  neo4j:
+    image: neo4j:5-community
+    environment:
+      NEO4J_AUTH: ${NEO4J_USER:-neo4j}/${NEO4J_PASSWORD:?set NEO4J_PASSWORD in .env}
+      # Fit the JVM inside mem_limit.
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 256m
+    ports:
+      - "127.0.0.1:${NEO4J_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${NEO4J_BOLT_PORT:-7687}:7687"
+    volumes:
+      - neo4j-data:/data
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:7474 >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    mem_limit: 1536m
+
+  minio:
+    # Core since spec 003 (NFR-ING-03): document originals (bucket `documents`) and Langfuse
+    # events (bucket `langfuse`). Docker Hub minio/minio is gone; Chainguard publishes only
+    # `latest`, so pin by digest.
+    image: cgr.dev/chainguard/minio@sha256:33c0bd052ced5ed23feb802e08c43dc241129ceeccec4182be87fdfb7cccfcf7
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse /data/documents && minio server --address ":9000" /data'
+    environment:
+      MINIO_ROOT_USER: minio
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${MINIO_PORT:-9000}:9000"
+    volumes:
+      - minio-data:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+    mem_limit: 256m
+
+  clamav:
+    # Malware scan before parsing (FR-ING-08). clamd on TCP 3310; host port on loopback only,
+    # for a host-run backend and integration tests.
+    # Debian variant: the Alpine `clamav/clamav` image has no arm64 build.
+    image: clamav/clamav-debian:1.5.5
+    environment:
+      # Default reload loads a second signature DB beside the first (~2x memory).
+      CLAMD_CONF_ConcurrentDatabaseReload: "no"
+      # Uploads go up to INGEST_MAX_BYTES (50 MB); clamd's default stream cap is 25M.
+      CLAMD_CONF_StreamMaxLength: 60M
+    ports:
+      - "127.0.0.1:${CLAMAV_PORT:-3310}:3310"
+    volumes:
+      - clamav-data:/var/lib/clamav
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s # first start downloads signatures
+    # Measured 2026-12-07: ~1.01 GiB resident with signatures loaded; headroom for growth.
+    mem_limit: 1536m
+
+  backup:
+    # Spec 020: daily backup of the app's schema and the stored documents to BACKUP_DIR.
+    # Same image as postgres, so pg_dump always matches the server.
+    image: postgres:18.6-alpine3.24
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    command: ["loop"]
+    init: true
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-rag}
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-rag}
+      S3_BUCKET: ${S3_BUCKET:-documents}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-7}
+    volumes:
+      - ./scripts/backup.sh:/backup.sh:ro
+      - minio-data:/minio:ro
+      - ${BACKUP_DIR:-./backups}:/backups
+    depends_on:
+      postgres: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      # Unhealthy when the newest backup is older than 26 h (FR-OPS-07).
+      test: ["CMD", "/bin/sh", "/backup.sh", "check"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+    mem_limit: 256m
+
+  ollama:
+    # D-0075: local dense embeddings (Qwen3-Embedding-0.6B, 1024-dim), OpenAI-compatible API at
+    # /v1. Optional (profile `ollama`, for CI/Linux): on a Mac the native Ollama app serves it
+    # with GPU on 11434. With this profile set EMBED_BASE_URL_DOCKER=http://ollama:11434/v1.
+    profiles: ["ollama"]
+    image: ollama/ollama:0.40.21
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["ollama serve & until ollama list >/dev/null 2>&1; do sleep 1; done && ollama pull ${EMBED_MODEL:-qwen3-embedding:0.6b} && wait"]
+    ports:
+      - "127.0.0.1:${OLLAMA_PORT:-11435}:11434" # 11434 is native Ollama's port
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama show ${EMBED_MODEL:-qwen3-embedding:0.6b} >/dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 60
+      start_period: 60s # first start downloads the model
+    mem_limit: 1g
+
+  # --- profile: observability (Langfuse v4) ---
+  langfuse-web:
+    profiles: [observability]
+    image: langfuse/langfuse:4.103.0
+    environment:
+      <<: *langfuse-env
+      NEXTAUTH_URL: http://localhost:${LANGFUSE_PORT:-3010}
+      NEXTAUTH_SECRET: ${LANGFUSE_NEXTAUTH_SECRET:?set LANGFUSE_NEXTAUTH_SECRET in .env}
+      LANGFUSE_INIT_ORG_ID: ${LANGFUSE_INIT_ORG_ID:-}
+      LANGFUSE_INIT_ORG_NAME: ${LANGFUSE_INIT_ORG_NAME:-}
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_INIT_PROJECT_ID:-}
+      LANGFUSE_INIT_PROJECT_NAME: ${LANGFUSE_INIT_PROJECT_NAME:-}
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_INIT_USER_EMAIL:-}
+      LANGFUSE_INIT_USER_NAME: ${LANGFUSE_INIT_USER_NAME:-}
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_INIT_USER_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${LANGFUSE_PORT:-3010}:3000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      minio: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "wget -qO- http://$$HOSTNAME:3000/api/public/health || exit 1",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+  langfuse-worker:
+    profiles: [observability]
+    image: langfuse/langfuse-worker:4.103.0
+    environment: *langfuse-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      clickhouse: { condition: service_healthy }
+      minio: { condition: service_healthy }
+
+  clickhouse:
+    profiles: [observability]
+    image: clickhouse/clickhouse-server:26.3.62.3
+    user: "101:101"
+    environment:
+      CLICKHOUSE_DB: default
+      CLICKHOUSE_USER: langfuse
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in .env}
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8123/ping || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # --- profile: monitoring (configs in monitoring/) ---
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.16.0
+    extra_hosts: ["host.docker.internal:host-gateway"] # api-host target on Linux/CI too
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:13.3.2
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD in .env}
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3002}:3000"
+    depends_on:
+      prometheus: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  loki:
+    profiles: [monitoring]
+    image: grafana/loki:3.7.11
+    # Image default local-config.yaml: single binary, filesystem storage, OTLP ingest at /otlp.
+    # No shell in the image: health is Prometheus target `loki` (TD-0016).
+    volumes:
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:${LOKI_PORT:-3101}:3100"
+
+  cadvisor:
+    profiles: [monitoring]
+    image: gcr.io/cadvisor/cadvisor:v0.55.1
+    privileged: true # reads cgroups of all containers
+    volumes:
+      - /:/rootfs:ro
+      - /var/run:/var/run:ro
+      - /sys:/sys:ro
+      - /var/lib/docker/:/var/lib/docker:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+
+  otel-collector:
+    profiles: [monitoring]
+    image: otel/opentelemetry-collector-contrib:0.166.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    user: "0" # Docker's container log files are root-only (TD-0016)
+    volumes:
+      - ./monitoring/otel-collector.yml:/etc/otelcol-contrib/config.yaml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    ports:
+      - "127.0.0.1:${OTEL_HTTP_PORT:-4318}:4318" # host-run backend can export here
+    depends_on:
+      - loki
+
+volumes:
+  postgres-data:
+  redis-data:
+  qdrant-data:
+  neo4j-data:
+  clickhouse-data:
+  minio-data:
+  clamav-data:
+  ollama-data:
+  prometheus-data:
+  grafana-data:
+  loki-data:
