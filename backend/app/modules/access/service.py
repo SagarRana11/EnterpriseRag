@@ -258,6 +258,26 @@ class AccessService:
             )
         return scope
 
+    async def resolve_search_scope(
+        self, user: CurrentUser, requested: RequestedDepartments = None
+    ) -> Scope:
+        """D-0194: the search page shows raw passages, so a member searches only departments they
+        administer, plus Org-wide; a department where they are just a viewer is chat only."""
+        if self.is_super_admin(user):
+            return await self.resolve_scope(user, requested)
+        managed = [
+            d for d, r in (await self._roles(user)).items() if self._can(r, "document", "manage")
+        ]
+        if not managed:
+            await self._deny(user, "search", {})
+            raise AccessDenied("search is for department admins")
+        if isinstance(requested, list):
+            allowed = {*managed, org_wide_id(user.tenant_id)}
+            if outside := [d for d in requested if d not in allowed]:
+                await self._deny(user, "scope_department", {"departments": _ids(outside)})
+                raise AccessDenied("department outside your administration")
+        return await self.resolve_scope(user, managed if requested is None else requested)
+
     # --- Documents (FR-ACC-08, FR-ACC-19) -----------------------------------------------------
     async def can_tag(
         self, user: CurrentUser, department_ids: Sequence[uuid.UUID], classification: Classification

@@ -5,6 +5,7 @@ memberships and per-department collections (AC-ACC-01, 02, 04, 06, 10)."""
 
 import uuid
 from collections.abc import Iterator
+from typing import Any
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -235,6 +236,42 @@ def test_ac_acc_02_ac_acc_06_member_sees_own_department_and_loses_it_when_remove
             await access.resolve_scope(lead, [DEPTS["payments"]])
 
     _portal(c).call(outside)
+
+
+def test_d_0194_dept_admin_searches_own_department_viewer_does_not(
+    client: tuple[TestClient, QdrantStore],
+) -> None:
+    c, store = client
+    tenant = _admin_tenant()
+    _seed(c, store, tenant, uuid.uuid4(), "HR ledger rules secret.", "hr", "confidential")
+    _seed(c, store, tenant, uuid.uuid4(), "Payments ledger rules.", "payments")
+    _member(c, "lead@example.com", "hr", "dept_admin")
+    _member(c, "viewer@example.com", "hr", "viewer")
+
+    def sign_in(email: str) -> dict[str, str]:
+        """Past the temporary password, which would answer every route with 403."""
+        login = c.post("/auth/login", json={"email": email, "password": "user-password-1"})
+        changed = c.post(
+            "/auth/password",
+            json={"current_password": "user-password-1", "new_password": "user-password-2"},
+            headers={"Authorization": f"Bearer {login.json()['access_token']}"},
+        )
+        assert changed.status_code == 200, changed.text
+        return {"Authorization": f"Bearer {changed.json()['access_token']}"}
+
+    def search(who: dict[str, str], departments: list[str] | None = None) -> Any:
+        body = {"query": "ledger rules", "departments": departments}
+        return c.post("/retrieval/search", json=body, headers=who)
+
+    lead, viewer = sign_in("lead@example.com"), sign_in("viewer@example.com")
+    found = search(lead)
+    assert found.status_code == 200, found.text
+    assert [h["text"] for h in found.json()["hits"]] == ["HR ledger rules secret."]
+    assert search(lead, [str(DEPTS["payments"])]).status_code == 403
+    assert search(viewer).status_code == 403
+    # The chat is open to both.
+    for who in (lead, viewer):
+        assert c.post("/conversations", headers=who).status_code == 201
 
 
 def test_ac_acc_04_super_admin_searches_all_or_chosen_and_it_is_audited(

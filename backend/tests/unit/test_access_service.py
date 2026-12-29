@@ -77,6 +77,35 @@ async def test_fr_acc_05_department_outside_access_is_denied_and_recorded() -> N
 
 
 @sync
+async def test_d_0194_dept_admin_searches_administered_departments_only() -> None:
+    w = AccessWorld()
+    hr, payments = w.dept("HR"), w.dept("Payments")
+    lead = w.member(w.member(user(), hr, "dept_admin"), payments, "viewer")
+    scope = await w.service.resolve_search_scope(lead)
+    assert {e.department_id: e.classifications for e in scope.entries} == {
+        hr: (PUBLIC, INTERNAL, CONFIDENTIAL),
+        w.org: (PUBLIC,),
+    }
+    assert (await w.service.resolve_search_scope(lead, [hr])).department_ids == [hr, w.org]
+    for outside in ([payments], [hr, payments], "all"):
+        with pytest.raises(AccessDenied):
+            await w.service.resolve_search_scope(lead, outside)
+    # Chat still covers both.
+    assert (await w.service.resolve_scope(lead)).department_ids == [hr, payments, w.org]
+
+
+@pytest.mark.parametrize("role", ["viewer", "contributor", None])
+@sync
+async def test_d_0194_other_members_cannot_search(role: str | None) -> None:
+    w = AccessWorld()
+    hr = w.dept("HR")
+    who = w.member(user(), hr, role) if role else user()
+    with pytest.raises(AccessDenied):
+        await w.service.resolve_search_scope(who)
+    assert [e["denied"] for e in w.audit.events] == [True]
+
+
+@sync
 async def test_ac_acc_04_br_acc_04_super_admin_all_or_chosen_is_audited() -> None:
     w = AccessWorld()
     hr, payments = w.dept("HR"), w.dept("Payments")
