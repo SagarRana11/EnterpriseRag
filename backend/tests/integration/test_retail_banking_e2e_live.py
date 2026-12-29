@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.core.ai.rerank import RerankUnavailable
 from app.core.ai.sparse import FastEmbedBm25
+from app.core.guardrails.names import OnnxNameFinder
 from app.core.guardrails.pii import PresidioTextRedactor
 from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.chunking.service import QdrantIndexSearch, index_job_id
@@ -82,7 +83,7 @@ def test_real_policy_is_parsed_chunked_and_found(stack: tuple[TestClient, Worker
         sparse=FastEmbedBm25(),
         index=QdrantIndexSearch(worker.store),
         reranker=_NoReranker(),
-        redactor=PresidioTextRedactor(),
+        redactor=PresidioTextRedactor(OnnxNameFinder()),
         params=SearchParams(prefetch=50, candidates=20, final_k=8, mmr_lambda=0.7),
     )
     scope = Scope(

@@ -1,5 +1,5 @@
-"""PII redaction of text (FR-ING-11, FR-RET-11, D-0080). Presidio with spaCy `en_core_web_sm`
-(D-0052), default recognizers and score threshold minus KEPT_TYPES (D-0051); each detected span
+"""PII redaction of text (FR-ING-11, FR-RET-11, D-0080). Presidio with its
+default recognizers and score threshold minus KEPT_TYPES (D-0051); each detected span
 is replaced by `<ENTITY_TYPE>`. Shared by ingestion (parsed documents) and retrieval (the query
 before it is sent to Cohere). Best effort until the milestone 7 guardrails layer.
 
@@ -8,7 +8,11 @@ MIN_SCORE are ignored; a PERSON match must look like a name; no match may cross 
 or a line, and markdown table rows are analysed cell by cell so redaction never breaks a row.
 
 D-0188: headings, terms, company names, clause and circular numbers and toll-free numbers are
-kept; the rules look at the form of the match and at the rest of the document."""
+kept; the rules look at the form of the match and at the rest of the document.
+
+D-0201: a PERSON match that is exactly a place name in PLACES is kept.
+
+D-0209 to D-0212: PERSON comes from the name finder only; no spaCy model is installed."""
 
 import asyncio
 import re
@@ -17,8 +21,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
-# D-0052: smaller model so Docling + Presidio fit the worker (D-0055).
-SPACY_MODEL = "en_core_web_sm"
+from app.core.guardrails.names import NAME_WORD, NameFinder, Span, may_hold_name
+
 # D-0051, D-0052, D-0055: personal identifiers only; these Presidio types stay as text.
 KEPT_TYPES = frozenset(
     {"DATE_TIME", "LOCATION", "URL", "NRP", "UUID", "MAC_ADDRESS", "ORGANIZATION"}
@@ -31,12 +35,18 @@ MIN_SCORE = 0.4
 _UPI = r"\b[A-Za-z0-9][A-Za-z0-9._-]{1,255}@[A-Za-z][A-Za-z0-9]{1,63}\b(?![.@][A-Za-z0-9])"
 # RBI format: 4 bank letters, a zero, 6 branch characters.
 _IFSC = r"\b[A-Z]{4}0[A-Z0-9]{6}\b"
-# D-0138: spaCy tags codes such as RSK-003 or "Rs 4,99,000" as PERSON; names have no digits
+# D-0138: a model can tag codes such as RSK-003 or "Rs 4,99,000" as PERSON; names have no digits
 # and no punctuation beyond . ' -, and at least two words (a lone capitalised word in a
 # table cell, "Alert", is far more often a label than a name).
-_WORD = r"[^\W\d_]+(?:[.'\-][^\W\d_]+)*\.?"
-_NAME = re.compile(rf"^{_WORD}(?:\s+{_WORD})+$")
+_NAME = re.compile(rf"^{NAME_WORD}(?:\s+{NAME_WORD})+$")
 _TABLE_ROW = re.compile(r"^\s*\|.*\|\s*$")
+_TABLE_RULE = re.compile(r"^[\s|:-]+$")
+# D-0209: "Product name" or "Branch name" is not a person.
+_NAME_HEADER = re.compile(
+    r"^(?:(?:full|employee|staff|customer|applicant|borrower|nominee|manager)(?:'s)? )?name$", re.I
+)
+# Merged group headers can stand above the real header.
+_HEADER_ROWS = 3
 
 
 # D-0188: numbers that only organisations have. A separator or the leading 1 is required,
@@ -66,6 +76,26 @@ _CODE = re.compile(r"^(?:[IVX]+|[A-Z])(?:-[A-Z])?$")
 _LOWER_WORD = re.compile(r"(?<!\w)[^\W\d_A-Z][^\W\d_]*(?:['\-][^\W\d_]+)*(?!\w)")
 # An address or a link holds names in lower case: john.smith@example.com, /team/john-smith.
 _ADDRESS = re.compile(r"\S*[@/\\]\S*|\S+\.\S+")
+
+# D-0201: Indian places of two or more words that a model tagged as PERSON ("Delhi NCR" as a column
+# header). Only the whole match counts, so no name that contains one of them is kept.
+PLACES = frozenset(
+    {
+        "andhra pradesh",
+        "arunachal pradesh",
+        "delhi ncr",
+        "greater mumbai",
+        "greater noida",
+        "himachal pradesh",
+        "madhya pradesh",
+        "navi mumbai",
+        "new delhi",
+        "port blair",
+        "tamil nadu",
+        "uttar pradesh",
+        "west bengal",
+    }
+)
 
 
 def _is_term(name: str, text: str, start: int, common: frozenset[str]) -> bool:
@@ -101,6 +131,8 @@ def _keep(
     if entity == "PERSON":
         # FR-CK2-04: "the Meridora Wallet" is a product; every word of a name is capitalised.
         name = value.strip()
+        if " ".join(name.lower().split()) in PLACES:
+            return False
         if not _NAME.match(name) or not all(w[0].isupper() for w in name.split()):
             return False
         if _HAS_COMPANY.search(name) or _COMPANY_TAIL.match(text[end:]):
@@ -129,6 +161,32 @@ def _keep(
     return True
 
 
+def _word_engine(language: str) -> Any:
+    """D-0212: Presidio needs the words of a text to find context words ("phone") near a match.
+    A blank spaCy pipeline splits them without a model, but leaves the lemmas empty, and Presidio
+    compares context words with the lemmas; the lower-case word stands in for them."""
+    import spacy
+    from presidio_analyzer.nlp_engine import SpacyNlpEngine
+    from spacy.language import Language
+    from spacy.tokens import Doc
+
+    @Language.component("lower_case_lemmas")
+    def lower_case_lemmas(doc: Doc) -> Doc:
+        for token in doc:
+            token.lemma_ = token.lower_
+        return doc
+
+    class WordEngine(SpacyNlpEngine):
+        def load(self) -> None:
+            pipeline = spacy.blank(language)
+            pipeline.add_pipe("lower_case_lemmas")
+            self.nlp = {language: pipeline}  # type: ignore[assignment]
+
+    engine = WordEngine()
+    engine.load()
+    return engine
+
+
 def _indian_recognizers() -> list[Any]:
     from presidio_analyzer import Pattern, PatternRecognizer
     from presidio_analyzer.predefined_recognizers import InAadhaarRecognizer, InPanRecognizer
@@ -146,6 +204,35 @@ def _indian_recognizers() -> list[Any]:
     return [InPanRecognizer(), InAadhaarRecognizer(), upi, ifsc]
 
 
+def _parts(text: str) -> list[list[str]]:
+    """The pieces analysed on their own: the cells of each table row, or the whole text."""
+    lines = text.split("\n")
+    if "|" not in text or not any(_TABLE_ROW.match(line) for line in lines):
+        return [[text]]
+    return [line.split("|") if _TABLE_ROW.match(line) else [line] for line in lines]
+
+
+def _name_column(rows: list[list[str]], names: dict[str, list[Span]]) -> dict[str, list[Span]]:
+    """D-0209: a column headed "Name" whose cells are mostly person names is masked whole; a
+    name alone in a cell has no sentence around it and the finder misses some."""
+    table = [r for r in rows if len(r) > 1 and not _TABLE_RULE.match("|".join(r))]
+    for at, header in enumerate(table[:_HEADER_ROWS]):
+        columns = [i for i, cell in enumerate(header) if _NAME_HEADER.match(cell.strip())]
+        if not columns:
+            continue
+        out: dict[str, list[Span]] = {}
+        for i in columns:
+            cells = [r[i] for r in table[at + 1 :] if i < len(r) and may_hold_name(r[i])]
+            if cells and 2 * sum(bool(names.get(c)) for c in cells) >= len(cells):
+                out |= {
+                    c: [(len(c) - len(c.lstrip()), len(c.rstrip()))]
+                    for c in cells
+                    if _NAME.match(c.strip())
+                }
+        return out
+    return {}
+
+
 @dataclass(frozen=True)
 class RedactedTexts:
     texts: list[str]
@@ -158,11 +245,17 @@ class TextRedactor(Protocol):
 
 
 class PresidioTextRedactor:
-    """Engines (spaCy model, ~0.5 GiB) load once per process (`warm_up` at start); analysis
+    """Engines (name model, ~1.4 GB) load once per process (`warm_up` at start); analysis
     runs in a thread so the event loop stays free."""
 
-    def __init__(self, language: str = "en", allow_terms: Sequence[str] = ()) -> None:
+    def __init__(
+        self,
+        names: NameFinder,
+        allow_terms: Sequence[str] = (),
+        language: str = "en",
+    ) -> None:
         self._language = language
+        self._names = names
         terms = [re.escape(t.strip()) for t in allow_terms if t.strip()]
         # Whole words only: "Meridora" never shields a name that merely contains it.
         self._allow = re.compile(rf"\b(?:{'|'.join(terms)})\b", re.I) if terms else None
@@ -176,20 +269,14 @@ class PresidioTextRedactor:
         with self._lock:
             if self._engines is None:
                 from presidio_analyzer import AnalyzerEngine
-                from presidio_analyzer.nlp_engine import NlpEngineProvider
                 from presidio_anonymizer import AnonymizerEngine
 
-                nlp = NlpEngineProvider(
-                    nlp_configuration={
-                        "nlp_engine_name": "spacy",
-                        "models": [{"lang_code": self._language, "model_name": SPACY_MODEL}],
-                    }
-                ).create_engine()
+                nlp = _word_engine(self._language)
                 analyzer = AnalyzerEngine(nlp_engine=nlp, supported_languages=[self._language])
                 for rec in _indian_recognizers():
                     analyzer.registry.add_recognizer(rec)
                 self._entities = sorted(
-                    set(analyzer.get_supported_entities(self._language)) - KEPT_TYPES
+                    set(analyzer.get_supported_entities(self._language)) - KEPT_TYPES - {"PERSON"}
                 )
                 self._engines = (analyzer, AnonymizerEngine())  # type: ignore[no-untyped-call]
             return self._engines
@@ -197,30 +284,53 @@ class PresidioTextRedactor:
     async def warm_up(self) -> None:
         """Load the model before the first call, not inside it."""
         await asyncio.to_thread(self._get)
+        await asyncio.to_thread(self._names.warm_up)
 
-    def _redact_one(self, text: str, found: set[str], common: frozenset[str]) -> str:
-        if "|" in text and any(_TABLE_ROW.match(line) for line in text.split("\n")):
-            return "\n".join(self._redact_line(line, found, common) for line in text.split("\n"))
-        return self._redact_span(text, found, common)
+    def _find_names(self, texts: set[str]) -> dict[str, list[Span]]:
+        """All parts of the document in one call, so the finder can batch them."""
+        parts = {p for t in texts for row in _parts(t) for p in row if may_hold_name(p)}
+        # Table cells are padded with spaces, which cost the model more than the name itself.
+        asked = sorted({p.strip() for p in parts})
+        found = dict(zip(asked, self._names.find(asked), strict=True)) if asked else {}
+        return {
+            p: [(a + pad, b + pad) for a, b in found[p.strip()]]
+            for p in parts
+            for pad in [len(p) - len(p.lstrip())]
+        }
 
-    def _redact_line(self, line: str, found: set[str], common: frozenset[str]) -> str:
-        if not _TABLE_ROW.match(line):
-            return self._redact_span(line, found, common)
+    def _redact_one(
+        self, text: str, found: set[str], common: frozenset[str], names: dict[str, list[Span]]
+    ) -> str:
+        rows = _parts(text)
+        names = names | _name_column(rows, names)
+        # Large tables repeat their cells; each is analysed once.
+        cells = {
+            p: self._redact_span(p, found, common, names.get(p, []))
+            for p in dict.fromkeys(p for row in rows for p in row)
+        }
         # Cells alone: the pipes and the row shape are never part of a match.
-        return "|".join(self._redact_span(cell, found, common) for cell in line.split("|"))
+        return "\n".join("|".join(cells[p] for p in row) for row in rows)
 
-    def _redact_span(self, text: str, found: set[str], common: frozenset[str]) -> str:
+    def _redact_span(
+        self, text: str, found: set[str], common: frozenset[str], names: Sequence[Span]
+    ) -> str:
         if not text.strip():
             return text
+        from presidio_analyzer import RecognizerResult
+
         analyzer, anonymizer = self._get()
+        people = [RecognizerResult("PERSON", start, end, 1.0) for start, end in names]
         results = [
             r
-            for r in analyzer.analyze(
-                text=text,
-                language=self._language,
-                entities=self._entities,
-                score_threshold=MIN_SCORE,
-            )
+            for r in [
+                *analyzer.analyze(
+                    text=text,
+                    language=self._language,
+                    entities=self._entities,
+                    score_threshold=MIN_SCORE,
+                ),
+                *people,
+            ]
             if _keep(r.entity_type, text, r.start, r.end, self._allow, common)
         ]
         if not results:
@@ -229,7 +339,7 @@ class PresidioTextRedactor:
         out: str = anonymizer.anonymize(text=text, analyzer_results=results).text
         return out
 
-    def _redact_sync(self, texts: list[str]) -> RedactedTexts:
+    def _redact_sync(self, texts: list[str], names: dict[str, list[Span]]) -> RedactedTexts:
         found: set[str] = set()
         cache: dict[str, str] = {}
         common = frozenset(w for t in set(texts) for w in _LOWER_WORD.findall(_ADDRESS.sub(" ", t)))
@@ -237,7 +347,7 @@ class PresidioTextRedactor:
         for t in texts:
             # Repeated strings (e.g. section headings) are analysed once.
             if t not in cache:
-                cache[t] = self._redact_one(t, found, common)
+                cache[t] = self._redact_one(t, found, common, names)
             out.append(cache[t])
         return RedactedTexts(texts=out, entities=sorted(found))
 
@@ -245,7 +355,9 @@ class PresidioTextRedactor:
         items = list(texts)
 
         def run() -> RedactedTexts:
+            # Outside the lock: a long prompt must not hold up another user's short question.
+            names = self._find_names(set(items))
             with self._run_lock:
-                return self._redact_sync(items)
+                return self._redact_sync(items, names)
 
         return await asyncio.to_thread(run)

@@ -1283,14 +1283,6 @@ wheels = [
 ]
 
 [[package]]
-name = "en-core-web-sm"
-version = "3.8.0"
-source = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
-wheels = [
-    { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl", hash = "sha256:1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85" },
-]
-
-[[package]]
 name = "enterprise-rag"
 version = "0.1.0"
 source = { virtual = "." }
@@ -1303,7 +1295,6 @@ dependencies = [
     { name = "cryptography" },
     { name = "docling", extra = ["rapidocr"] },
     { name = "email-validator" },
-    { name = "en-core-web-sm" },
     { name = "fastapi" },
     { name = "fastembed" },
     { name = "google-api-python-client" },
@@ -1328,6 +1319,7 @@ dependencies = [
     { name = "python-multipart" },
     { name = "qdrant-client" },
     { name = "redis" },
+    { name = "spacy" },
     { name = "sqlalchemy", extra = ["asyncio"] },
     { name = "tiktoken" },
     { name = "tokenizers" },
@@ -1357,7 +1349,6 @@ requires-dist = [
     { name = "cryptography", specifier = ">=50.0.0" },
     { name = "docling", extras = ["rapidocr"], specifier = ">=2.156.0" },
     { name = "email-validator", specifier = ">=2.2" },
-    { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
     { name = "fastapi", specifier = ">=0.165.0" },
     { name = "fastembed", specifier = ">=0.9.1" },
     { name = "google-api-python-client", specifier = ">=2.203.0" },
@@ -1382,6 +1373,7 @@ requires-dist = [
     { name = "python-multipart", specifier = ">=0.0.20" },
     { name = "qdrant-client", specifier = ">=1.20.0" },
     { name = "redis", specifier = ">=8.2.0" },
+    { name = "spacy", specifier = ">=3.8" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.0" },
     { name = "tiktoken", specifier = ">=0.14.0" },
     { name = "tokenizers", specifier = ">=0.23.3" },

@@ -11,7 +11,7 @@ dependencies = [
     "cryptography>=50.0.0",
     "docling[rapidocr]>=2.156.0",
     "email-validator>=2.2",
-    "en-core-web-sm",
+    "spacy>=3.8",
     "fastapi>=0.165.0",
     "fastembed>=0.9.1",
     "google-api-python-client>=2.203.0",
@@ -46,8 +46,6 @@ dependencies = [
 ]
 
 [tool.uv.sources]
-# spaCy model for Presidio (D-0043, D-0052); not on PyPI.
-en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }
 # CPU-only PyTorch on Linux (Docker) to avoid CUDA wheels (D-0043).
 torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
 torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]

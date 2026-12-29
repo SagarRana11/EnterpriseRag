@@ -20,6 +20,7 @@ from app.core.ai.vision import OllamaVisionDescriber
 from app.core.config import Settings
 from app.core.db import create_engine
 from app.core.guardrails.injection import INJECTION_MODEL
+from app.core.guardrails.names import OnnxNameFinder
 from app.core.guardrails.onnx_text import OnnxTextClassifier
 from app.core.guardrails.pii import PresidioTextRedactor
 from app.core.guardrails.risk import ContextualRiskAssessor
@@ -88,7 +89,11 @@ async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["describer"] = OllamaVisionDescriber(settings) if settings.vision_enabled else None
     model = OnnxTextClassifier(INJECTION_MODEL, subfolder="onnx")
     await asyncio.to_thread(model.warm_up)  # model loads once per worker (NFR-GRD-04)
-    text_redactor = PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
+    # D-0210: one name model per worker, shared with the graph and evaluation wiring.
+    ctx["name_finder"] = names = OnnxNameFinder()
+    text_redactor = PresidioTextRedactor(
+        allow_terms=settings.pii_allow_terms.split(","), names=names
+    )
     ctx["risk_llm"] = llm = build_llm(settings)
     # Spec 015 (D-0142): rules and ProtectAI find candidates, the LLM judges the uncertain
     # band; a remote LLM gets PII-redacted excerpts only (BR-INJ-01).

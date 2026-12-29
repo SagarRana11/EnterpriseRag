@@ -20,8 +20,8 @@ class PiiRedactor(Protocol):
 
 
 class PresidioRedactor:
-    def __init__(self, text_redactor: TextRedactor | None = None) -> None:
-        self._text = text_redactor or PresidioTextRedactor()
+    def __init__(self, text_redactor: TextRedactor) -> None:
+        self._text = text_redactor
 
     async def warm_up(self) -> None:
         if isinstance(self._text, PresidioTextRedactor):

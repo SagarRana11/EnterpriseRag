@@ -1,14 +1,16 @@
-"""FR-ING-11, AC-ING-08: Presidio redaction with the real spaCy model (no network)."""
+"""FR-ING-11, AC-ING-08: Presidio redaction with a listed-names finder (D-0212)."""
 
 from typing import Literal
 
 import pytest
 
+from app.core.guardrails.pii import KEPT_TYPES, PresidioTextRedactor
 from app.modules.ingestion.redaction import PresidioRedactor
 from app.modules.ingestion.schemas import ParsedDocument, ParsedElement
 from tests.unit.auth_fakes import sync
+from tests.unit.name_fakes import ListedNames
 
-REDACTOR = PresidioRedactor()
+REDACTOR = PresidioRedactor(PresidioTextRedactor(ListedNames("John Smith")))
 
 
 def _doc(*texts: str, section: list[str] | None = None) -> ParsedDocument:
@@ -63,10 +65,7 @@ def test_fr_ing_11_kinds_and_pages_kept(kind: Literal["heading", "table"]) -> No
     assert "jane@example.org" not in e.text
 
 
-def test_d_0052_uses_small_model_and_keeps_uuid_mac() -> None:
-    from app.core.guardrails.pii import KEPT_TYPES, SPACY_MODEL
-
-    assert SPACY_MODEL == "en_core_web_sm"
+def test_d_0052_keeps_uuid_mac() -> None:
     assert {
         "UUID",
         "MAC_ADDRESS",

@@ -4,8 +4,27 @@ import pytest
 
 from app.core.guardrails.pii import PresidioTextRedactor
 from tests.unit.auth_fakes import sync
+from tests.unit.name_fakes import ListedNames
 
-REDACTOR = PresidioTextRedactor()
+# People, and the terms a name model once took for people (D-0138 to D-0201): the rules decide.
+NAMES = ListedNames(
+    "John Smith",
+    "Priya Sharma",
+    "Meridora Financial",
+    "the Meridora Wallet",
+    "Legal Heirs",
+    "C. Overdrafts",
+    "KYC Number",
+    "Ageas Retail",
+    "Skipton Building",
+    "Annex I-C",
+    "RSK-003",
+    "Delhi NCR",
+    "Tamil Nadu",
+    "Navi Mumbai",
+    "West Bengal",
+)
+REDACTOR = PresidioTextRedactor(NAMES)
 
 
 @sync
@@ -85,7 +104,7 @@ async def test_fr_ck2_04_product_after_article_is_not_a_person() -> None:
 
 @sync
 async def test_fr_ck2_04_allow_terms_never_redacted_but_names_still_are() -> None:
-    redactor = PresidioTextRedactor(allow_terms=["Meridora", " "])
+    redactor = PresidioTextRedactor(NAMES, allow_terms=["Meridora", " "])
     text = "Issued by Meridora Financial. Contact Priya Sharma for questions."
     out = await redactor.redact_texts([text])
     assert "Meridora Financial" in out.texts[0]
@@ -94,7 +113,7 @@ async def test_fr_ck2_04_allow_terms_never_redacted_but_names_still_are() -> Non
 
 @sync
 async def test_fr_ck2_04_allow_terms_match_whole_words_only() -> None:
-    redactor = PresidioTextRedactor(allow_terms=["Pri", "Sharm"])
+    redactor = PresidioTextRedactor(NAMES, allow_terms=["Pri", "Sharm"])
     out = await redactor.redact_texts(["Contact Priya Sharma for questions."])
     assert "Priya Sharma" not in out.texts[0]
 
@@ -102,7 +121,7 @@ async def test_fr_ck2_04_allow_terms_match_whole_words_only() -> None:
 # D-0188: false matches found in published bank documents (docs/retail-banking-real).
 @pytest.mark.parametrize(
     "text",
-    [
+    PUBLISHED := [
         "Prevention of Money Laundering by the Government",
         "3.2.1.1 Simplified procedure for settlement",
         "Bank@Post is offered at 1,900 post offices",
@@ -161,3 +180,24 @@ async def test_d_0188_addresses_do_not_make_a_name_a_common_word() -> None:
         "https://x.in/priya-sharma",
     ]
     assert "Priya Sharma" not in (await REDACTOR.redact_texts(texts)).texts[0]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Delhi NCR (0.99)",
+        "| Grade | Delhi NCR (0.99) - Min | Tamil Nadu |",
+        "Navi Mumbai (0.99)",
+        "West Bengal (0.99)",
+    ],
+)
+@sync
+async def test_d_0201_place_names_are_kept(text: str) -> None:
+    out = await REDACTOR.redact_texts([text])
+    assert out.texts == [text]
+
+
+@sync
+async def test_d_0201_a_name_next_to_a_place_is_still_redacted() -> None:
+    out = await REDACTOR.redact_texts(["Contact Priya Sharma in Delhi NCR."])
+    assert "Priya Sharma" not in out.texts[0]

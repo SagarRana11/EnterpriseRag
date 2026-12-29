@@ -24,7 +24,8 @@ ENV HF_HUB_CACHE=/opt/hf-models
 RUN python -c "\
 from huggingface_hub import snapshot_download as d; \
 d('protectai/deberta-v3-base-prompt-injection-v2', allow_patterns=['onnx/*.json','onnx/*.model','onnx/model.onnx']); \
-d('protectai/unbiased-toxic-roberta-onnx', allow_patterns=['*.json','*.model','model.onnx'])" \
+d('protectai/unbiased-toxic-roberta-onnx', allow_patterns=['*.json','*.model','model.onnx']); \
+d('Jean-Baptiste/roberta-large-ner-english', revision='8f3abc1ef81ffbbb0e80568d4fed1dd10d459548', allow_patterns=['config.json','vocab.json','merges.txt','model.onnx'])" \
  && chmod -R a+rX /opt/hf-models
 ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models HF_HUB_OFFLINE=1 HF_HOME=/tmp/hf
 

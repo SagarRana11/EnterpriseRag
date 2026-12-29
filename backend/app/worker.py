@@ -92,7 +92,10 @@ def _graph_startup(ctx: dict[str, Any], settings: Settings) -> None:
         llm
         if settings.llm_provider == "local"
         else RedactingLLM(
-            llm, PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
+            llm,
+            PresidioTextRedactor(
+                allow_terms=settings.pii_allow_terms.split(","), names=ctx["name_finder"]
+            ),
         )
     )
     ctx["chunk_reader"] = ChunkReader(ctx["db_engine"], ctx["chunk_store"])
@@ -103,7 +106,9 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
     """Spec 017 (MD-5): the same search and agent wiring as main.py, so offline runs measure
     the real pipeline. D-0157: without the guardrails service (NeMo and ONNX rails stay in the
     API process; spec 012 measures them)."""
-    redactor = PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
+    redactor = PresidioTextRedactor(
+        allow_terms=settings.pii_allow_terms.split(","), names=ctx["name_finder"]
+    )
     reranker = CohereReranker(settings)
     search = SearchService(
         embedder=OpenAIEmbedder(settings),

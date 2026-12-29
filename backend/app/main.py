@@ -16,6 +16,7 @@ from app.core.ai.sparse import FastEmbedBm25
 from app.core.config import load_settings
 from app.core.db import create_engine
 from app.core.guardrails.injection import OnnxInjectionClassifier
+from app.core.guardrails.names import OnnxNameFinder
 from app.core.guardrails.nemo import NemoTopicRail
 from app.core.guardrails.pii import PresidioTextRedactor
 from app.core.guardrails.toxicity import OnnxToxicityChecker
@@ -116,7 +117,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     store = open_store(settings)
     app.state.chunk_store = store  # FR-CHK-16 chunk list
     reranker = CohereReranker(settings)
-    redactor = PresidioTextRedactor(allow_terms=settings.pii_allow_terms.split(","))
+    redactor = PresidioTextRedactor(
+        allow_terms=settings.pii_allow_terms.split(","), names=OnnxNameFinder()
+    )
     app.state.search_service = SearchService(
         embedder=OpenAIEmbedder(settings),
         sparse=FastEmbedBm25(),
@@ -240,7 +243,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         except Exception:
             # BR-GRD-01: the topic rail fails open, so the API still serves without it.
             logger.exception("topic rail warm-up failed; topic checks pass until it loads")
-    # Load the spaCy model in the background so startup stays fast and the first search does
+    # Load the name model in the background so startup stays fast and the first search does
     # not pay for it (FR-RET-11, NFR-RET-01).
     warm = asyncio.create_task(redactor.warm_up())
     warm.add_done_callback(_log_warm_up_failure)

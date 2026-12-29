@@ -98,6 +98,7 @@ def test_ac_inj_06_suspicious_event_listed_and_admin_quarantine(client: TestClie
     from sqlalchemy import text
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    from app.core.guardrails.names import OnnxNameFinder
     from app.core.guardrails.pii import PresidioTextRedactor
     from app.modules.guardrails.service import DocumentRiskEvents
 
@@ -125,7 +126,7 @@ def test_ac_inj_06_suspicious_event_listed_and_admin_quarantine(client: TestClie
             )
 
     portal.call(mark_ready)
-    events = DocumentRiskEvents(async_sessionmaker(engine), PresidioTextRedactor())
+    events = DocumentRiskEvents(async_sessionmaker(engine), PresidioTextRedactor(OnnxNameFinder()))
     portal.call(
         events.record,
         tenant,
