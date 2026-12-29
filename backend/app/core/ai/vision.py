@@ -2,11 +2,14 @@
 over the OpenAI-compatible chat API (Ollama, Qwen2.5-VL, D-0087). Failures surface as
 `VisionUnavailable` with a safe message; the pipeline degrades (FR-FIG-05)."""
 
+import asyncio
 import base64
+import io
+import math
 import re
 from typing import Any, Protocol
 
-from openai import AsyncOpenAI, OpenAIError
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, OpenAIError
 
 from app.core.config import Settings
 
@@ -35,6 +38,14 @@ CONTEXT_PROMPT = (
     "(describe only the figure, do not repeat this text):\n"
 )
 
+# FR-FIG-25: the figure prompt made the model invent meanings ("VP = Variable Price").
+FORMULA_PROMPT = (
+    "Copy the formula in this image as one line of plain text. Use the exact symbols, letters "
+    "and numbers in the image. Write a fraction as (a)/(b), a subscript with an underscore like "
+    "x_max and a power with ^. Copy every number digit by digit and keep its commas where they "
+    "are. Reply with the formula only: no explanation, no LaTeX, no code block."
+)
+
 
 _MERMAID_BLOCK = re.compile(r"```mermaid\b.*?(?:```|\Z)", re.DOTALL)
 # Mermaid flowchart edges with a direction: -->, ==>, -.->, and labelled forms.
@@ -53,13 +64,60 @@ def clean_description(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", _MERMAID_BLOCK.sub(keep, text)).strip()
 
 
+_FENCE = re.compile(r"```\w*")
+
+
+def clean_formula(text: str) -> str:
+    """FR-FIG-25: one line, without the code fence the model sometimes adds."""
+    return " ".join(_FENCE.sub(" ", text).split())
+
+
 class VisionUnavailable(RuntimeError):
-    def __init__(self) -> None:
+    """`reason` is a fixed word for the log (FR-FIG-24), never text from the service."""
+
+    def __init__(self, reason: str = "unavailable") -> None:
         super().__init__(SAFE_VISION_ERROR)
+        self.reason = reason
+
+
+def _reason(exc: OpenAIError) -> str:
+    if isinstance(exc, APITimeoutError):  # a subclass of APIConnectionError
+        return "timeout"
+    if isinstance(exc, APIConnectionError):
+        return "connection"
+    if isinstance(exc, APIStatusError):
+        if exc.status_code == 400 and "context size" in str(exc):
+            return "too_large"
+        return f"http_{exc.status_code}"
+    return "unavailable"
+
+
+def fit_image(png: bytes, max_pixels: int) -> bytes:
+    """FR-FIG-23: shrink a picture to at most `max_pixels`, keeping its shape. The model spends
+    about one token per 784 pixels, so a large picture alone can fill its context. A picture
+    that is small enough, or that Pillow cannot read, is returned as it is."""
+    from PIL import Image  # comes with Docling; only the worker needs it
+
+    try:
+        with Image.open(io.BytesIO(png)) as image:
+            width, height = image.size
+            if width * height <= max_pixels:
+                return png
+            scale = math.sqrt(max_pixels / (width * height))
+            size = (max(1, int(width * scale)), max(1, int(height * scale)))
+            # Palette pictures cannot be resampled smoothly.
+            source = image if image.mode in ("RGB", "RGBA", "L") else image.convert("RGBA")
+            out = io.BytesIO()
+            source.resize(size, Image.Resampling.LANCZOS).save(out, format="PNG")
+            return out.getvalue()
+    except OSError:
+        return png
 
 
 class PictureDescriber(Protocol):
     async def describe(self, image_png: bytes, context: str | None = None) -> str: ...
+
+    async def read_formula(self, image_png: bytes) -> str: ...
 
 
 class OllamaVisionDescriber:
@@ -74,6 +132,7 @@ class OllamaVisionDescriber:
         )
         self._model = settings.vision_model
         self._max_tokens = settings.vision_max_tokens
+        self._max_pixels = settings.vision_max_pixels
 
     @property
     def model(self) -> str:
@@ -81,7 +140,21 @@ class OllamaVisionDescriber:
 
     async def describe(self, image_png: bytes, context: str | None = None) -> str:
         prompt = PROMPT + (CONTEXT_PROMPT + context if context else "")
-        url = "data:image/png;base64," + base64.b64encode(image_png).decode()
+        return self._not_empty(clean_description(await self._ask(prompt, image_png)))
+
+    async def read_formula(self, image_png: bytes) -> str:
+        return self._not_empty(clean_formula(await self._ask(FORMULA_PROMPT, image_png)))
+
+    @staticmethod
+    def _not_empty(text: str) -> str:
+        if not text:
+            raise VisionUnavailable("empty_answer")
+        return text
+
+    async def _ask(self, prompt: str, image_png: bytes) -> str:
+        # Off the event loop: resizing takes a noticeable moment for a large picture.
+        image = await asyncio.to_thread(fit_image, image_png, self._max_pixels)
+        url = "data:image/png;base64," + base64.b64encode(image).decode()
         try:
             resp = await self._client.chat.completions.create(
                 model=self._model,
@@ -97,13 +170,9 @@ class OllamaVisionDescriber:
                     }
                 ],
             )
-        except OpenAIError:
-            raise VisionUnavailable from None
-        raw = (resp.choices[0].message.content or "") if resp.choices else ""
-        text = clean_description(raw)
-        if not text:
-            raise VisionUnavailable
-        return text
+        except OpenAIError as exc:
+            raise VisionUnavailable(_reason(exc)) from None
+        return (resp.choices[0].message.content or "") if resp.choices else ""
 
     async def aclose(self) -> None:
         await self._client.close()

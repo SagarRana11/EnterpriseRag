@@ -42,6 +42,9 @@ class FakeDescriber:
             raise VisionUnavailable
         return f"{self.text} #{n}"
 
+    async def read_formula(self, image_png: bytes) -> str:
+        return await self.describe(image_png)
+
 
 class FakeLLM:
     """Scripted chat LLM (C-TST-4). `replies` are consumed in order by `complete`/`stream`;

@@ -102,6 +102,7 @@ x-app-env: &app-env
   VISION_MAX_PICTURES: ${VISION_MAX_PICTURES:-30}
   VISION_MAX_TOKENS: ${VISION_MAX_TOKENS:-512}
   VISION_CONCURRENCY: ${VISION_CONCURRENCY:-2}
+  VISION_MAX_PIXELS: ${VISION_MAX_PIXELS:-1200000}
   VISION_MIN_AREA: ${VISION_MIN_AREA:-0.05}
   VISION_MIN_WIDTH: ${VISION_MIN_WIDTH:-0.4}
   VISION_CONTEXT_WORDS: ${VISION_CONTEXT_WORDS:-80}
@@ -152,7 +153,7 @@ services:
   #     interval: 10s
   #     timeout: 5s
   #     retries: 12
-  #   # Spec 005 task 007: Presidio + spaCy sm + FastEmbed bm25 in the API, ~467 MiB peak alone.
+  #   # Spec 005 task 007: Presidio + spaCy sm (removed, D-0212) + FastEmbed bm25 in the API, ~467 MiB peak alone.
   #   mem_limit: 1g
 
   # worker:
@@ -172,7 +173,7 @@ services:
   #     timeout: 10s
   #     retries: 5
   #     start_period: 15s
-  #   # Docling + RapidOCR + Presidio/spaCy sm: measured peak 1.89 GiB on small fixtures
+  #   # Docling + RapidOCR + Presidio/spaCy sm (removed, D-0212): measured peak 1.89 GiB on small fixtures
   #   # (TD-0023); 4g fits one parse and one index job at once (D-0175, supersedes D-0112);
   #   # not measured with a graph job beside them (D-0183).
   #   # Raise it with WORKER_PARSE_JOBS.

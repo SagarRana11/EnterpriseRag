@@ -194,6 +194,9 @@ class Settings(BaseSettings):
     # OLLAMA_NUM_PARALLEL; on an M1 more than 2 mostly shares the GPU).
     vision_max_tokens: int = Field(default=512, gt=0)
     vision_concurrency: int = Field(default=2, ge=1, le=8)
+    # FR-FIG-23: larger pictures are shrunk to this many pixels; at about 784 pixels per token,
+    # 1.2 million leave room for the prompt and the answer in Ollama's default 4096 tokens.
+    vision_max_pixels: int = Field(default=1_200_000, ge=100_000)
     # FR-FIG-02: pictures below this share of the page area (logos, icons) are skipped.
     vision_min_area: float = Field(default=0.05, ge=0, le=1)
     vision_min_width: float = Field(default=0.4, ge=0, le=1)  # FR-FIG-11
