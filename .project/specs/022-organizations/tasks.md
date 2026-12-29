@@ -1,0 +1,108 @@
+# Tasks: Organizations (ORG)
+
+Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
+
+- [ ] Organizations/db-roles/001 Database roles and sessions that name their organization
+  - Covers: FR-ORG-18
+  - Depends on: -
+  - Batch: B1
+  - Seams: `org_session` and `system_session` on real Postgres; the start-up check
+  - Output: core/{db,config}.py, scripts/db-roles.sh, Makefile, docker-compose.yml, .env.example, tests. The start-up check only warns until 005.
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/row-security/002 `tenant_id` on child tables, policies and catalog test
+  - Covers: FR-ORG-19, AC-ORG-12
+  - Depends on: Organizations/db-roles/001
+  - Batch: B1
+  - Seams: migrations up and down on a database with data; queries as `rag_app` and `rag_system`
+  - Output: two Alembic migrations, tables and evaluation models and repositories, catalog test
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/api-sessions/003 API requests run in their organization's session
+  - Covers: FR-ORG-21
+  - Depends on: Organizations/row-security/002
+  - Batch: B1
+  - Seams: HTTP routes of every module, run as `rag_app`; the Drive callback
+  - Output: session dependencies and session factories in all modules, main.py, evidence.py, `tenant_id` on the ingest job, rule in scripts/check-boundaries.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/worker-sessions/004 Jobs and sweeps work for every organization
+  - Covers: FR-ORG-20, AC-ORG-15
+  - Depends on: Organizations/api-sessions/003
+  - Batch: B2
+  - Seams: each job and sweep function, run as `rag_app` with two organizations, one suspended (row set by the test)
+  - Output: jobs and sweeps in ingestion, chunking, tables, graphrag, evaluation, conversation and access; `auth.service.active_organizations`; `tenants.state` column; worker.py; online score gauges in main.py; TD-0077 resolved; tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/isolation-switch/005 Run as the restricted role and prove isolation
+  - Covers: AC-ORG-13, AC-ORG-14, AC-ORG-20
+  - Depends on: Organizations/worker-sessions/004
+  - Batch: B2
+  - Seams: the running API and worker with two organizations; the backup and restore drill
+  - Output: default connection settings, start-up check refuses, scripts/{restore.sh,isolated-tests.py}, CI workflow, two-organization fixture and leak tests for Postgres, Qdrant, Neo4j, MinIO and Redis, docs/getting-started.md
+  - Verify: make verify && make verify-integration; the restore drill
+  - Evidence:
+- [ ] Organizations/lifecycle/006 Organization states, platform flag and login by email
+  - Covers: FR-ORG-01, FR-ORG-10, FR-ORG-11, FR-ORG-12, NFR-ORG-03, BR-ORG-01, BR-ORG-02, BR-ORG-07, BR-ORG-09, AC-ORG-02, AC-ORG-05, AC-ORG-06, AC-ORG-11
+  - Depends on: Organizations/isolation-switch/005
+  - Batch: B3
+  - Seams: state transitions (unit); `/auth/login`, `/auth/me`, `/internal/jobs/*`, `/documents/migrate-legacy-chunks`; the migration on a database with data
+  - Output: auth/{models,repository,service,api,schemas}.py, migration, main.py, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/email/007 Email port, SMTP adapter and email queue
+  - Covers: FR-ORG-16, FR-ORG-17, NFR-ORG-04, AC-ORG-17
+  - Depends on: Organizations/lifecycle/006
+  - Batch: B3
+  - Seams: email port (fake and SMTP pass one contract suite, on Mailpit); the email job
+  - Output: core/email.py, auth email job and texts, `email_tokens` table, worker.py queue, Mailpit in docker-compose.yml, settings, tests
+  - Verify: make verify && make verify-integration && make check-compose
+  - Evidence:
+- [ ] Organizations/signup/008 Sign-up, confirmation, resend and cleanup
+  - Covers: FR-ORG-02, FR-ORG-03, FR-ORG-04, FR-ORG-05, BR-ORG-03, BR-ORG-04, BR-ORG-05, BR-ORG-08, AC-ORG-08, AC-ORG-18
+  - Depends on: Organizations/email/007
+  - Batch: B3
+  - Seams: public auth routes; the cleanup job on real Postgres
+  - Output: auth/{service,api,schemas,jobs}.py, main.py public route list, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/approval/009 Approve, reject, suspend and reactivate
+  - Covers: FR-ORG-06, FR-ORG-07, FR-ORG-08, FR-ORG-09, AC-ORG-03, AC-ORG-04
+  - Depends on: Organizations/signup/008
+  - Batch: B4
+  - Seams: `/platform/organizations` routes; `AccessService` system departments
+  - Output: auth platform router and service, access/service.py seed split, main.py wiring, security events, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/invites/010 Email invites replace temporary passwords
+  - Covers: FR-ORG-13, FR-ORG-14, BR-ORG-06, AC-ORG-09
+  - Depends on: Organizations/approval/009
+  - Batch: B4
+  - Seams: `/admin/invites` and `/auth/accept-invite`
+  - Output: auth/{models,repository,service,api,schemas}.py, migration, tests; `POST /admin/users` removed
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/password-reset/011 Password reset by email
+  - Covers: FR-ORG-15, AC-ORG-07, AC-ORG-10
+  - Depends on: Organizations/invites/010
+  - Batch: B4
+  - Seams: `/auth/forgot-password` and `/auth/reset-password`; answers of all three anonymous email routes
+  - Output: auth/{service,api,schemas}.py incl. the admin reset route, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/proxy-limits/012 Limits by real client address and by email address
+  - Covers: FR-ORG-22, AC-ORG-16
+  - Depends on: Organizations/password-reset/011
+  - Batch: B5
+  - Seams: public auth routes behind a trusted and an untrusted peer
+  - Output: core client address helper, auth limits, settings, TD-0022 resolved and the backend part of TD-0030, tests
+  - Verify: make verify && make verify-integration
+  - Evidence:
+- [ ] Organizations/end-to-end/013 Full journey, measurements and documents
+  - Covers: NFR-ORG-01, NFR-ORG-02, NFR-ORG-05, AC-ORG-01, AC-ORG-19
+  - Depends on: Organizations/proxy-limits/012
+  - Batch: B5
+  - Seams: the running stack from sign-up to a chat answer, email read from Mailpit
+  - Output: end-to-end test, measurement results, architecture.md, overview.md, glossary.md, docs/getting-started.md, frontend-sync run
+  - Verify: make verify && make verify-integration
+  - Evidence:
