@@ -87,6 +87,7 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
     assert [c.name for c in worker.WorkerSettings.cron_jobs] == [
         "cron:sweep",
         "cron:gdrive_poll",
+        "cron:lost_runs_job",  # FR-EVL-24
         "cron:online_sweep_job",  # FR-EVL-14
         "cron:retention_job",  # FR-OPS-01
     ]

@@ -76,6 +76,13 @@ class FakeEvalRepo:
         rows.sort(key=lambda r: r.created_at, reverse=True)
         return [(r, sets[r.golden_set_id]) for r in rows[:limit]]
 
+    async def unfinished_runs(self, before: datetime) -> list[EvalRun]:
+        return [
+            r
+            for r in self.runs_by_id.values()
+            if r.status in ("pending", "running") and r.created_at < before
+        ]
+
     async def results(self, run_id: uuid.UUID) -> list[EvalResult]:
         return list(self.run_results.get(run_id, []))
 

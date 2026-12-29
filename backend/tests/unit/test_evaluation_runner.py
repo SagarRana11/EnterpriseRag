@@ -4,10 +4,12 @@ runner orchestration, lifecycle, summary, resume, and the run routes."""
 import asyncio
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from arq import Retry
+from arq.jobs import JobStatus
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -422,3 +424,55 @@ async def test_ac_evl_06_item_failure_keeps_answered_checkpoints() -> None:
         await execute_run(repo, run, agent, Judge(ConstJudge(), 5))
     assert len(agent.turns) == 11  # no item starts after the failure
     assert len(await repo.results(run.id)) == 10 and repo.commits >= 10
+
+
+@pytest.mark.parametrize(
+    ("age", "in_queue", "resumed", "status"),
+    [
+        (timedelta(hours=2), False, True, RunStatus.RUNNING),
+        (timedelta(days=6), False, False, RunStatus.FAILED),
+        (timedelta(days=6), True, False, RunStatus.RUNNING),  # its job still waits or works
+        (timedelta(minutes=1), False, False, RunStatus.RUNNING),  # may not be queued yet
+    ],
+)
+@sync
+async def test_ac_evl_15_run_without_a_job_resumes_or_fails(
+    monkeypatch: pytest.MonkeyPatch, age: timedelta, in_queue: bool, resumed: bool, status: str
+) -> None:
+    repo, queue, now = FakeEvalRepo(), FakeQueue(), datetime.now(UTC)
+    run, _ = await _setup(repo)
+    run.status, run.created_at = RunStatus.RUNNING, now - age
+
+    class FakeJob:
+        def __init__(self, job_id: str, redis: Any) -> None:
+            assert (job_id, redis) == (jobs.run_job_id(run.id), queue)
+
+        async def status(self) -> JobStatus:
+            return JobStatus.in_progress if in_queue else JobStatus.not_found
+
+    monkeypatch.setattr(jobs, "Job", FakeJob)
+    await jobs.recover_lost_runs(repo, queue, now)
+    job = (jobs.RUN_JOB, str(run.id), str(TENANT), jobs.run_job_id(run.id))
+    assert queue.jobs == ([job] if resumed else [])
+    assert run.status == status
+    assert run.error == (jobs.INTERRUPTED if status == RunStatus.FAILED else None)
+
+
+@sync
+async def test_ac_evl_15_run_that_just_finished_is_left_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repo, queue, now = FakeEvalRepo(), FakeQueue(), datetime.now(UTC)
+    run, _ = await _setup(repo)
+    run.status, run.created_at = RunStatus.RUNNING, now - timedelta(days=2)
+
+    class FinishingJob:
+        def __init__(self, *_: Any) -> None: ...
+
+        async def status(self) -> JobStatus:
+            run.status = RunStatus.DONE
+            return JobStatus.not_found
+
+    monkeypatch.setattr(jobs, "Job", FinishingJob)
+    await jobs.recover_lost_runs(repo, queue, now)
+    assert run.status == RunStatus.DONE and queue.jobs == []

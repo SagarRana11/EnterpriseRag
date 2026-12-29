@@ -18,6 +18,7 @@ from app.modules.evaluation.models import (
     OnlineScore,
     SweepMark,
 )
+from app.modules.evaluation.schemas import RunStatus
 
 
 class EvaluationRepository(Protocol):
@@ -32,6 +33,7 @@ class EvaluationRepository(Protocol):
     async def add_run(self, run: EvalRun) -> None: ...
     async def get_run(self, tenant_id: uuid.UUID, run_id: uuid.UUID) -> EvalRun | None: ...
     async def runs(self, tenant_id: uuid.UUID, limit: int) -> list[tuple[EvalRun, GoldenSet]]: ...
+    async def unfinished_runs(self, before: datetime) -> list[EvalRun]: ...
     async def results(self, run_id: uuid.UUID) -> list[EvalResult]: ...
     async def add_result(self, result: EvalResult) -> None: ...
     async def feedback(self, user_id: uuid.UUID, message_id: uuid.UUID) -> Feedback | None: ...
@@ -117,6 +119,19 @@ class SqlEvaluationRepository:
             .limit(limit)
         )
         return [(r, g) for r, g in (await self._s.execute(q)).all()]
+
+    async def unfinished_runs(self, before: datetime) -> list[EvalRun]:
+        """All tenants, for the worker's sweep; always the stored state, never a cached row."""
+        q = (
+            select(EvalRun)
+            .where(
+                EvalRun.status.in_([RunStatus.PENDING, RunStatus.RUNNING]),
+                EvalRun.created_at < before,
+            )
+            .order_by(EvalRun.created_at)
+            .execution_options(populate_existing=True)
+        )
+        return list(await self._s.scalars(q))
 
     async def results(self, run_id: uuid.UUID) -> list[EvalResult]:
         q = select(EvalResult).where(EvalResult.run_id == run_id).order_by(EvalResult.created_at)

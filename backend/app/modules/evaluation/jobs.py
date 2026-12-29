@@ -3,16 +3,18 @@ into `ctx` (MD-5); this file only opens a session and calls the runner."""
 
 import logging
 import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from arq import cron, func
+from arq.jobs import Job, JobStatus
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
 from app.core.jobs import RetryLater, backoff_s, retryable
 from app.modules.chunking.service import department_chunks
 from app.modules.evaluation import service
-from app.modules.evaluation.repository import SqlEvaluationRepository
+from app.modules.evaluation.repository import EvaluationRepository, SqlEvaluationRepository
 from app.modules.evaluation.runner import execute_run
 from app.modules.evaluation.sweep import plan_online_sample, run_online_sample
 from app.modules.evaluation.synth import generate
@@ -24,6 +26,9 @@ SYNTH_JOB = "evaluation.synth"
 RUN_TIMEOUT_S = 4 * 3600  # 59 items x (turn + 2 judge calls) on a local LLM
 RUN_MAX_TRIES = 3  # a killed worker re-runs the job; finished items are skipped (AC-EVL-06)
 RUN_RETRY_BASE_S = 30
+LOST_GRACE = timedelta(minutes=5)  # a new run is stored just before its job is queued
+RESUME_WITHIN = timedelta(hours=24)  # later, answers from another day would mix into one score
+INTERRUPTED = "interrupted"
 
 
 def run_job_id(run_id: uuid.UUID) -> str:
@@ -58,6 +63,36 @@ async def run_eval_job(ctx: dict[str, Any], run_id: str, tenant_id: str) -> None
             # The rollback expired `run`; reload it before the transition (MD-10).
             run = await service.get_run(repo, uuid.UUID(tenant_id), uuid.UUID(run_id))
             await service.fail_run(repo, run, type(exc).__name__)
+
+
+async def recover_lost_runs(repo: EvaluationRepository, queue: Any, now: datetime) -> None:
+    """FR-EVL-24: Arq drops a job that timed out or was cut off too often without calling it
+    again, so its run would stay `running` for ever. Such a run resumes, or fails once it is old."""
+    before = now - LOST_GRACE
+    lost = {
+        run.id
+        for run in await repo.unfinished_runs(before)
+        if await Job(run_job_id(run.id), queue).status() == JobStatus.not_found
+    }
+    if not lost:
+        return
+    # Read again: a job that ended normally in between stored its status before it left the queue.
+    for run in await repo.unfinished_runs(before):
+        if run.id not in lost:
+            continue
+        resume = run.created_at > now - RESUME_WITHIN
+        log.warning("eval_run_lost", extra={"run_id": str(run.id), "resumed": resume})
+        if resume:
+            await queue.enqueue_job(
+                RUN_JOB, str(run.id), str(run.tenant_id), _job_id=run_job_id(run.id)
+            )
+        else:
+            await service.fail_run(repo, run, INTERRUPTED)
+
+
+async def lost_runs_job(ctx: dict[str, Any]) -> None:
+    async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+        await recover_lost_runs(SqlEvaluationRepository(session), ctx["redis"], datetime.now(UTC))
 
 
 async def synth_job(
@@ -104,15 +139,17 @@ async def online_sweep_job(ctx: dict[str, Any]) -> None:
 
 
 def evaluation_cron(settings: Settings) -> list[Any]:
+    lost_runs = cron(lost_runs_job, minute=set(range(7, 60, 10)), unique=True, timeout=60)
     minutes = settings.eval_online_sweep_minutes
     if settings.eval_online_sample_rate <= 0:
-        return []
+        return [lost_runs]
     # Offset 4 from the other sweeps; one run at a time.
     return [
+        lost_runs,
         cron(
             online_sweep_job,
             minute=set(range(4 % minutes, 60, minutes)),
             unique=True,
             timeout=minutes * 60,
-        )
+        ),
     ]
