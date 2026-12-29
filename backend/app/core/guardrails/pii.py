@@ -18,7 +18,7 @@ import asyncio
 import re
 import threading
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Protocol
 
 from app.core.guardrails.names import NAME_WORD, NameFinder, Span, may_hold_name
@@ -234,6 +234,39 @@ def _name_column(rows: list[list[str]], names: dict[str, list[Span]]) -> dict[st
 
 
 @dataclass(frozen=True)
+class Detection:
+    entity: str
+    start: int
+    end: int
+    score: float
+
+
+@dataclass(frozen=True)
+class DetectedTexts:
+    """Per text, its detections in reading order; they never overlap."""
+
+    detections: list[list[Detection]]
+    # Every entity type matched, also one that lost to an overlapping match.
+    entities: list[str]
+
+
+# A name wrapped over two lines is one name.
+_SAME_TAG = re.compile(r" +\n?")
+
+
+def mask(text: str, detections: Sequence[Detection]) -> str:
+    """Each detection becomes `<ENTITY_TYPE>`; neighbours of one type share a tag."""
+    out: list[str] = []
+    end, last = 0, ""
+    for d in detections:
+        gap = text[end : d.start]
+        if not (d.entity == last and _SAME_TAG.fullmatch(gap)):
+            out += [gap, f"<{d.entity}>"]
+        end, last = d.end, d.entity
+    return "".join([*out, text[end:]])
+
+
+@dataclass(frozen=True)
 class RedactedTexts:
     texts: list[str]
     # Entity types found (sorted, unique); never the values (NFR-ING-04, NFR-RET-04).
@@ -298,25 +331,31 @@ class PresidioTextRedactor:
             for pad in [len(p) - len(p.lstrip())]
         }
 
-    def _redact_one(
+    def _detect_one(
         self, text: str, found: set[str], common: frozenset[str], names: dict[str, list[Span]]
-    ) -> str:
+    ) -> list[Detection]:
         rows = _parts(text)
         names = names | _name_column(rows, names)
         # Large tables repeat their cells; each is analysed once.
         cells = {
-            p: self._redact_span(p, found, common, names.get(p, []))
+            p: self._detect_span(p, found, common, names.get(p, []))
             for p in dict.fromkeys(p for row in rows for p in row)
         }
         # Cells alone: the pipes and the row shape are never part of a match.
-        return "\n".join("|".join(cells[p] for p in row) for row in rows)
+        out: list[Detection] = []
+        at = 0
+        for p in (p for row in rows for p in row):
+            out += [replace(d, start=at + d.start, end=at + d.end) for d in cells[p]]
+            at += len(p) + 1  # the pipe or line break after it
+        return out
 
-    def _redact_span(
+    def _detect_span(
         self, text: str, found: set[str], common: frozenset[str], names: Sequence[Span]
-    ) -> str:
+    ) -> list[Detection]:
         if not text.strip():
-            return text
+            return []
         from presidio_analyzer import RecognizerResult
+        from presidio_anonymizer.entities import OperatorConfig
 
         analyzer, anonymizer = self._get()
         people = [RecognizerResult("PERSON", start, end, 1.0) for start, end in names]
@@ -334,30 +373,58 @@ class PresidioTextRedactor:
             if _keep(r.entity_type, text, r.start, r.end, self._allow, common)
         ]
         if not results:
-            return text
+            return []
         found.update(r.entity_type for r in results)
-        out: str = anonymizer.anonymize(text=text, analyzer_results=results).text
-        return out
+        # `keep` leaves the text as it is, so the items carry the positions that are left after
+        # Presidio settled overlapping matches.
+        settled = anonymizer.anonymize(
+            text=text,
+            analyzer_results=results,
+            operators={"DEFAULT": OperatorConfig("keep")},
+            merge_entities_with_spaces=False,
+        ).items
+        return [
+            Detection(
+                i.entity_type,
+                i.start,
+                i.end,
+                max(
+                    r.score
+                    for r in results
+                    if r.entity_type == i.entity_type and r.start < i.end and i.start < r.end
+                ),
+            )
+            for i in sorted(settled, key=lambda i: i.start)
+        ]
 
-    def _redact_sync(self, texts: list[str], names: dict[str, list[Span]]) -> RedactedTexts:
+    def _detect_sync(self, texts: list[str], names: dict[str, list[Span]]) -> DetectedTexts:
         found: set[str] = set()
-        cache: dict[str, str] = {}
+        cache: dict[str, list[Detection]] = {}
         common = frozenset(w for t in set(texts) for w in _LOWER_WORD.findall(_ADDRESS.sub(" ", t)))
-        out = []
         for t in texts:
             # Repeated strings (e.g. section headings) are analysed once.
             if t not in cache:
-                cache[t] = self._redact_one(t, found, common, names)
-            out.append(cache[t])
-        return RedactedTexts(texts=out, entities=sorted(found))
+                cache[t] = self._detect_one(t, found, common, names)
+        return DetectedTexts(detections=[cache[t] for t in texts], entities=sorted(found))
+
+    def _run(self, texts: list[str]) -> DetectedTexts:
+        # Outside the lock: a long prompt must not hold up another user's short question.
+        names = self._find_names(set(texts))
+        with self._run_lock:
+            return self._detect_sync(texts, names)
+
+    async def detect_texts(self, texts: Sequence[str]) -> DetectedTexts:
+        """FR-PII-08: what is personal data and where; the texts stay as they are."""
+        return await asyncio.to_thread(self._run, list(texts))
 
     async def redact_texts(self, texts: Sequence[str]) -> RedactedTexts:
         items = list(texts)
 
         def run() -> RedactedTexts:
-            # Outside the lock: a long prompt must not hold up another user's short question.
-            names = self._find_names(set(items))
-            with self._run_lock:
-                return self._redact_sync(items, names)
+            found = self._run(items)
+            return RedactedTexts(
+                texts=[mask(t, d) for t, d in zip(items, found.detections, strict=True)],
+                entities=found.entities,
+            )
 
         return await asyncio.to_thread(run)

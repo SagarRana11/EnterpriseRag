@@ -2,18 +2,18 @@
 
 ## Current state
 Phase: Phase 1 closed 2026-12-29 with leftovers (D-0193); Phase 2 (hosted platform for many organizations, D-0198) in planning
-Active spec: [023 PII policies and review](specs/023-pii-policies/spec.md) (Approved, D-0219; not started)
+Active spec: [023 PII policies and review](specs/023-pii-policies/spec.md) (Approved, D-0219)
 Active milestone: none; the leftovers are in the [roadmap](roadmap.md#phase-1-leftovers-d-0193)
-Active task: none; tasks still marked `[~]` or `[ ]` are Phase 1 leftovers
+Active task: PiiPolicies/detect-split/001 [~], waits for the batch B1 checks; other tasks still marked `[~]` or `[ ]` are Phase 1 leftovers
 Blockers: none.
 Open decisions: /health per-dependency timeout (2 s default, TBD); graph extraction approach (ADR-0003); citation visibility (D-0006); BM25 index persistence; RRF/fusion parameters; GCP services (Phase 5, D-0032); cache threshold/TTL/vector mechanism (Phase 5, D-0018, D-0032); Qdrant isolation at many organizations (HLD 022 proposes keeping ADR-0009 for now); compliance
-Next action: start batch B1 of [spec 023](specs/023-pii-policies/tasks.md) (PiiPolicies/detect-split/001, encryption/002) when the owner says so; write the frontend spec for the review and dashboard pages. Also open: owner reviews [spec 022](specs/022-organizations/spec.md) (Draft) and [ADR-0012](../docs/adr/0012-row-level-security-per-organization.md) (Proposed); after approval, start batch B1.
+Next action: PiiPolicies/encryption/002 of [spec 023](specs/023-pii-policies/tasks.md), then make verify-integration and the Evaluator for batch B1; write the frontend spec for the review and dashboard pages. Also open: owner reviews [spec 022](specs/022-organizations/spec.md) (Draft) and [ADR-0012](../docs/adr/0012-row-level-security-per-organization.md) (Proposed); after approval, start batch B1.
 
 ## Session log (newest first, keep last 5)
 ### 2026-12-29 (session 37, PII policies planning)
-Done: interview, HLD 023 with diagram (confirmed, D-0217, D-0218), spec 023 with plan and 15 tasks Approved and ADR-0013 Accepted (D-0219), including marks for missed personal data. No code changed. Not committed. Open: frontend spec for the review and dashboard pages.
-Tests run: make check-trace, check-links and check-append-only pass; make verify not run, only documents changed.
-Files modified: .project/{decisions,progress}.md, specs/023-pii-policies, docs/adr/0013
+Done: interview, HLD 023 with diagram (confirmed, D-0217, D-0218), spec 023 with plan and 15 tasks Approved and ADR-0013 Accepted (D-0219), including marks for missed personal data. Task 001 built: detection reports positions, masking is a separate step, output unchanged. Planning committed (8e4d896), task 001 not committed. Open: frontend spec for the review and dashboard pages.
+Tests run: see the Evidence of the task; make verify-integration not run.
+Files modified: backend/app/core/guardrails/pii.py, tests, .project/{decisions,progress,LEARNINGS}.md, specs/023-pii-policies, docs/adr/0013
 ### 2026-12-29 (session 36, heading numbers and table captions)
 Done: numbered headings nest by their number, and a table caption comes before its table (D-0211, spec 003 task 019 [~]). PY-STD-021 loses 3 partial SQL tables, accepted by the owner (TD-0088). Not committed. Open: restart the worker, then ingest documents again when the owner says so; owner confirms the agent decisions; Evaluator.
 Tests run: see the Evidence of the task.

@@ -2,14 +2,14 @@
 
 Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
 
-- [ ] PiiPolicies/detect-split/001 Detection separate from masking
+- [~] PiiPolicies/detect-split/001 Detection separate from masking
   - Covers: FR-PII-08, AC-PII-04
   - Depends on: -
   - Batch: B1
   - Seams: `detect()` and `redact_texts()` in core/guardrails/pii.py, against recorded outputs of today
   - Output: core/guardrails/pii.py, recorded regression texts, tests
   - Verify: make verify && make verify-integration
-  - Evidence:
+  - Evidence: 2026-12-29: `detect_texts()` and `mask()` in core/guardrails/pii.py; `redact_texts()` is built on them. Recorded output of the old code: tests/fixtures/pii/masked_before_split.json, checked by tests/unit/test_core_guardrails_detect.py (7 tests, red first). Old and new code compared on 447 texts from 56 files in docs/ with a finder that marks every capitalised word pair: 0 differences. With the real name model only 30 texts were compared (0 differences); the model itself did not change. All parts of make verify pass, run side by side: unit 1549, static checks, pip-audit, docs, boundaries, compose, frontend; test_person_names_live 10 passed. Open: make verify-integration and the Evaluator, once for batch B1.
 - [ ] PiiPolicies/encryption/002 Encrypted originals and review copies
   - Covers: FR-PII-30, NFR-PII-06, AC-PII-21
   - Depends on: PiiPolicies/detect-split/001

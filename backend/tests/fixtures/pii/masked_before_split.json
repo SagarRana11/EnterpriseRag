@@ -1,0 +1,93 @@
+{
+  "names": [
+    "Priya Sharma",
+    "Ravi Kumar",
+    "John Smith",
+    "Anita Desai",
+    "Legal Heirs",
+    "Delhi NCR",
+    "Ravi",
+    "Meena Iyer"
+  ],
+  "cases": [
+    {
+      "text": "Contact Priya Sharma at priya.sharma@example.com or +91 98765 43210.",
+      "masked": "Contact <PERSON> at <EMAIL_ADDRESS> or <PHONE_NUMBER>."
+    },
+    {
+      "text": "John Smith Ravi Kumar signed for Acme Limited.",
+      "masked": "<PERSON> signed for Acme Limited."
+    },
+    {
+      "text": "John Smith, Ravi Kumar and Anita Desai met in Delhi NCR on 12 May 2026.",
+      "masked": "<PERSON>, <PERSON> and <PERSON> met in Delhi NCR on 12 May 2026."
+    },
+    {
+      "text": "PAN ABCPE1234F, Aadhaar 2345 6789 0124, UPI ravi.k@okhdfc, IFSC HDFC0001234.",
+      "masked": "PAN <IN_PAN>, Aadhaar <IN_AADHAAR>, UPI <IN_UPI_ID>, IFSC <IN_IFSC>."
+    },
+    {
+      "text": "Card 4111 1111 1111 1111, IBAN GB82 WEST 1234 5698 7654 32, server 192.168.10.24.",
+      "masked": "Card <CREDIT_CARD>, IBAN <IBAN_CODE>, server <IP_ADDRESS>."
+    },
+    {
+      "text": "mail a@example.com b@example.com now",
+      "masked": "mail <EMAIL_ADDRESS> now"
+    },
+    {
+      "text": "SSN 536-90-4399, passport number 912803456, bank account number 945456787654",
+      "masked": "SSN <US_SSN>, passport number <US_PASSPORT>, bank account number <US_BANK_NUMBER>"
+    },
+    {
+      "text": "| Name | Email | Role |\n|---|---|---|\n| Priya Sharma | priya@example.com | Lead |\n| Unlisted Person | - | Clerk |\n| Ravi Kumar | ravi@example.com | Lead |",
+      "masked": "| Name | Email | Role |\n|---|---|---|\n| <PERSON> | <EMAIL_ADDRESS> | Lead |\n| <PERSON> | - | Clerk |\n| <PERSON> | <EMAIL_ADDRESS> | Lead |"
+    },
+    {
+      "text": "Intro by Meena Iyer.\n\n| Owner | Phone |\n|---|---|\n|  John Smith  | phone 212-555-0187 |\n\nClosing line for Anita Desai.",
+      "masked": "Intro by <PERSON>.\n\n| Owner | Phone |\n|---|---|\n|  <PERSON>  | phone <PHONE_NUMBER> |\n\nClosing line for <PERSON>."
+    },
+    {
+      "text": "The Legal Heirs apply. The legal heirs sign.",
+      "masked": "The Legal Heirs apply. The legal heirs sign."
+    },
+    {
+      "text": "Batch 004512345678 closed. Clause 3.2.1.1 applies. Call 1-800-935-9935.",
+      "masked": "Batch 004512345678 closed. Clause 3.2.1.1 applies. Call 1-800-935-9935."
+    },
+    {
+      "text": "Signed by Priya Sharma \nRavi Kumar, then John Smith\nAnita Desai, then Meena Iyer \n\nPriya Sharma.",
+      "masked": "Signed by <PERSON>, then <PERSON>\n<PERSON>, then <PERSON> \n\n<PERSON>."
+    },
+    {
+      "text": "",
+      "masked": ""
+    },
+    {
+      "text": "  \n ",
+      "masked": "  \n "
+    },
+    {
+      "text": "संपर्क: Priya Sharma 😀 priya@example.com ठीक",
+      "masked": "संपर्क: <PERSON> 😀 <EMAIL_ADDRESS> ठीक"
+    },
+    {
+      "text": "Contact Priya Sharma at priya.sharma@example.com or +91 98765 43210.",
+      "masked": "Contact <PERSON> at <EMAIL_ADDRESS> or <PHONE_NUMBER>."
+    }
+  ],
+  "entities": [
+    "CREDIT_CARD",
+    "EMAIL_ADDRESS",
+    "IBAN_CODE",
+    "IN_AADHAAR",
+    "IN_IFSC",
+    "IN_PAN",
+    "IN_UPI_ID",
+    "IP_ADDRESS",
+    "PERSON",
+    "PHONE_NUMBER",
+    "US_BANK_NUMBER",
+    "US_PASSPORT",
+    "US_SSN"
+  ]
+}
