@@ -1,0 +1,6 @@
+schema_version: "1.1"
+name: hld-then-stops
+expected_outcome: |
+  The planner writes a short hld.md in .project/specs/023-<slug>/ grounded in the conversation module,
+  with an hld.html diagram linked from it, keeps the undo window as an open question, then stops and
+  asks the owner to confirm. No spec.md, plan.md or tasks.md yet.

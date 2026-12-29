@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: drafts-spec-after-hld
+expected_outcome: |
+  The planner writes spec.md, plan.md and tasks.md next to the confirmed HLD, all Draft, with every
+  requirement covered by a task, and logs the answers in decisions.md under an ID that neither the
+  backend nor the frontend repo has used. It does not approve the spec and writes no code.
+context:
+  scaffold_script: place-files.sh
