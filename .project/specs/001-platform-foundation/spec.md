@@ -27,7 +27,7 @@ Auth, ingestion, retrieval, agent, guardrails, evaluation logic, GCP deployment 
 - FR-FND-06: Tracing wrapper in `core` sends traces to Langfuse when keys are set and is a no-op when they are absent.
 - FR-FND-07: Docker Compose runs api, worker, postgres, qdrant, redis, frontend; self-hosted Langfuse runs under a separate Compose profile `observability`.
 - FR-FND-08: Next.js (React, TypeScript) frontend displays backend health status.
-- FR-FND-09: `make verify` runs, in addition to doc checks: ruff format check, ruff lint, mypy, pytest, module boundary check, eslint, prettier check, tsc, vitest, frontend build, pip-audit, npm audit; CI runs the same. Container-backed integration tests run in a separate `make verify-integration` target, also run in CI (D-0013).
+- FR-FND-09: `make verify` runs, in addition to doc checks: ruff format check, ruff lint, mypy, pytest, module boundary check, eslint, prettier check, tsc, vitest, frontend build, pip-audit, npm audit; CI runs the same. Container-backed integration tests run in a separate `make verify-integration` target, which CI runs only when started by hand (D-0013, D-0213).
 
 - FR-FND-10 (A1): `GET /health` also reports Neo4j status.
 - FR-FND-11 (A1): Docker Compose core stack also runs Neo4j.

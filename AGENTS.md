@@ -69,7 +69,7 @@ Live human instruction applies immediately; if lasting, log it in `decisions.md`
 - `make check-backend`: ruff format/lint, mypy, pytest (unit), pip-audit
 - `make check-frontend`: `make verify` in `../frontend` (D-0028); skipped if absent
 
-`make verify-integration` runs container-backed tests (backing services up). CI (`.github/workflows/verify.yml`) runs both.
+`make verify-integration` runs container-backed tests (backing services up). CI (`.github/workflows/verify.yml`) runs `make verify` on every push; the container-backed tests run there only when started by hand (D-0213).
 
 ## Session end
 Follow [handoff](.project/workflows/handoff.md).
