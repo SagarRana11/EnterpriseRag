@@ -9,7 +9,6 @@ from fastapi import Depends, FastAPI
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.core.ai.embedding import OpenAIEmbedder
 from app.core.ai.llm import build_fast_llm, build_llm
 from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
@@ -39,6 +38,7 @@ from app.modules.agent.service import AgentService
 from app.modules.auth.api import admin_router
 from app.modules.auth.api import router as auth_router
 from app.modules.auth.service import (
+    UserDirectory,
     record_input_block,
     require_admin,
     require_user,
@@ -68,9 +68,22 @@ from app.modules.guardrails.service import GuardrailsService
 from app.modules.ingestion.api import callback_router as gdrive_callback_router
 from app.modules.ingestion.api import connectors_router as gdrive_router
 from app.modules.ingestion.api import router as ingestion_router
-from app.modules.ingestion.service import DepartmentPurger, IngestionReader
-from app.modules.ingestion.storage import S3ObjectStore
+from app.modules.ingestion.service import (
+    DepartmentPurger,
+    IngestionReader,
+    ReviewedVersions,
+)
+from app.modules.ingestion.storage import open_object_store
+from app.modules.privacy.admin import PrivacyAdmin
+from app.modules.privacy.api import router as privacy_router
+from app.modules.privacy.service import (
+    ArqJobs,
+    Options,
+    PrivacyService,
+)
+from app.modules.privacy.service import sql_repo_factory as privacy_repos
 from app.modules.retrieval.api import router as retrieval_router
+from app.modules.retrieval.embedding import query_embedder
 from app.modules.retrieval.service import SearchParams, SearchService
 
 logger = logging.getLogger(__name__)
@@ -102,7 +115,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     configure_telemetry(settings, service_name="enterprise-rag-api")
     configure_tracing(settings)  # after telemetry: Langfuse reuses its provider
     app.state.db_engine = create_engine(settings)  # lazy: connects on first use
-    app.state.object_store = S3ObjectStore.from_settings(settings)  # no I/O until used
+    app.state.object_store = open_object_store(settings)  # no I/O until used
     app.state.redis = Redis.from_url(
         settings.redis_url, socket_connect_timeout=0.5, socket_timeout=0.5
     )  # lazy; limiter fails open (NFR-AUTH-05)
@@ -120,8 +133,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     redactor = PresidioTextRedactor(
         allow_terms=settings.pii_allow_terms.split(","), names=OnnxNameFinder()
     )
+    documents = IngestionReader(app.state.db_engine, settings)
     app.state.search_service = SearchService(
-        embedder=OpenAIEmbedder(settings),
+        embedder=query_embedder(settings, redactor),
         sparse=FastEmbedBm25(),
         index=QdrantIndexSearch(store),
         reranker=reranker,
@@ -132,6 +146,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             final_k=settings.retrieval_final_k,
             mmr_lambda=settings.retrieval_mmr_lambda,
         ),
+        reviewed=documents.reviewed,
     )
     # Spec 008: chat LLM, agent and conversation (MD-5). BR-AGT-06: an external provider only
     # sees redacted text.
@@ -172,16 +187,39 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     )
     # Spec 019: the graph switch; Neo4j connects on first use, so the API starts without it.
     graph = open_graph_store(settings)
-    documents = IngestionReader(app.state.db_engine, settings)
     app.state.graph_admin = GraphAdmin(sessions, documents, lambda: queue_from_state(app.state))
     # Spec 013: departments, memberships and scope (MD-5). Audit events go to the guardrails
     # security events (FR-ACC-18); chunking owns the collections; ingestion owns documents.
     app.state.access_service = AccessService(
         repos=sql_repo_factory(sessions),
         provisioner=FanOutProvisioner(QdrantProvisioner(store), app.state.graph_admin),
-        purger=DepartmentPurger(app.state.db_engine, app.state.index_notifier),
+        purger=DepartmentPurger(
+            app.state.db_engine, app.state.index_notifier, lambda: app.state.privacy
+        ),
         audit=app.state.guardrails_service,
         cache_ttl_s=settings.access_cache_ttl_s,
+    )
+    # Spec 023: also with the review step off, for documents that still wait (FR-PII-31).
+    versions = ReviewedVersions(
+        app.state.db_engine, app.state.object_store, app.state.index_notifier
+    )
+    privacy_jobs = ArqJobs(lambda: queue_from_state(app.state))
+    app.state.privacy = PrivacyService(
+        repos=privacy_repos(sessions),
+        versions=versions,
+        detector=redactor,
+        access=app.state.access_service,
+        people=UserDirectory(sessions),
+        jobs=privacy_jobs,
+        options=Options.of(settings),
+    )
+    app.state.privacy_admin = PrivacyAdmin(
+        repos=privacy_repos(sessions),
+        versions=versions,
+        access=app.state.access_service,
+        jobs=privacy_jobs,
+        reviews=app.state.privacy,
+        options=Options.of(settings),
     )
     try:
         # FR-ACC-02: system departments and the config seed; collections that cannot be
@@ -228,6 +266,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 graph,
                 agent_llm,
             ),
+            reviewed=documents.reviewed,
         ),
         llm=agent_llm,
         settings=settings,
@@ -300,6 +339,7 @@ for router in (
     access_router,  # spec 013: each route checks its own permission in AccessService
     ingestion_router,
     gdrive_router,
+    privacy_router,  # spec 023: each route checks its own permission
     retrieval_router,
     agent_router,
     conversation_router,

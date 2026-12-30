@@ -14,6 +14,7 @@ from app.core import tracing
 from app.core.ai.embedding import Embedder
 from app.core.ai.rerank import Reranker, RerankUnavailable
 from app.core.ai.sparse import SparseEncoder, SparseVector
+from app.core.guardrails.kept import KeptValues, Reviewed, current, identify_others
 from app.core.guardrails.pii import TextRedactor
 from app.modules.access.schemas import ScopeEntry
 from app.modules.retrieval import telemetry
@@ -78,6 +79,7 @@ class SearchService:
         reranker: Reranker,
         redactor: TextRedactor,
         params: SearchParams,
+        reviewed: Reviewed | None = None,
     ) -> None:
         self._embedder = embedder
         self._sparse = sparse
@@ -85,6 +87,7 @@ class SearchService:
         self._reranker = reranker
         self._redactor = redactor
         self._p = params
+        self._reviewed = reviewed
 
     async def search(
         self, tenant_id: uuid.UUID, query: str, filters: SearchFilters
@@ -326,11 +329,12 @@ class SearchService:
         step: tracing.Step,
     ) -> dict[int, float] | None:
         try:
-            # FR-RET-11: only the redacted query and titles leave the host; fail closed. Chunk
-            # text was redacted at ingestion, a title was not.
+            # FR-RET-11, FR-PII-29: values nobody approved leave the host as identifiers; fail
+            # closed. Chunk text was checked at ingestion, an older title was not.
+            kept = await self._kept(tenant_id, hits)
             titles = list(dict.fromkeys(h.chunk.title for h in hits))
             names = [_readable(t) for t in titles]
-            redacted, *safe = (await self._redactor.redact_texts([query, *names])).texts
+            redacted, *safe = await identify_others(self._redactor, [query, *names], kept)
             name_of = dict(zip(titles, safe, strict=True))
         except Exception as exc:
             self._degrade(degraded, "rerank", tenant_id, reason="redactor")
@@ -353,6 +357,19 @@ class SearchService:
         floor = min(scores.values(), default=0.0) - 1.0
         return {i: scores.get(i, floor) for i in range(len(hits))}
 
+    async def _kept(self, tenant_id: uuid.UUID, hits: list[IndexHit]) -> KeptValues:
+        """FR-PII-28: approved here are the candidates of released versions."""
+        turn = current()
+        kept = KeptValues(turn.identifiers if turn is not None else None)
+        if self._reviewed is not None:
+            refs = {(h.chunk.document_id, h.chunk.version) for h in hits}
+            released = await self._reviewed(tenant_id, sorted(refs))
+            for h in hits:
+                c = h.chunk
+                if (c.document_id, c.version) in released:
+                    kept.approve([c.text, _readable(c.title), *c.section])
+        return kept
+
     async def coverage(
         self, tenant_id: uuid.UUID, queries: Sequence[str], texts: Sequence[str]
     ) -> list[float] | None:
@@ -361,8 +378,9 @@ class SearchService:
         if not texts:
             return [0.0] * len(queries)
         try:
-            # FR-RET-11: only redacted queries leave the host; fail closed.
-            redacted = (await self._redactor.redact_texts(list(queries))).texts
+            # FR-RET-11, FR-PII-28: as in `_rerank`; the turn knows what was approved.
+            kept = current() or KeptValues()
+            redacted = await identify_others(self._redactor, list(queries), kept)
             ranked = await asyncio.gather(
                 *(self._reranker.rerank(q, list(texts), top_n=1) for q in redacted)
             )

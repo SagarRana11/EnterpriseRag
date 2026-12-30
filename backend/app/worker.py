@@ -10,7 +10,6 @@ from arq import ArqRedis, create_pool
 from arq.worker import Worker
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.ai.embedding import OpenAIEmbedder
 from app.core.ai.llm import build_fast_llm, build_llm
 from app.core.ai.rerank import CohereReranker
 from app.core.ai.sparse import FastEmbedBm25
@@ -22,10 +21,11 @@ from app.core.queue import redis_settings
 from app.core.telemetry import configure_telemetry, shutdown_telemetry
 from app.core.tracing import configure_tracing, shutdown_tracing
 from app.evidence import document_notifier, evidence_sources
-from app.modules.access.jobs import access_cron
+from app.modules.access.jobs import access_cron, worker_access
 from app.modules.agent.redacting_llm import RedactingLLM
 from app.modules.agent.schemas import L2Params
 from app.modules.agent.service import AgentService
+from app.modules.auth.service import UserDirectory
 from app.modules.chunking.jobs import (
     CHUNKING_FUNCTIONS,
     chunking_cron,
@@ -48,7 +48,13 @@ from app.modules.ingestion.jobs import (
     INGEST_FUNCTIONS,
     ingest_shutdown,
     ingest_startup,
+    parse_original,
 )
+from app.modules.ingestion.service import ReviewedVersions
+from app.modules.privacy.jobs import PRIVACY_CRON, PRIVACY_FUNCTIONS
+from app.modules.privacy.service import ArqJobs, Options, PrivacyService
+from app.modules.privacy.service import sql_repo_factory as privacy_repos
+from app.modules.retrieval.embedding import query_embedder
 from app.modules.retrieval.service import SearchParams, SearchService
 from app.modules.tables.jobs import TABLES_FUNCTIONS, tables_cron
 
@@ -66,10 +72,30 @@ async def startup(ctx: dict[str, Any]) -> None:
     # FR-ACC-10: the provisioning sweep creates department collections through chunking.
     ctx["access_settings"] = _settings
     ctx["collection_provisioner"] = QdrantProvisioner(ctx["chunk_store"])
+    _privacy_startup(ctx, _settings)
     _graph_startup(ctx, _settings)
     _evaluation_startup(ctx, _settings)
     ctx["conversation_retention_days"] = _settings.conversation_retention_days
     ctx["forget_messages"] = _forget_messages(ctx)
+
+
+def _privacy_startup(ctx: dict[str, Any], settings: Settings) -> None:
+    """Spec 023: the first evaluation runs in the ingest job, the rest in jobs of its own."""
+    sessions = async_sessionmaker(ctx["db_engine"], expire_on_commit=False)
+    ctx["privacy"] = PrivacyService(
+        repos=privacy_repos(sessions),
+        versions=ReviewedVersions(
+            ctx["db_engine"], ctx["object_store"], ctx["index_notifier"], parse_original(ctx)
+        ),
+        detector=PresidioTextRedactor(
+            allow_terms=settings.pii_allow_terms.split(","), names=ctx["name_finder"]
+        ),
+        access=worker_access(ctx),
+        people=UserDirectory(sessions),
+        jobs=ArqJobs(lambda: _redis(ctx)),
+        options=Options.of(settings),
+        llm=ctx["risk_llm"],
+    )
 
 
 def _forget_messages(ctx: dict[str, Any]) -> Any:
@@ -111,7 +137,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
     )
     reranker = CohereReranker(settings)
     search = SearchService(
-        embedder=OpenAIEmbedder(settings),
+        embedder=query_embedder(settings, redactor),
         sparse=FastEmbedBm25(),
         index=QdrantIndexSearch(ctx["chunk_store"]),
         reranker=reranker,
@@ -122,6 +148,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
             final_k=settings.retrieval_final_k,
             mmr_lambda=settings.retrieval_mmr_lambda,
         ),
+        reviewed=ctx["ingestion_reader"].reviewed,
     )
     llm, fast = build_llm(settings), build_fast_llm(settings)
     cloud = settings.llm_provider != "local"  # BR-AGT-06: a provider sees redacted text only
@@ -152,6 +179,7 @@ def _evaluation_startup(ctx: dict[str, Any], settings: Settings) -> None:
             ctx["graph_store"],
             agent_llm,
         ),
+        reviewed=ctx["ingestion_reader"].reviewed,
     )
     ctx["eval_judge"] = build_judge(settings)
     ctx["eval_sink"] = build_sink(settings)  # FR-EVL-13
@@ -190,9 +218,11 @@ class WorkerSettings:
         ping,
         *INGEST_FUNCTIONS,
         *EVALUATION_FUNCTIONS,
+        *PRIVACY_FUNCTIONS,
     ]
     cron_jobs: ClassVar[list[Any]] = [
         *INGEST_CRON,
+        *PRIVACY_CRON,
         *evaluation_cron(_settings),
         *conversation_cron(_settings),
     ]

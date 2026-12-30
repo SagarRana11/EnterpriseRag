@@ -17,6 +17,7 @@ from typing import Any, TypeVar
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.guardrails.injection import InjectionClassifier
+from app.core.guardrails.kept import mask_others
 from app.core.guardrails.nemo import TopicChecker
 from app.core.guardrails.pii import TextRedactor
 from app.core.guardrails.toxicity import ToxicityChecker
@@ -190,8 +191,8 @@ class GuardrailsService:
             return OutputDecision(allowed=False, text="", rail=Rail.OUTPUT_PROMPT_LEAK)
         with telemetry.measure(Rail.OUTPUT_PII, text=text) as m:
             try:
-                redacted = await self._run(lambda: self._redactor.redact_texts([text]))
-                masked: str | None = redacted.texts[0]
+                # FR-PII-28: values from released documents stay.
+                masked: str | None = await self._run(lambda: mask_others(self._redactor, text))
                 m.verdict = "pass"
                 m.detail = {"text": masked, "changed": masked != text}
             except Exception as exc:

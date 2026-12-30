@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping
 from contextlib import aclosing
 from typing import Any
 
 from app.core import tracing
 from app.core.ai.llm import LLM
+from app.core.guardrails.kept import KeptValues, Reviewed, use
 from app.modules.agent import telemetry
+from app.modules.agent.approved import ApprovingSearch, ApprovingSource
 from app.modules.agent.graph import EvidenceSource, Guard, Search, build_graph, turn_context
 from app.modules.agent.prompts import LLM_DOWN_TEXT
 from app.modules.agent.schemas import (
@@ -43,8 +45,12 @@ class AgentService:
         min_score: float = 0.0,
         sources: Mapping[SourceKind, EvidenceSource] | None = None,
         min_chunks: int = 0,
+        reviewed: Reviewed | None = None,
     ) -> None:
         self._guard = guard
+        if reviewed is not None:
+            search = ApprovingSearch(search, reviewed)
+            sources = {k: ApprovingSource(s, reviewed) for k, s in (sources or {}).items()}
         self._graph = build_graph(
             llm,
             search,
@@ -69,6 +75,18 @@ class AgentService:
             return RailDecision(allowed=False)
 
     async def run_turn(self, turn: TurnInput) -> AsyncIterator[AgentEvent]:
+        kept = KeptValues()
+        async with aclosing(self._run_turn(turn)) as events:
+            while True:
+                # Set per step: the caller may take each event in a task of its own.
+                with use(kept):
+                    try:
+                        event = await anext(events)
+                    except StopAsyncIteration:
+                        return
+                yield event
+
+    async def _run_turn(self, turn: TurnInput) -> AsyncGenerator[AgentEvent]:
         clock = telemetry.TurnClock()
         final: dict[str, Any] = {}
         with (

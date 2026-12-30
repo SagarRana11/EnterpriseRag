@@ -13,7 +13,8 @@ from app.modules.chunking.service import INDEX_JOB, MIGRATE_JOB, RETAG_JOB, UNIN
 from app.modules.evaluation.jobs import RUN_JOB, SYNTH_JOB
 from app.modules.graphrag.service import GRAPH_BACKFILL_JOB, GRAPH_DEPARTMENT_JOB, GRAPH_JOB
 from app.modules.ingestion.connectors import IMPORT_JOB, SYNC_JOB
-from app.modules.ingestion.service import INGEST_JOB
+from app.modules.ingestion.service import ENCRYPT_JOB, INGEST_JOB
+from app.modules.privacy.service import EVALUATE_JOB, RELEASE_JOB
 from app.modules.tables.service import TABLES_JOB
 
 ENV = {
@@ -68,8 +69,11 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
         INGEST_JOB,
         SYNC_JOB,
         IMPORT_JOB,
+        ENCRYPT_JOB,  # FR-PII-30
         SYNTH_JOB,  # FR-EVL-16
         RUN_JOB,  # FR-EVL-03
+        EVALUATE_JOB,  # FR-PII-12
+        RELEASE_JOB,  # FR-PII-19
     ]
     assert names(worker.IndexWorkerSettings) == [
         INDEX_JOB,
@@ -87,6 +91,7 @@ def test_ac_fnd_05_worker_settings_register_ping(monkeypatch: pytest.MonkeyPatch
     assert [c.name for c in worker.WorkerSettings.cron_jobs] == [
         "cron:sweep",
         "cron:gdrive_poll",
+        "cron:pii_sweep",  # FR-PII-19
         "cron:lost_runs_job",  # FR-EVL-24
         "cron:online_sweep_job",  # FR-EVL-14
         "cron:retention_job",  # FR-OPS-01

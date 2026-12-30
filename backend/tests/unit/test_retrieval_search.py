@@ -86,7 +86,7 @@ async def test_ac_ret_10_only_redacted_query_reaches_reranker_encoders_get_origi
     svc, parts = _svc(embedder=embedder)
     await svc.search(TENANT, QUERY, SearchFilters(scope=SCOPE))
     ((sent_query, _),) = parts["reranker"].calls  # type: ignore[attr-defined]
-    assert "jane@corp.com" not in sent_query and "<EMAIL_ADDRESS>" in sent_query
+    assert "jane@corp.com" not in sent_query and "<EMAIL_ADDRESS#1>" in sent_query
     assert embedder.calls == [[QUERY]]
 
 
@@ -356,7 +356,7 @@ async def test_d_0192_reranker_sees_the_redacted_document_name_hits_keep_their_t
     res = await svc.search(TENANT, "uco claims", SearchFilters(scope=SCOPE))
     ((_, texts),) = parts["reranker"].calls  # type: ignore[attr-defined]
     assert texts[0] == "Union Claim Policy\nsettled within 15 days"
-    assert "jane@corp.com" not in texts[1] and "<EMAIL_ADDRESS>" in texts[1]
+    assert "jane@corp.com" not in texts[1] and "<EMAIL_ADDRESS#1>" in texts[1]
     assert {h.text for h in res.hits} == {"settled within 15 days"}
     assert "UCO_Claims_jane@corp.com_v2.pdf" in {h.citation.title for h in res.hits}
 

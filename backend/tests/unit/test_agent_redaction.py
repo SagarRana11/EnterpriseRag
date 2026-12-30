@@ -15,7 +15,7 @@ async def test_br_agt_06_messages_redacted_before_llm() -> None:
     llm = RedactingLLM(inner, FakeTextRedactor())
     pieces = [p async for p in llm.stream([ChatMessage("user", "mail me at a@b.com")])]
     assert "".join(pieces) == "ok"
-    assert inner.calls[0][1][0].content == "mail me at <EMAIL_ADDRESS>"  # type: ignore[attr-defined]
+    assert inner.calls[0][1][0].content == "mail me at <EMAIL_ADDRESS#1>"  # type: ignore[attr-defined]
 
 
 @sync

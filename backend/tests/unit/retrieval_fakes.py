@@ -1,10 +1,11 @@
 """Fakes for retrieval ports (C-TST-4)."""
 
+import re
 import uuid
 from collections.abc import Sequence
 
 from app.core.ai.sparse import SparseVector
-from app.core.guardrails.pii import RedactedTexts
+from app.core.guardrails.pii import DetectedTexts, Detection, RedactedTexts, mask
 from app.modules.access.schemas import Classification, Scope, ScopeEntry
 from app.modules.retrieval.schemas import IndexedChunk, IndexHit, SearchFilters
 from app.modules.retrieval.service import SearchUnavailable
@@ -106,12 +107,22 @@ class FakeTextRedactor:
     def __init__(self) -> None:
         self.fail = False
 
-    async def redact_texts(self, texts: Sequence[str]) -> RedactedTexts:
+    async def detect_texts(self, texts: Sequence[str]) -> DetectedTexts:
         if self.fail:
             raise RuntimeError("presidio exploded on: " + " ".join(texts))
-        out = [" ".join("<EMAIL_ADDRESS>" if "@" in w else w for w in t.split()) for t in texts]
-        found = ["EMAIL_ADDRESS"] if any("@" in t for t in texts) else []
-        return RedactedTexts(out, found)
+        found = [
+            [Detection("EMAIL_ADDRESS", m.start(), m.end(), 1.0) for m in _MAIL.finditer(t)]
+            for t in texts
+        ]
+        return DetectedTexts(found, ["EMAIL_ADDRESS"] if any(found) else [])
+
+    async def redact_texts(self, texts: Sequence[str]) -> RedactedTexts:
+        found = await self.detect_texts(texts)
+        out = [mask(t, d) for t, d in zip(texts, found.detections, strict=True)]
+        return RedactedTexts(out, found.entities)
+
+
+_MAIL = re.compile(r"\S*@\S*")
 
 
 class FailingSparse:

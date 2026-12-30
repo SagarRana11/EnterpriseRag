@@ -356,6 +356,7 @@ def _hit(ref: PassageRef, doc: DocumentPassages | None, titles: dict[str, str]) 
     text = "\n".join(["Connections found in this passage:", *lines[:_MAX_LINES], "", passage.text])
     return Hit(
         text=text,
+        own_text=passage.text,  # the names above may come from another document's title
         citation=Citation(
             document_id=ref.document_id,
             department_id=ref.department_id,

@@ -87,6 +87,8 @@ class StageScores(BaseModel):
 
 class Hit(BaseModel):
     text: str
+    # FR-PII-28: the part of `text` from the cited document; None is all of it.
+    own_text: str | None = Field(default=None, exclude=True)
     citation: Citation
     scores: StageScores
 
