@@ -122,3 +122,11 @@ Markers: `[ ]` todo, `[~]` in progress, `[x]` done, `[!]` blocked (give reason).
   - Output: end-to-end test, measurement results, architecture.md, data-models.md, glossary.md, module diagrams, docs/getting-started.md, frontend-sync run
   - Verify: make verify && make verify-integration; the live run on the local model
   - Evidence: 2026-12-30: test_privacy_e2e_live goes from upload to a chat answer and finds no personal data of its document in logs at DEBUG, metrics, Redis, any table or its stored files; the LLM is a fake, no real model was used in this journey. Measurements in docs/evaluation/pii/README.md. Final tree: unit 1835, ruff, mypy, pip-audit, docs, boundaries, compose and frontend pass; live 20 passed (privacy, end to end, ingestion pipeline, migrations). Full integration, started shortly before two last small changes: 193 passed, 1 skipped, without test_graph_loans_live, which passed earlier the same day. Evaluator: 3 rounds and a check of the last changes, G4 passed; minor findings left are in TD-0090 (D-0223 to D-0225). Diagrams: privacy new; ingestion, agent, retrieval and a snapshot redrawn. frontend-sync: Draft frontend spec 017.
+- [x] PiiPolicies/page-support/016 People, the correction behind a detection, and the state of the review step
+  - Covers: FR-PII-33, FR-PII-34, FR-PII-35, FR-PII-36, AC-PII-26, AC-PII-27, AC-PII-28, AC-PII-29
+  - Depends on: PiiPolicies/end-to-end/015
+  - Batch: B7
+  - Seams: `/privacy/reviews/{id}`, `/elements`, `/groups` and `/privacy/settings` over HTTP; `UserDirectory` on real Postgres
+  - Output: privacy/{schemas,result,views,service,api,repository}.py, auth/service.py, tests
+  - Verify: make verify && the live privacy tests
+  - Evidence: 2026-12-30: `tests/unit/test_privacy_page_support.py`; every part of `make verify` passes (1843 unit tests); `tests/integration/test_privacy_live.py` 11 passed on throwaway stores. Used by the frontend pages in a browser run with real API and worker (frontend spec 017, task 011). Evaluator PASS; the missing index is TD-0090 (12).

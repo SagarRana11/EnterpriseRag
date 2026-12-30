@@ -76,6 +76,12 @@ Storage and switch
 - FR-PII-30: Original files and review copies are encrypted by the app with `PII_DATA_KEYS`: the first key encrypts, all listed keys decrypt. A worker job encrypts files stored before; it can be stopped and run again.
 - FR-PII-31: `PII_REVIEW_ENABLED` (default off) turns the review step on. Off, ingestion works as today. On without `PII_DATA_KEYS`, the API and worker refuse to start.
 
+For the review pages (added 2026-12-30, D-0227)
+- FR-PII-33: A review names the people in it by email address: the uploader, who asked, decided, corrected or marked. Also of closed accounts, and only to someone who may see the review.
+- FR-PII-34: A detection and a group name the last correction or mark behind them, also one that waits for an admin, so it can be taken back. A group whose places have different ones names none.
+- FR-PII-35: Everyone signed in can ask whether the review step is on (`GET /privacy/settings`).
+- FR-PII-36: A review says whether the caller opened its text at least once, so approving several can say how many were never opened (frontend D-0226).
+
 ## Non-functional requirements
 - NFR-PII-01: Ingestion of the 116,000-cell HR register, up to its review, stays within the 15 minute job limit.
 - NFR-PII-02: A page of the review loads in at most 2 s at p95 for that file.
@@ -154,6 +160,10 @@ Given a stricter organisation policy, When it is saved, Then affected documents 
 - AC-PII-23: A search of logs, metrics, Redis and the new tables after an end-to-end run finds none of the test document's personal data.
 - AC-PII-25: A marked value is masked at every equal occurrence in the preview and the indexed text, also when the policy keeps its type and after re-evaluation of the same file; no admin is needed; removing the mark restores the earlier result.
 - AC-PII-24: NFR-PII-01, NFR-PII-02, NFR-PII-03, NFR-PII-05 and NFR-PII-06 are measured and recorded.
+- AC-PII-26: A review shows the addresses of its people and of nobody else; a closed account keeps its address; other tenants get nothing.
+- AC-PII-27: Each changed place names its correction, before and after taking one back, and while an admin has not decided.
+- AC-PII-28: Any signed-in user gets the state of the review step; without a token 401.
+- AC-PII-29: Opening the text of one review marks that one, for that person only.
 
 ## Dependencies
 - Specs 003, 004, 005, 008, 012, 013, 015, 018 and 019. ADR-0013 (Accepted, D-0219).
