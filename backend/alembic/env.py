@@ -13,6 +13,7 @@ from app.modules.evaluation import models as _evaluation_models  # noqa: F401
 from app.modules.graphrag import models as _graphrag_models  # noqa: F401
 from app.modules.guardrails import models as _guardrails_models  # noqa: F401
 from app.modules.ingestion import models as _ingestion_models  # noqa: F401
+from app.modules.privacy import models as _privacy_models  # noqa: F401
 from app.modules.tables import models as _tables_models  # noqa: F401
 
 config = context.config

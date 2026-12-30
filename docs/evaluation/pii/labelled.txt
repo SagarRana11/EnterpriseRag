@@ -1,0 +1,165 @@
+# Synthetic. One text per block: "category | heading", then the text. [[value|TYPE|label]].
+# Labels: employee customer business_contact public_figure sample_data unknown
+
+HR | Leave
+[[Asha Rao|PERSON|employee]] asked for ten days of leave in May. Her line manager is [[Ravi Kumar|PERSON|employee]].
+
+HR | Recruitment
+[[Meena Iyer|PERSON|unknown]] was interviewed on Monday and did not get an offer.
+
+HR | Exit interviews
+[[Karan Bhatt|PERSON|employee]] leaves on 30 June and returns the laptop to [[Divya Menon|PERSON|employee]].
+
+HR | Insurance
+The group cover is arranged by [[Peter Lang|PERSON|business_contact]] of Northstar Insurance, phone [[+91 98200 11223|PHONE_NUMBER|business_contact]].
+
+HR | Training
+[[Leela Nair|PERSON|employee]] finished the fire safety course. The trainer, [[Omar Sheikh|PERSON|business_contact]], works for SafeHands Ltd.
+
+HR | Awards
+The award for the best team went to [[Farah Ali|PERSON|employee]] and [[Joseph Mathew|PERSON|employee]].
+
+HR | Family benefits
+[[Anil Rao|PERSON|unknown]], husband of [[Asha Rao|PERSON|employee]], was added to the health cover.
+
+HR | How to fill the form
+Example: write the name as [[John Doe|PERSON|sample_data]] and the mail as [[john@example.com|EMAIL_ADDRESS|sample_data]].
+
+HR | References
+A former landlord, [[Vikram Seth|PERSON|unknown]], confirmed the address by phone on [[+91 90040 55667|PHONE_NUMBER|unknown]].
+
+HR | Register
+| No | Name | Team |
+|---|---|---|
+| 1 | [[Neha Gupta|PERSON|employee]] | Audit |
+| 2 | [[Rahul Shah|PERSON|employee]] | Audit |
+
+Customer/KYC | Complaint 114
+[[Sunita Devi|PERSON|customer]] says that the card was charged twice. [[Rohit Jain|PERSON|employee]] from our branch called back the same day.
+
+Customer/KYC | Application
+[[Imran Khan|PERSON|customer]] wants a home loan of 40 lakh. His brother [[Salman Khan|PERSON|customer]] signs as guarantor.
+
+Customer/KYC | Visit report
+Our field officer [[Tina Dsouza|PERSON|employee]] met [[Harish Patel|PERSON|customer]] at the shop and saw the stock.
+
+Customer/KYC | Contact data
+Reach [[Kavita Joshi|PERSON|customer]] at [[+91 99870 12345|PHONE_NUMBER|customer]] or [[kavita.joshi@mail.test|EMAIL_ADDRESS|customer]].
+
+Customer/KYC | Valuation
+The house was valued by [[Suresh Pillai|PERSON|business_contact]], an outside valuer from Pillai Associates.
+
+Customer/KYC | Approval
+Approved by [[Manish Tandon|PERSON|employee]], credit head, on 4 March.
+
+Customer/KYC | Nominees
+| Account | Nominee | Relation |
+|---|---|---|
+| 11 | [[Pooja Reddy|PERSON|customer]] | wife |
+| 12 | [[Arjun Reddy|PERSON|customer]] | son |
+
+Customer/KYC | Call log
+[[Geeta Soni|PERSON|customer]] asked why the EMI changed. She was told by [[Nikhil Arora|PERSON|employee]] at the help desk that the rate had moved.
+
+Customer/KYC | Legal notice
+The lawyer of the borrower, [[Alok Mishra|PERSON|unknown]], sent the notice to our office.
+
+Contract | Parties
+Signed for the supplier by [[Maria Costa|PERSON|business_contact]], director, and for the company by [[Deepak Verma|PERSON|employee]], procurement head.
+
+Contract | Notices
+Notices to the agency go to [[Helen Park|PERSON|business_contact]], [[helen.park@agency.test|EMAIL_ADDRESS|business_contact]].
+
+Contract | Escalation
+Level 1 is [[Sameer Joshi|PERSON|business_contact]] at the service provider. Level 2 is [[Anita Bose|PERSON|employee]] in our IT team.
+
+Contract | Witnesses
+Witness: [[Gopal Das|PERSON|unknown]], neighbour of the premises.
+
+Contract | Landlord
+The rent is paid to the owner of the building, [[Lata Kulkarni|PERSON|business_contact]], on the fifth of each month.
+
+Contract | Audit right
+[[Thomas Berg|PERSON|business_contact]] of Berg Auditors may visit after two days of notice to [[Ritu Malhotra|PERSON|employee]], our compliance officer.
+
+Contract | Template
+Name of the signatory: [[Jane Roe|PERSON|sample_data]] (specimen, replace before use).
+
+Contract | Delivery
+| Item | Vendor contact | Phone |
+|---|---|---|
+| Servers | [[Chen Wei|PERSON|business_contact]] | [[+91 98111 22334|PHONE_NUMBER|business_contact]] |
+
+Financial | Board minutes
+[[Arvind Rao|PERSON|employee]], our chief financial officer, presented the results. [[Laura Stein|PERSON|business_contact]] from the audit firm had no remarks.
+
+Financial | Top deposits
+The largest deposit belongs to [[Mohan Lal|PERSON|customer]] and ends in June.
+
+Financial | Expense claims
+| Claimed by | Amount |
+|---|---|
+| [[Sneha Kapoor|PERSON|employee]] | 1200 |
+| [[Varun Sethi|PERSON|employee]] | 300 |
+
+Financial | Donations
+The cheque was handed to [[Father George|PERSON|unknown]] of the village school.
+
+Financial | Write-offs
+The loan of [[Prakash Yadav|PERSON|customer]] was written off after three years without a payment.
+
+Financial | Market comment
+The finance minister, [[Nirupa Sen|PERSON|public_figure]], announced lower rates in the budget speech.
+
+Financial | Tax case
+Justice [[Hari Prasad|PERSON|public_figure]] of the High Court heard the matter on 9 May.
+
+Policy/Public | Foreword
+The scheme was opened by the chief minister, [[Bala Krishnan|PERSON|public_figure]], in Chennai.
+
+Policy/Public | Grievance officer
+Write to our grievance officer [[Seema Chawla|PERSON|employee]] at the head office.
+
+Policy/Public | Ombudsman
+The Banking Ombudsman for the region is [[Dinesh Rawat|PERSON|public_figure]].
+
+Policy/Public | Illustration
+Suppose [[Ramesh|PERSON|sample_data]] deposits 1,000 rupees every month for five years.
+
+Policy/Public | History
+The bank was founded in 1921 by [[Lala Kishan Chand|PERSON|unknown]].
+
+Policy/Public | Quote
+The mayor of the city, [[Usha Thakur|PERSON|public_figure]], thanked the volunteers.
+
+General | Mail
+Hi [[Priya Nambiar|PERSON|unknown]], see you at the station at eight. Best, [[Kabir Anand|PERSON|unknown]]
+
+General | Notes from the workshop
+[[Ishaan Roy|PERSON|employee]] of our design team drew the flow. The client, [[Emma Clark|PERSON|customer]], wants it in blue.
+
+General | Visitor list
+| Visitor | Host |
+|---|---|
+| [[Daniel Fox|PERSON|unknown]] | [[Shreya Ghosh|PERSON|employee]] |
+
+General | Minutes
+Present: [[Aditya Rane|PERSON|unknown]], [[Fatima Noor|PERSON|unknown]]. The next meeting is on Tuesday.
+
+General | Courier
+Hand the parcel to [[Sunil Mane|PERSON|unknown]].
+
+General | Office move
+[[Tarun Saxena|PERSON|employee]] from facilities orders the desks from [[Olivia Brown|PERSON|business_contact]] at DeskWorld.
+
+General | Emergency numbers
+In a fire call [[Ganesh Patil|PERSON|employee]], floor warden, on [[+91 97690 44556|PHONE_NUMBER|employee]].
+
+General | Accident report
+[[Nitin Desai|PERSON|unknown]], who was passing by, was hit by the falling board.
+
+General | Data for the demo
+Log in as [[Test User|PERSON|sample_data]] with the mail [[demo@example.org|EMAIL_ADDRESS|sample_data]].
+
+General | Refund
+We returned 500 rupees to [[Jaya Menon|PERSON|customer]], who had bought the wrong ticket from us.

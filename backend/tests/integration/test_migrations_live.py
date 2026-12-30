@@ -15,7 +15,7 @@ from app.modules.access.schemas import unassigned_id
 pytestmark = pytest.mark.integration
 
 BACKEND = Path(__file__).resolve().parents[2]
-HEAD = "0018_ingestion_step"
+HEAD = "0019_pii_policies"
 
 
 def _versions() -> list[str]:
