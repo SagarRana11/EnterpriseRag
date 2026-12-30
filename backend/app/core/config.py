@@ -5,6 +5,8 @@ from cryptography.fernet import Fernet
 from pydantic import EmailStr, Field, SecretStr, ValidationError, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.core.encryption import FileCipher
+
 
 class ConfigError(RuntimeError):
     pass
@@ -70,6 +72,19 @@ class Settings(BaseSettings):
     gdrive_poll_minutes: int = Field(default=30, gt=0)
     # D-0056: where the OAuth callback sends the Admin's browser (`?gdrive=connected|error`).
     gdrive_connected_redirect_url: str = "/"
+
+    # FR-PII-30: comma-separated base64 keys of 32 bytes for originals and review copies. The
+    # first encrypts, all decrypt. A lost key means lost files.
+    pii_data_keys: SecretStr | None = None
+    # FR-PII-31: documents wait for a review before indexing; off until the pages exist.
+    pii_review_enabled: bool = False
+    # FR-PII-24: days a review may wait before a Dept Admin can approve it for the uploader.
+    pii_review_overdue_days: int = Field(default=7, ge=1)
+    # FR-PII-10, FR-PII-11: LLM questions per document, and the confidence a label needs.
+    pii_llm_max_calls: int = Field(default=20, ge=0)
+    pii_label_min_confidence: float = Field(default=0.7, gt=0, le=1)
+    # NFR-PII-05: only after the measurement; until then an LLM label needs an admin.
+    pii_llm_trusted: bool = False
 
     # Chunking and indexing (spec 004, plan "Settings", D-0062). D-0075: `local` embeds with
     # Qwen3-Embedding-0.6B on Ollama (OpenAI-compatible API at embed_base_url); `openai` needs
@@ -255,6 +270,7 @@ class Settings(BaseSettings):
         "gdrive_client_secret",
         "gdrive_redirect_uri",
         "gdrive_token_key",
+        "pii_data_keys",
         "openai_api_key",
         "anthropic_api_key",
         "llm_anthropic_fast_model",
@@ -333,6 +349,17 @@ class Settings(BaseSettings):
                 Fernet(self.gdrive_token_key.get_secret_value().encode())
             except ValueError:
                 raise ValueError("GDRIVE_TOKEN_KEY must be a Fernet key") from None
+        return self
+
+    @model_validator(mode="after")
+    def _pii_keys_usable(self) -> Self:
+        keys = self.pii_data_keys
+        try:
+            cipher = FileCipher.parse(keys.get_secret_value() if keys else None)
+        except ValueError:
+            raise ValueError("PII_DATA_KEYS must hold base64 keys of 32 bytes") from None
+        if self.pii_review_enabled and not cipher.enabled:
+            raise ValueError("PII_DATA_KEYS is required when PII_REVIEW_ENABLED=true")
         return self
 
     @field_validator("log_level", mode="before")

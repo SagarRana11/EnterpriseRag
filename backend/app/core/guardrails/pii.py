@@ -275,6 +275,7 @@ class RedactedTexts:
 
 class TextRedactor(Protocol):
     async def redact_texts(self, texts: Sequence[str]) -> RedactedTexts: ...
+    async def detect_texts(self, texts: Sequence[str]) -> DetectedTexts: ...
 
 
 class PresidioTextRedactor:

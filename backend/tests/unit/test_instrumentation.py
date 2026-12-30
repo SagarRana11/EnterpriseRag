@@ -240,3 +240,19 @@ def test_ac_fnd_14_configure_telemetry_is_idempotent() -> None:
     first = configure_telemetry(_settings(), "svc")
     assert configure_telemetry(_settings(), "svc") is first
     assert trace.get_tracer_provider() is first
+
+
+def test_nfr_pii_04_libraries_that_log_content_are_quiet() -> None:
+    configure_logging("DEBUG")
+    try:
+        # Found by the end-to-end leak search: the chat message, and the uploaded file's name.
+        for name in (
+            "nemoguardrails.colang.v1_0.runtime.runtime",
+            "docling.document_converter",
+            "docling.backend.md_backend",
+            "presidio-analyzer",
+        ):
+            assert not logging.getLogger(name).isEnabledFor(logging.INFO), name
+        assert logging.getLogger("app.main").isEnabledFor(logging.DEBUG)
+    finally:
+        configure_logging("INFO")

@@ -7,6 +7,8 @@ from datetime import UTC, datetime
 from typing import Any
 
 SECURITY_LOGGER = "security"
+# NFR-PII-04: below WARNING these write chat messages, document text and file names.
+_TALKATIVE = ("docling", "docling_core", "nemoguardrails", "presidio-analyzer")
 
 # LogRecord attributes that are plumbing, not caller-supplied `extra` fields.
 _RESERVED = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
@@ -40,6 +42,8 @@ def configure_logging(level: str) -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=level, handlers=[handler], force=True)
+    for name in _TALKATIVE:
+        logging.getLogger(name).setLevel(logging.WARNING)
     # arq's CLI attaches its own handler; drop it so lines are not printed twice (TD-0010).
     arq_logger = logging.getLogger("arq")
     arq_logger.handlers.clear()
