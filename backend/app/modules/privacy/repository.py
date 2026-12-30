@@ -62,6 +62,9 @@ class PrivacyRepository(Protocol):
     async def viewed_since(
         self, review_id: uuid.UUID, user_id: uuid.UUID, since: datetime
     ) -> bool: ...
+    async def viewed(
+        self, review_ids: Collection[uuid.UUID], user_id: uuid.UUID
+    ) -> set[uuid.UUID]: ...
     async def audit(
         self,
         tenant_id: uuid.UUID,
@@ -216,6 +219,15 @@ class SqlPrivacyRepository:
             AuditRow.at >= since,
         )
         return await self._s.scalar(q.limit(1)) is not None
+
+    async def viewed(self, review_ids: Collection[uuid.UUID], user_id: uuid.UUID) -> set[uuid.UUID]:
+        q = select(AuditRow.review_id).distinct()
+        q = q.where(
+            AuditRow.review_id.in_(review_ids),
+            AuditRow.user_id == user_id,
+            AuditRow.kind == "viewed",
+        )
+        return {i for i in await self._s.scalars(q) if i is not None}
 
     async def audit(
         self,

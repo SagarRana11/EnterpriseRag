@@ -5,7 +5,15 @@ import asyncio
 import logging
 import uuid
 from collections import OrderedDict
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Awaitable,
+    Callable,
+    Collection,
+    Iterable,
+    Mapping,
+    Sequence,
+)
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -39,6 +47,7 @@ from app.modules.privacy.result import (
     Result,
     ReviewCopy,
     Rules,
+    behind,
     compute,
     ids_of,
     ranges,
@@ -154,6 +163,9 @@ class People(Protocol):
     """Port implemented by `auth.service.UserDirectory`."""
 
     async def active_users(self, tenant_id: uuid.UUID) -> list[CurrentUser]: ...
+    async def emails(
+        self, tenant_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, str]: ...
 
 
 class Jobs(Protocol):
@@ -802,8 +814,10 @@ class PrivacyService:
         async with self._repos() as repo:
             rows = await repo.reviews(user.tenant_id, states or sorted(OPEN_STATES))
             requests = await repo.requests([r.id for r in rows])
+            viewed = await repo.viewed([r.id for r in rows], user.id)
         versions = await self._versions.many(user.tenant_id, [r.version_id for r in rows])
         active = await self._people.active_users(user.tenant_id)
+        emails = await self._people.emails(user.tenant_id, {r.owner_id for r in rows})
         out = []
         for review in rows:
             v = versions.get(review.version_id)
@@ -814,7 +828,7 @@ class PrivacyService:
             caller = await self._caller(user, review, v, active)
             if caller.sees:
                 mine_requests = [r for r in requests if r.review_id == review.id]
-                out.append(self._summary(review, v, caller, mine_requests))
+                out.append(self._summary(review, v, caller, mine_requests, emails, viewed))
         return out
 
     def _summary(
@@ -823,6 +837,8 @@ class PrivacyService:
         v: ReviewVersion,
         caller: Caller,
         requests: Sequence[ReviewRequest],
+        emails: Mapping[uuid.UUID, str],
+        viewed: Collection[uuid.UUID],
     ) -> ReviewSummary:
         state = ReviewState(review.state)
         return ReviewSummary(
@@ -836,6 +852,8 @@ class PrivacyService:
             state=state,
             revision=review.revision,
             owner_id=review.owner_id,
+            owner_email=emails.get(review.owner_id),
+            viewed=review.id in viewed,
             detections=review.detections,
             uncertain=review.uncertain,
             open_requests=sum(r.state == RequestState.OPEN for r in requests),
@@ -852,17 +870,23 @@ class PrivacyService:
             review, v, caller = await self._visible(repo, user, review_id)
             requests = await repo.requests([review.id])
             earlier = await self._earlier(repo, review)
+            viewed = await repo.viewed([review.id], user.id)
             policy, _ = await policy_store.load(
                 repo, review.tenant_id, review.category_id, review.policies or None
             )
+        corrections = [correction_out(c) for c in corrections_of(review)]
+        named = {review.owner_id, *(c.user_id for c in corrections)}
+        named |= {x for r in requests for x in (r.requested_by, r.decided_by) if x is not None}
+        emails = await self._people.emails(review.tenant_id, named)
         return ReviewDetail(
-            **self._summary(review, v, caller, requests).model_dump(),
+            **self._summary(review, v, caller, requests, emails, viewed).model_dump(),
             filename=v.filename,
             policy_versions=dict(review.policies),
             requests=[request_out(r) for r in requests],
-            corrections=[correction_out(c) for c in corrections_of(review)],
+            corrections=corrections,
             earlier_exceptions=earlier,
             types=policy_store.entity_infos(policy.locks),
+            people=emails,
             error=review.error,
         )
 
@@ -928,9 +952,10 @@ class PrivacyService:
         review, result = await self._shown(user, review_id)
         pieces = await asyncio.to_thread(lambda: result.pieces)
         page = pieces[offset : offset + limit]
+        made = await asyncio.to_thread(behind, result, corrections_of(review))
         return PartsPage(
             revision=review.revision,
-            parts=[part_out(result, at, a, b) for at, a, b in page],
+            parts=[part_out(result, at, a, b, made) for at, a, b in page],
             total=len(pieces),
             next_offset=offset + limit if offset + limit < len(pieces) else None,
         )
@@ -956,10 +981,11 @@ class PrivacyService:
             and (action is None or g.items[0].action == action)
             and (uncertain is None or g.items[0].uncertain == uncertain)
         ]
+        made = await asyncio.to_thread(behind, result, corrections_of(review))
         found.sort(key=lambda g: (not g.items[0].uncertain, g.number))
         return GroupsPage(
             revision=review.revision,
-            groups=[group_out(g.number, g.items) for g in found[offset : offset + limit]],
+            groups=[group_out(g.number, g.items, made) for g in found[offset : offset + limit]],
             total=len(found),
             next_offset=offset + limit if offset + limit < len(found) else None,
         )

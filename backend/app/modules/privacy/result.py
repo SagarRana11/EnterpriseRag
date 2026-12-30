@@ -112,6 +112,7 @@ class Item:
     uncertain: bool = False
     wrong: bool = False
     marked: bool = False
+    mark: str | None = None  # the correction that marked it
     group: int = -1
     replacement: str | None = None
 
@@ -320,6 +321,15 @@ def _targets(found: Sequence[Found], corrections: Sequence[Correction]) -> dict[
     return {n: c for c in corrections for n in ids_of(found, c)}
 
 
+def behind(result: "Result", corrections: Sequence[Correction]) -> dict[int, str]:
+    """FR-PII-34: detection id -> the last correction of it, also one that waits for an admin."""
+    found = result.copy.detections or []
+    out = {
+        n: c.id for n, c in _targets(found, [c for c in corrections if c.kind != "mark"]).items()
+    }
+    return out | {i.id: i.mark for i in result.items if i.mark}
+
+
 def _item(copy: ReviewCopy, n: int, d: Found, rules: Rules, c: Correction | None) -> Item:
     unsure = rules.unsure(d)
     label, confidence, reason = d.label, d.confidence, d.reason
@@ -408,6 +418,7 @@ def _with_marks(
                     unsure=any(i.unsure for i in strict),
                     uncertain=any(i.uncertain for i in strict),
                     marked=True,
+                    mark=mark.id,
                 )
                 next_id += 1
                 here = sorted([i for i in here if i not in near] + [item], key=lambda i: i.start)

@@ -169,6 +169,13 @@ class FakePrivacyRepo:
             for a in self._all(AuditRow)
         )
 
+    async def viewed(self, review_ids: Collection[uuid.UUID], user_id: uuid.UUID) -> set[uuid.UUID]:
+        return {
+            a.review_id
+            for a in self._all(AuditRow)
+            if a.kind == "viewed" and a.user_id == user_id and a.review_id in review_ids
+        }
+
     async def audit(
         self,
         tenant_id: uuid.UUID,
@@ -339,9 +346,16 @@ class FakeJobs:
 class FakePeople:
     def __init__(self, *users: CurrentUser) -> None:
         self.users = list(users)
+        self.closed: list[CurrentUser] = []
 
     async def active_users(self, tenant_id: uuid.UUID) -> list[CurrentUser]:
         return [u for u in self.users if u.tenant_id == tenant_id]
+
+    async def emails(
+        self, tenant_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        everyone = [*self.users, *self.closed]
+        return {u.id: u.email for u in everyone if u.tenant_id == tenant_id and u.id in user_ids}
 
 
 def text(*parts: str, page: int = 1) -> ParsedDocument:

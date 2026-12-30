@@ -112,6 +112,12 @@ def general_category_id(tenant_id: uuid.UUID) -> uuid.UUID:
     return uuid.uuid5(tenant_id, "pii-category:general")
 
 
+class PrivacySettings(BaseModel):
+    """FR-PII-35: whether an upload needs a category."""
+
+    review_enabled: bool
+
+
 # --- Reviews --------------------------------------------------------------------------------------
 
 
@@ -169,6 +175,8 @@ class ReviewSummary(BaseModel):
     state: ReviewState
     revision: int
     owner_id: uuid.UUID
+    owner_email: str | None  # FR-PII-33
+    viewed: bool  # FR-PII-36: the caller opened the text
     detections: int
     uncertain: int
     open_requests: int
@@ -208,6 +216,7 @@ class ReviewDetail(ReviewSummary):
     corrections: list[CorrectionOut]
     earlier_exceptions: list[EarlierException]
     types: list[EntityInfo]  # for a mark and for an exception
+    people: dict[uuid.UUID, str]  # FR-PII-33: emails of everyone named above
     error: str | None
 
 
@@ -228,6 +237,7 @@ class DetectionOut(BaseModel):
     uncertain: bool
     wrong: bool
     marked: bool
+    correction_id: uuid.UUID | None  # FR-PII-34
 
 
 class PartOut(BaseModel):
@@ -267,6 +277,7 @@ class GroupOut(BaseModel):
     uncertain: bool
     wrong: bool
     marked: bool
+    correction_id: uuid.UUID | None  # FR-PII-34; None when its places have different ones
     count: int
     first_at: str
 

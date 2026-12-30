@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from datetime import UTC, datetime, timedelta
 from typing import Annotated
 
@@ -446,6 +446,14 @@ class UserDirectory:
         async with self._sessions() as session:
             users = await SqlAuthRepository(session).list_users(tenant_id)
         return [_current(u) for u in users if u.is_active]
+
+    async def emails(
+        self, tenant_id: uuid.UUID, user_ids: Collection[uuid.UUID]
+    ) -> dict[uuid.UUID, str]:
+        """Also of closed accounts: a review names who worked on it."""
+        async with self._sessions() as session:
+            users = await SqlAuthRepository(session).list_users(tenant_id)
+        return {u.id: u.email for u in users if u.id in user_ids}
 
 
 def get_settings(request: Request) -> Settings:

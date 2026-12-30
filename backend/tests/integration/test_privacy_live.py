@@ -172,6 +172,16 @@ def live(test: Any) -> None:
     asyncio.run(go())
 
 
+def test_ac_pii_26_emails_stay_in_the_tenant_and_outlive_the_account(migrated: None) -> None:
+    async def go(w: Live) -> None:
+        await w.sql("UPDATE users SET is_active = false WHERE id = :i", i=w.second.id)
+        people = UserDirectory(async_sessionmaker(w.ctx["db_engine"], expire_on_commit=False))
+        assert await people.emails(w.tenant, {w.second.id}) == {w.second.id: w.second.email}
+        assert await people.emails(uuid.uuid4(), {w.second.id}) == {}
+
+    live(go)
+
+
 def test_from_upload_to_release_and_new_policy(migrated: None) -> None:
     async def go(w: Live) -> None:
         doc = uuid.uuid4()
@@ -186,6 +196,9 @@ def test_from_upload_to_release_and_new_policy(migrated: None) -> None:
             assert b"Asha" not in raw and b"ABCDE1234F" not in raw
         groups = {g.value: g for g in (await w.service.groups(w.boss, r, 0, 50)).groups}
         assert {"ABCDE1234F", "+91 98765 43210"} <= set(groups)
+        # AC-PII-29
+        assert (await w.service.detail(w.boss, r)).viewed
+        assert not (await w.service.detail(w.second, r)).viewed
         pan = CorrectionIn(revision=1, group=groups["ABCDE1234F"].group, wrong=True)
         await w.service.correct(w.boss, r, pan)
         ask = RequestIn(

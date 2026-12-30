@@ -1,7 +1,7 @@
 """Between a computed revision and what the API and ingestion get (spec 023)."""
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 from pathlib import PurePath
 from typing import Any
@@ -66,7 +66,11 @@ def released_text(result: Result) -> ReleasedText:
     )
 
 
-def _detection(i: Item, start: int) -> DetectionOut:
+def _id(correction: str | None) -> uuid.UUID | None:
+    return uuid.UUID(correction) if correction else None
+
+
+def _detection(i: Item, start: int, behind: Mapping[int, str]) -> DetectionOut:
     return DetectionOut(
         id=i.id,
         group=i.group,
@@ -84,10 +88,11 @@ def _detection(i: Item, start: int) -> DetectionOut:
         uncertain=i.uncertain,
         wrong=i.wrong,
         marked=i.marked,
+        correction_id=_id(behind.get(i.id)),
     )
 
 
-def part_out(result: Result, at: str, start: int, end: int) -> PartOut:
+def part_out(result: Result, at: str, start: int, end: int, behind: Mapping[int, str]) -> PartOut:
     shown, items = result.piece(at, start, end)
     element = result.copy.element(at) if at[0] == "e" else None
     kinds = {TITLE: "title", FILE: "filename"}
@@ -101,12 +106,13 @@ def part_out(result: Result, at: str, start: int, end: int) -> PartOut:
         else [],
         text=result.copy.texts[at][start:end],
         sanitized=shown,
-        detections=[_detection(i, start) for i in items],
+        detections=[_detection(i, start, behind) for i in items],
     )
 
 
-def group_out(number: int, items: Sequence[Item]) -> GroupOut:
+def group_out(number: int, items: Sequence[Item], behind: Mapping[int, str]) -> GroupOut:
     i = items[0]
+    corrections = {behind.get(x.id) for x in items}
     return GroupOut(
         group=number,
         unit=i.unit,
@@ -121,6 +127,7 @@ def group_out(number: int, items: Sequence[Item]) -> GroupOut:
         uncertain=i.uncertain,
         wrong=i.wrong,
         marked=i.marked,
+        correction_id=_id(corrections.pop()) if len(corrections) == 1 else None,
         count=len(items),
         first_at=i.at,
     )

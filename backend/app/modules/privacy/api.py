@@ -33,6 +33,7 @@ from app.modules.privacy.schemas import (
     PolicyIn,
     PolicyOut,
     PolicyView,
+    PrivacySettings,
     ReEvaluateIn,
     ReEvaluateResult,
     RejectIn,
@@ -98,6 +99,11 @@ User = Annotated[CurrentUser, Depends(require_user)]
 Reviews = Annotated[PrivacyService, Depends(get_privacy)]
 Admin = Annotated[PrivacyAdmin, Depends(get_admin)]
 Offset = Annotated[int, Query(ge=0)]
+
+
+@router.get("/settings")
+async def get_settings(reviews: Reviews) -> PrivacySettings:
+    return PrivacySettings(review_enabled=reviews.enabled)
 
 
 # --- Reviews --------------------------------------------------------------------------------------
