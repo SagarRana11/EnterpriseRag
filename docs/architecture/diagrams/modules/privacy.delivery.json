@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "40fd13ef-6324-4e5a-ae4c-28c2662a901f",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/private/tmp/claude-503/s/239107482732/scratchpad/d/privacy.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/docs/architecture/diagrams/modules/privacy.html",
+  "specification": {
+    "sha256": "b747932207126c1f89d4a7759898a48bda0343b3865de51a2e5d020d773fa204",
+    "bytes": 5222
+  },
+  "artifact": {
+    "sha256": "b1efea856eaeec117cd7d4cb27bcd8a9b02e1d6f4972523d8583f0e12777c586",
+    "bytes": 968528
+  }
+}

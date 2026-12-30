@@ -1,17 +1,17 @@
 {
   "schemaVersion": 1,
-  "receiptId": "e16a15ef-bda0-479a-91d9-8b1d9e724e8b",
+  "receiptId": "df421749-6c49-4170-bf30-a938e5a70c3a",
   "status": "current",
   "command": "deliver",
   "type": "architecture",
-  "input": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/.archify/task-013/ingestion.json",
-  "output": "/Users/ggn07581/Desktop/sagar/RAG_PROJ/docs/architecture/diagrams/modules/ingestion.html",
+  "input": "/private/tmp/claude-503/s/239107482732/scratchpad/d/ingestion.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/docs/architecture/diagrams/modules/ingestion.html",
   "specification": {
-    "sha256": "9ff2d721817e0bd6bb48bc2e36dc22389e43bc14d0cbf25337ee1dd0b89a2361",
-    "bytes": 5964
+    "sha256": "6ee529b1701ae68410e4615e29a3a6898769ed28d6c97f99379e88a96a3adf97",
+    "bytes": 5510
   },
   "artifact": {
-    "sha256": "e45393c5501a06a8a13c00ebb1dda2f7e6ed785ef05c56d258ae37f035aa45b3",
-    "bytes": 963565
+    "sha256": "1ff9eb7d49f441448e959b93d7b4299feff9270d41c8b7bd40a287a2f03cc450",
+    "bytes": 972154
   }
 }

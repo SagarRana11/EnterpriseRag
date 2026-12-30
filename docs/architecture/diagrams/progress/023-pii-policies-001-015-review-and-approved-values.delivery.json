@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "68682bf6-7286-4a39-9060-2259808bc01d",
+  "status": "current",
+  "command": "deliver",
+  "type": "architecture",
+  "input": "/private/tmp/claude-503/s/239107482732/scratchpad/d/snap.json",
+  "output": "/Users/ggn07581/Desktop/Rag/backend/docs/architecture/diagrams/progress/023-pii-policies-001-015-review-and-approved-values.html",
+  "specification": {
+    "sha256": "39b62f0eb3978721b914a77d1cc0a7640367dac67acb5402f284e72c2992db40",
+    "bytes": 5622
+  },
+  "artifact": {
+    "sha256": "27c472a4af5ef7cbd385d09555316a852313511c8a975216132a8307b8477ea1",
+    "bytes": 975663
+  }
+}

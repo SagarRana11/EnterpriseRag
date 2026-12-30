@@ -162,4 +162,4 @@ Given a stricter organisation policy, When it is saved, Then affected documents 
 - Spec 022: whichever is built second adds its part: `tenant_id` policies for the new tables, and the platform flag for the platform policy.
 
 ## Open questions
-- `PII_LABEL_MIN_CONFIDENCE` and `PII_LLM_MAX_CALLS`: set from measurements in task 005.
+- None. `PII_LABEL_MIN_CONFIDENCE` 0.7 and `PII_LLM_MAX_CALLS` 20 were kept after the measurement of task 005 (D-0221).

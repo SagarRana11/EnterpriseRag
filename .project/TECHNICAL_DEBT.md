@@ -8,6 +8,13 @@ Fields: ID, title, type (code | architecture | test | tooling | docs | security)
 
 ## Open
 
+### TD-0090 Known limits of the review of personal data
+- Type: quality    Severity: medium    Introduced: 2026-12-30, spec 023
+- Description: (1) The review copy is kept in the memory of each API process, so the first page of a very large review in a fresh process takes 1.3 to 2.5 s (measured for the HR register: 1.8 s; NFR-PII-02 says 2 s at p95; later pages take 0.02 s). (2) Detection does not see mail addresses with an invented ending such as `.test`, nor what it misses in general (TD-0059); only the uploader's mark helps. (3) A value is approved for a question when an equal value stands in a found, released passage, so two people of the same name are not told apart. (4) A restore of a backup with encrypted originals was not tried. (5) A name that stands in lower case anywhere in a document counts as a common word and is not detected in it at all (older rule); only a mark helps. (6) Until a review is approved, people who may read the document see its title and file name unmasked in the document list, as before spec 023. (7) Changing the category in a review changes it for the document at once, so the version in the index can be listed as outdated while the review still waits. (8) Two admins who each labelled an uncertain value cannot accept or approve for each other until one takes a label back, an older acceptance still counts there, and `can_approve` does not show it. (9) A correction of a whole column that an admin accepted because of one locked type is not asked again when another type in that column is locked later; the request names only the first type. (10) "Evaluate again" has two rare races, both seen by the Evaluator on real Postgres: a click between the last failed attempt and the version turning `failed` leaves the review stuck until the document itself is retried; a click at the moment an admin releases the same version from quarantine lets both requests wait for each other, without a timeout. Fix: call `reopen` before the review row is locked and before the attempts are checked. (11) `privacy/service.py` still has about 1,500 lines.
+- Impact: a short wait; a missed value reaches the index and a cloud provider when the uploader does not see it.
+- Proposed fix: (1) store the copy in parts; (4) try it on a test stack before the switch is turned on in production.
+- Target: before `PII_REVIEW_ENABLED` is turned on for real users.    Status: Open
+
 ### TD-0089 Sheets with two header rows cannot be asked with SQL
 
 - Type: correctness Severity: medium Introduced: found 2026-12-29, Chunking/table-headers/017 (D-0216)

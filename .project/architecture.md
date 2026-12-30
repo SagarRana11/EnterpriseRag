@@ -19,6 +19,7 @@ Describes what is approved. Module list per ADR-0001 (Accepted). Scope detail: [
 | agent | LangGraph: intent classification, table and graph evidence beside passage search, L1 routing, L2 planning, decomposition, self-correction (max 2 loops), answer generation with citations, outcome handling (no/partial/conflicting info) | agent run state |
 | conversation | Sessions, recent turns + rolling summary, SSE streaming of tokens and steps, feedback, export | conversations, messages, feedback (Postgres) |
 | guardrails | Input, ingestion, retrieval, agent, output, conversational, reliability guardrails (NeMo, Presidio, Guardrails AI, PI classifier, validators) | security events |
+| privacy | PII policies on three levels, context labels, the uploader's review with admin decisions, release of the approved text, audit log and dashboard numbers ([ADR-0013](../docs/adr/0013-privacy-module-and-approved-values.md)) | categories, policies, reviews, requests, audit log (Postgres); review copies (object store, encrypted) |
 | evaluation | Golden set (synthetic + Admin review), offline runs, online sampling, RAGAS/DeepEval | golden sets, eval runs (Postgres) |
 
 Cross-cutting in `core`: config, logging, db sessions, tracing (Langfuse + OpenTelemetry), metrics (Prometheus).
@@ -26,6 +27,8 @@ Cross-cutting in `core`: config, logging, db sessions, tracing (Langfuse + OpenT
 Provider adapters (C-ARCH-3): LLM (OpenAI; Claude fallback), embeddings (OpenAI), reranker (Cohere), vector (Qdrant), graph (Neo4j), transcription (Whisper), vision (OpenAI), Drive.
 
 ## Data flow
+With `PII_REVIEW_ENABLED` on, step 1 stops after parsing: the version waits (`awaiting_review`) until the uploader approves the masked text, and only that text is chunked, indexed and shown to readers. The original and the unmasked review copy stay in the object store, encrypted. Values that a released document keeps are approved for the question that finds them: they go to a cloud provider and into the answer as they are, everything else goes out as a temporary identifier (`core/guardrails/kept.py`), or as a tag to a cloud embedding provider (`retrieval/embedding.py`, D-0223).
+
 1. **Ingest** (Admin): upload/Drive → ingestion guardrails (PI, PII, malware, quality) → parse/OCR/transcribe/keyframes+vision → chunk (strategy per type) → embed → Qdrant + BM25 + Neo4j + SQL tables; new version supersedes old for answering.
 2. **Query** (any user): input guardrails → intent classification → small talk / follow-up / out-of-scope / knowledge → query understanding → enhancement → router (dense, BM25, SQL, graph) → RRF → rerank → MMR → evidence evaluation → generate or retry/decompose (≤2) → output guardrails → SSE stream with citations.
 3. **Failure**: retry ×2 → degraded mode → user message → trace + Admin alert.

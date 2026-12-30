@@ -225,3 +225,11 @@ Refs: spec 017 Evaluation/live-run-agreement/005
 - 2026-12-29 (D-0216): the chunk limit and "each part repeats the header" were both met, yet 601 of 602 chunks of a sheet had no column names, because the parser had put the group names of merged cells in the first row. Tests with one header row could not show it. Lesson: for tables, check on a real file that a value in any chunk can be read with its column name. Also: container-backed tests no longer run on push (D-0213), so run those of a module after changing it; a test broken by D-0189 stayed unseen for a day.
 
 - 2026-12-29 (spec 023): splitting detection from masking passed 84 tests and a sample of 30 real texts, yet 25 of 447 real texts differed: Presidio joins neighbours with `^( )+$`, and `$` also matches before a last line break. Lesson: for a change that must keep the output, run old and new code side by side on every real text at hand, and replace a slow model that did not change with a cheap finder that marks far too much.
+
+- 2026-12-30 (spec 023): code review of our own log calls found no personal data, but a search of all output after a full run did: two libraries logged chat messages and file names at INFO. Lesson: prove "never logged" by running the real path with invented names and searching logs, Redis, every table and every file for them.
+
+- 2026-12-30 (spec 023): a passage from the graph can hold the title of another document, so "the hit comes from a reviewed document" did not mean "all its text was reviewed". Lesson: before trusting a text because of its source, check whether parts of it come from somewhere else.
+
+- 2026-12-30 (spec 023): a test for a lock contained a line that evaluated the review by hand "if it was not looked at again", and so hid that the product never did it. Lesson: a test must not perform the step it is there to prove; when the state is not what the rule says, that is the finding. Also, a policy change must be compared by what it forbids, not only by what it changes by default.
+
+- 2026-12-30 (spec 023): in-memory fakes ignore row locks, so no unit test could show that a policy save missed a review created while it ran. Lesson: every "nothing can happen in between" in a docstring needs a test on real Postgres that makes it happen.
