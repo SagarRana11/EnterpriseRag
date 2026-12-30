@@ -38,7 +38,7 @@ class IngestionRepository(Protocol):
         self, tenant_id: uuid.UUID, document_id: uuid.UUID, version_id: uuid.UUID
     ) -> DocumentVersion | None: ...
     async def active_versions(
-        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int | None
     ) -> list[tuple[Document, DocumentVersion]]: ...
     async def commit(self) -> None: ...
     async def rollback(self) -> None: ...
@@ -57,6 +57,7 @@ class PipelineRepository(IngestionRepository, Protocol):
     async def rejected_since(
         self, updated_after: datetime, limit: int
     ) -> list[DocumentVersion]: ...
+    async def version_ids_after(self, after: uuid.UUID | None, limit: int) -> list[uuid.UUID]: ...
 
 
 class GdriveRepository(IngestionRepository, Protocol):
@@ -165,7 +166,7 @@ class SqlIngestionRepository:
         return found
 
     async def active_versions(
-        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int | None
     ) -> list[tuple[Document, DocumentVersion]]:
         stmt = (
             select(Document, DocumentVersion)
@@ -182,6 +183,36 @@ class SqlIngestionRepository:
             # Keyset on (updated_at, id): rows sharing a timestamp are not skipped between pages.
             stmt = stmt.where(tuple_(Document.updated_at, Document.id) > tuple_(*after))
         return [(d, v) for d, v in (await self._session.execute(stmt)).all()]
+
+    async def with_documents(
+        self, tenant_id: uuid.UUID, version_ids: Sequence[uuid.UUID]
+    ) -> list[tuple[Document, DocumentVersion]]:
+        if not version_ids:
+            return []
+        stmt = (
+            select(Document, DocumentVersion)
+            .join(DocumentVersion, DocumentVersion.document_id == Document.id)
+            .where(
+                DocumentVersion.tenant_id == tenant_id,
+                DocumentVersion.id.in_(version_ids),
+                Document.deleted_at.is_(None),
+            )
+        )
+        return [(d, v) for d, v in (await self._session.execute(stmt)).all()]
+
+    async def reviewed(
+        self, tenant_id: uuid.UUID, refs: Sequence[tuple[uuid.UUID, int]]
+    ) -> frozenset[tuple[uuid.UUID, int]]:
+        if not refs:
+            return frozenset()
+        stmt = select(DocumentVersion.document_id, DocumentVersion.version).where(
+            DocumentVersion.tenant_id == tenant_id,
+            DocumentVersion.document_id.in_({d for d, _ in refs}),
+            DocumentVersion.reviewed,
+            DocumentVersion.status == VersionStatus.READY,
+        )
+        rows = {(d, n) for d, n in (await self._session.execute(stmt)).all()}
+        return frozenset(rows & set(refs))
 
     async def commit(self) -> None:
         await self._session.commit()
@@ -227,11 +258,19 @@ class SqlIngestionRepository:
                 DocumentVersion.status == VersionStatus.REJECTED,
                 # Malware rejections only: quarantine rejections carry a reason (D-0050).
                 DocumentVersion.quarantine_reason.is_(None),
+                # So does a rejection in the review step (FR-PII-20).
+                DocumentVersion.needs_review.is_(False),
                 DocumentVersion.updated_at >= updated_after,
             )
             .order_by(DocumentVersion.updated_at)
             .limit(limit)
         )
+        return list(await self._session.scalars(stmt))
+
+    async def version_ids_after(self, after: uuid.UUID | None, limit: int) -> list[uuid.UUID]:
+        stmt = select(DocumentVersion.id).order_by(DocumentVersion.id).limit(limit)
+        if after is not None:
+            stmt = stmt.where(DocumentVersion.id > after)
         return list(await self._session.scalars(stmt))
 
     async def connection(self, tenant_id: uuid.UUID) -> GdriveConnection | None:

@@ -154,6 +154,16 @@ async def test_ac_ing_10_new_files_create_documents_recursively(w: World) -> Non
 
 
 @sync
+async def test_ac_pii_13_files_get_the_category_of_their_folder(w: World) -> None:
+    w.connect()
+    category = uuid.uuid4()
+    next(iter(w.repo.folder_rows.values())).category_id = category
+    w.add(ROOT, drive_file("f1", "a.txt", b"alpha"), b"alpha")
+    await w.sync()
+    assert [d.category_id for d in w.repo.documents.values()] == [category]
+
+
+@sync
 async def test_ac_ing_10_unchanged_files_skipped_without_download(w: World) -> None:
     w.connect()
     w.add(ROOT, drive_file("f1", "a.txt", b"alpha"), b"alpha")

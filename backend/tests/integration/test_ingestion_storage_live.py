@@ -9,7 +9,9 @@ import uuid
 import pytest
 
 from app.core.config import load_settings
+from app.core.encryption import MAGIC, FileCipher
 from app.modules.ingestion.storage import (
+    EncryptingObjectStore,
     ObjectNotFoundError,
     S3ObjectStore,
     original_key,
@@ -76,3 +78,52 @@ def test_nfr_ing_02_large_object_streams_with_bounded_memory() -> None:
     # Measured ~33 MiB for both 48 and 128 MiB objects: bounded by multipart parts and
     # s3transfer queues, not by object size.
     assert peak < 48 * MIB, f"peak {peak / MIB:.1f} MiB"
+
+
+def test_ac_pii_21_encrypted_round_trip_on_minio() -> None:
+    plain = S3ObjectStore.from_settings(load_settings())
+    store = EncryptingObjectStore(plain, FileCipher([bytes(32)]))
+    key = original_key(uuid.uuid4(), uuid.uuid4(), 1)
+    data = bytes(range(256)) * 80_000  # 20 MB, so the upload has several parts
+
+    async def go() -> None:
+        try:
+            await plain.put_bytes(key, data, "application/pdf")
+            assert await store.get_bytes(key) == data  # stored before encryption
+            assert await store.encrypt_stored(key)
+            assert not await store.encrypt_stored(key)
+            assert (await plain.get_bytes(key)).startswith(MAGIC)
+            assert data[:64] not in await plain.get_bytes(key)
+            assert await store.get_bytes(key) == data
+        finally:
+            await plain.delete(key)
+
+    asyncio.run(go())
+
+
+def test_nfr_pii_06_encryption_adds_little_memory() -> None:
+    size = 50 * MIB
+    plain = S3ObjectStore.from_settings(load_settings())
+    sealed = EncryptingObjectStore(plain, FileCipher([bytes(32)]))
+    key = original_key(uuid.uuid4(), uuid.uuid4(), 1)
+
+    async def go(store: S3ObjectStore | EncryptingObjectStore) -> int:
+        total = 0
+        try:
+            await store.put_stream(key, io.BufferedReader(_Zeros(size)), "application/pdf")
+            async for chunk in await store.open_stream(key):
+                total += len(chunk)
+        finally:
+            await store.delete(key)
+        return total
+
+    peaks = []
+    for store in (plain, sealed):
+        tracemalloc.start()
+        try:
+            assert asyncio.run(go(store)) == size
+            peaks.append(tracemalloc.get_traced_memory()[1] / MIB)
+        finally:
+            tracemalloc.stop()
+    print(f"peak MiB plain {peaks[0]:.1f} encrypted {peaks[1]:.1f}")
+    assert peaks[1] - peaks[0] < 16

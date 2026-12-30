@@ -325,6 +325,19 @@ class AccessService:
             self._can(roles.get(d), "document", "manage") for d in department_ids
         )
 
+    async def can_review_own(self, user: CurrentUser, department_ids: Sequence[uuid.UUID]) -> bool:
+        """FR-PII-15: an uploader keeps the review of their document while they still hold an
+        uploading role in one of its departments."""
+        if self.is_super_admin(user):
+            return True
+        roles = await self._roles(user)
+        return any(self._can(roles.get(d), "review", "own") for d in department_ids)
+
+    def can_manage_policies(self, user: CurrentUser, *, platform: bool = False) -> bool:
+        """BR-PII-08: until spec 022 both levels belong to the admin role."""
+        role = SUPER_ADMIN if self.is_super_admin(user) else None
+        return self._can(role, "platform_policy" if platform else "policy", "manage")
+
     # --- Me (FR-ACC-21) -----------------------------------------------------------------------
     async def me(self, user: CurrentUser) -> MeOut:
         depts = await self._departments(user.tenant_id)

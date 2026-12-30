@@ -12,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from redis.asyncio import Redis
 from sqlalchemy import exists, func, select, text
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.core.logging import security_logger
@@ -233,6 +233,10 @@ async def current_user(
     # Tenant scoping will trust the claim, so it must match the user row (D-0032).
     if user is None or not user.is_active or claims["tenant_id"] != str(user.tenant_id):
         raise AuthError
+    return _current(user)
+
+
+def _current(user: User) -> CurrentUser:
     return CurrentUser(
         id=user.id,
         email=user.email,
@@ -430,6 +434,18 @@ def unauthorized() -> HTTPException:
 
 def _forbidden() -> HTTPException:
     return HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden")
+
+
+class UserDirectory:
+    """Active accounts of a tenant, for modules that must know who else could act (BR-PII-04)."""
+
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+
+    async def active_users(self, tenant_id: uuid.UUID) -> list[CurrentUser]:
+        async with self._sessions() as session:
+            users = await SqlAuthRepository(session).list_users(tenant_id)
+        return [_current(u) for u in users if u.is_active]
 
 
 def get_settings(request: Request) -> Settings:

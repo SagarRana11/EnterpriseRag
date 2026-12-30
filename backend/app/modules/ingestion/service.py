@@ -5,7 +5,7 @@ NFR-ING-05); it takes a tenant id, not an Admin."""
 
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO, Protocol
 
@@ -17,6 +17,9 @@ from app.core.logging import security_logger
 from app.modules.access.schemas import Classification, Scope
 from app.modules.auth.schemas import CurrentUser
 from app.modules.ingestion.checks import compute_checks
+from app.modules.ingestion.gate import ReviewGate as ReviewGate
+from app.modules.ingestion.gate import UnknownCategory as UnknownCategory
+from app.modules.ingestion.gate import review_version
 from app.modules.ingestion.models import Document, DocumentVersion, Source, VersionStatus
 
 # Re-exported: other modules and the wiring files use these via ingestion.service.
@@ -45,6 +48,8 @@ from app.modules.ingestion.notify import (
 )
 from app.modules.ingestion.pipeline import should_activate
 from app.modules.ingestion.repository import IngestionRepository, SqlIngestionRepository
+from app.modules.ingestion.review import NotReleasable as NotReleasable
+from app.modules.ingestion.review import ReviewedVersions as ReviewedVersions
 from app.modules.ingestion.schemas import (
     ActiveParsed,
     DocumentAccess,
@@ -53,19 +58,22 @@ from app.modules.ingestion.schemas import (
     IndexSummary,
     ParsedDocument,
     ReadyVersionRef,
+    ReviewBrief,
+    ReviewVersion,
     UploadAccepted,
     VersionOut,
 )
 from app.modules.ingestion.storage import (
     ObjectNotFoundError,
     ObjectStore,
-    S3ObjectStore,
+    open_object_store,
     original_key,
     parsed_key,
 )
 from app.modules.ingestion.validation import ValidatedUpload
 
 INGEST_JOB = "ingest_version"
+ENCRYPT_JOB = "encrypt_originals"
 log = logging.getLogger(__name__)
 
 
@@ -90,7 +98,7 @@ def event(name: str, **fields: object) -> None:
     security_logger().info(name, extra={k: str(v) for k, v in fields.items()})
 
 
-def _version_out(v: DocumentVersion) -> VersionOut:
+def _version_out(v: DocumentVersion, review: ReviewBrief | None = None) -> VersionOut:
     return VersionOut(
         id=v.id,
         document_id=v.document_id,
@@ -123,12 +131,27 @@ def _version_out(v: DocumentVersion) -> VersionOut:
             bool(v.injection_incomplete),
             v.injection_reviewed_at is not None,
             v.current_step,
+            bool(v.needs_review) and not v.reviewed,
         ),
+        review=review,
     )
 
 
+Briefs = dict[uuid.UUID, ReviewBrief]
+
+
+async def _briefs(
+    gate: ReviewGate | None, tenant_id: uuid.UUID, versions: list[DocumentVersion]
+) -> Briefs:
+    ids = [v.id for v in versions if v.needs_review]
+    return await gate.briefs(tenant_id, ids) if gate is not None and ids else {}
+
+
 def _document_out(
-    d: Document, versions: list[DocumentVersion], index: IndexSummary | None = None
+    d: Document,
+    versions: list[DocumentVersion],
+    index: IndexSummary | None = None,
+    briefs: Briefs | None = None,
 ) -> DocumentOut:
     latest = max(versions, key=lambda v: v.version, default=None)
     return DocumentOut(
@@ -138,7 +161,8 @@ def _document_out(
         department_ids=list(d.department_ids),
         classification=Classification(d.classification),
         active_version_id=d.active_version_id,
-        latest_version=_version_out(latest) if latest else None,
+        category_id=d.category_id,
+        latest_version=_version_out(latest, (briefs or {}).get(latest.id)) if latest else None,
         created_by=d.created_by,
         created_at=d.created_at,
         updated_at=d.updated_at,
@@ -173,6 +197,7 @@ async def store_version(
     upload: ValidatedUpload,
     file: BinaryIO,
     source_revision: str | None = None,
+    uploaded_by: uuid.UUID | None = None,
 ) -> DocumentVersion:
     key = original_key(tenant_id, document_id, number)
     version = DocumentVersion(
@@ -189,6 +214,7 @@ async def store_version(
         attempts=0,
         pii_entities=[],
         source_revision=source_revision,
+        uploaded_by=uploaded_by,
     )
     await repo.add_version(version)
     try:
@@ -219,10 +245,13 @@ async def upload_document(
         source=Source.UPLOAD,
         department_ids=list(dict.fromkeys(access.department_ids)),
         classification=access.classification.value,
+        category_id=access.category_id,
         created_by=admin.id,
     )
     await repo.add_document(document)
-    version = await store_version(repo, store, admin.tenant_id, document.id, 1, upload, file)
+    version = await store_version(
+        repo, store, admin.tenant_id, document.id, 1, upload, file, uploaded_by=admin.id
+    )
     event("document_uploaded", user_id=admin.id, document_id=document.id, version_id=version.id)
     await enqueue(enqueuer, version.id)
     return _accepted(version, created=True)
@@ -249,7 +278,9 @@ async def upload_version(
         await repo.rollback()  # release the row lock
         return result
     number = latest.version + 1 if latest else 1
-    version = await store_version(repo, store, admin.tenant_id, document_id, number, upload, file)
+    version = await store_version(
+        repo, store, admin.tenant_id, document_id, number, upload, file, uploaded_by=admin.id
+    )
     event("document_uploaded", user_id=admin.id, document_id=document_id, version_id=version.id)
     await enqueue(enqueuer, version.id)
     return _accepted(version, created=True)
@@ -298,6 +329,7 @@ async def list_documents(
     admin: CurrentUser,
     scope: Scope,
     status_reader: IndexStatusReader = NULL_STATUS_READER,
+    gate: ReviewGate | None = None,
 ) -> list[DocumentOut]:
     """Only documents inside the caller's scope (BR-ACC-01)."""
     documents = [
@@ -311,7 +343,8 @@ async def list_documents(
     by_doc: dict[uuid.UUID, list[DocumentVersion]] = {}
     for v in versions:
         by_doc.setdefault(v.document_id, []).append(v)
-    return [_document_out(d, by_doc.get(d.id, []), index.get(d.id)) for d in documents]
+    briefs = await _briefs(gate, admin.tenant_id, versions)
+    return [_document_out(d, by_doc.get(d.id, []), index.get(d.id), briefs) for d in documents]
 
 
 async def get_document(
@@ -319,16 +352,18 @@ async def get_document(
     admin: CurrentUser,
     document_id: uuid.UUID,
     status_reader: IndexStatusReader = NULL_STATUS_READER,
+    gate: ReviewGate | None = None,
 ) -> DocumentDetail:
     document = await repo.document(admin.tenant_id, document_id)
     if document is None:
         raise NotFoundError(document_id)
     versions = await repo.versions(admin.tenant_id, [document_id])
     index = await read_index_summaries(status_reader, admin.tenant_id, [document_id])
-    out = _document_out(document, versions, index.get(document_id))
+    briefs = await _briefs(gate, admin.tenant_id, versions)
+    out = _document_out(document, versions, index.get(document_id), briefs)
     return DocumentDetail(
         **out.model_dump(),
-        versions=[_version_out(v) for v in versions],
+        versions=[_version_out(v, briefs.get(v.id)) for v in versions],
     )
 
 
@@ -372,19 +407,37 @@ async def get_parsed(
         raise NotFoundError(version_id) from None
 
 
+async def drop_copies(gate: ReviewGate | None, versions: list[ReviewVersion]) -> None:
+    """BR-PII-07. A failure is repaired by the privacy sweep, which also looks for reviews of
+    deleted documents."""
+    if gate is None or not versions:
+        return
+    try:
+        await gate.drop(versions)
+    except Exception as exc:
+        log.warning("review_drop_failed", extra={"error": type(exc).__name__})
+
+
 async def delete_document(
     repo: IngestionRepository,
     admin: CurrentUser,
     document_id: uuid.UUID,
     notifier: IndexNotifier = NULL_NOTIFIER,
+    gate: ReviewGate | None = None,
 ) -> None:
     """BR-ING-04: only an Admin deletes, and only here. Soft delete; objects are kept."""
     document = await repo.document_for_update(admin.tenant_id, document_id)
     if document is None:
         raise NotFoundError(document_id)
     document.deleted_at = datetime.now(UTC)
+    copies = [
+        review_version(document, v)
+        for v in await repo.versions(admin.tenant_id, [document_id])
+        if v.needs_review
+    ]
     await repo.commit()
     event("document_deleted", user_id=admin.id, document_id=document_id)
+    await drop_copies(gate, copies)
     await notify_deleted(notifier, admin.tenant_id, document_id)  # FR-CHK-02
 
 
@@ -501,9 +554,11 @@ async def decide_quarantine(
     version_id: uuid.UUID,
     approve: bool,
     notifier: IndexNotifier = NULL_NOTIFIER,
+    gate: ReviewGate | None = None,
 ) -> VersionOut:
-    """FR-ING-10 (D-0039): approve → `ready` (active if newest, FR-ING-04); reject →
-    `rejected`, original kept, parsed.json deleted (D-0050)."""
+    """FR-ING-10 (D-0039): approve → `ready` (active if newest, FR-ING-04), or the review step
+    when nobody approved its text yet (FR-PII-12); reject → `rejected`, original kept,
+    parsed.json deleted (D-0050)."""
     version = await repo.version_for_update(admin.tenant_id, document_id, version_id)
     if version is None:
         await repo.rollback()
@@ -512,7 +567,20 @@ async def decide_quarantine(
         await repo.rollback()
         raise ConflictError("only quarantined versions can be decided")
     activated = False
-    if approve:
+    held: ReviewVersion | None = None
+    review = not version.reviewed and (
+        bool(version.needs_review) or (gate is not None and gate.enabled)
+    )
+    if approve and review:
+        found = await repo.document(admin.tenant_id, document_id)
+        if found is None or gate is None:
+            await repo.rollback()
+            raise NotFoundError(document_id)
+        # First the review, then the status: a version never waits without one.
+        await gate.resume(review_version(found, version))
+        version.status = VersionStatus.AWAITING_REVIEW
+        version.needs_review = True
+    elif approve:
         # Same lock order as the pipeline: version, then document.
         document = await repo.document_for_update(admin.tenant_id, document_id)
         if document is None:
@@ -529,6 +597,8 @@ async def decide_quarantine(
             activated = True
     else:
         version.status = VersionStatus.REJECTED
+        found = await repo.document(admin.tenant_id, document_id) if version.needs_review else None
+        held = review_version(found, version) if found is not None else None
     out = _version_out(version)
     await repo.commit()
     event(
@@ -547,6 +617,8 @@ async def decide_quarantine(
         except Exception:
             # Unreachable downstream anyway: only `ready` versions are read (BR-ING-03).
             log.warning("parsed_delete_failed", extra={"version_id": str(version_id)})
+        if held is not None:
+            await drop_copies(gate, [held])
     return out
 
 
@@ -657,7 +729,7 @@ class IngestionReader:
 
     def __init__(self, engine: AsyncEngine, settings: Settings) -> None:
         self._engine = engine
-        self._store = S3ObjectStore.from_settings(settings)
+        self._store = open_object_store(settings)
 
     async def document_exists(self, tenant_id: uuid.UUID, document_id: uuid.UUID) -> bool:
         """Live (not deleted) document of this tenant."""
@@ -686,6 +758,13 @@ class IngestionReader:
             and ref.version_id == version_id
             and scope.allows(ref.department_ids, ref.classification.value)
         )
+
+    async def reviewed(
+        self, tenant_id: uuid.UUID, refs: Sequence[tuple[uuid.UUID, int]]
+    ) -> frozenset[tuple[uuid.UUID, int]]:
+        """FR-PII-28 (`core.guardrails.kept.Reviewed`): the versions released through review."""
+        async with AsyncSession(self._engine, expire_on_commit=False) as session:
+            return await SqlIngestionRepository(session).reviewed(tenant_id, refs)
 
     async def get_document_access(
         self, tenant_id: uuid.UUID, document_id: uuid.UUID
@@ -723,12 +802,19 @@ class DepartmentPurger:
     BR-ING-04: originals are kept), and a Drive folder left with no department is removed so
     its next sync cannot create documents that belong nowhere."""
 
-    def __init__(self, engine: AsyncEngine, notifier: IndexNotifier = NULL_NOTIFIER) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        notifier: IndexNotifier = NULL_NOTIFIER,
+        gate: Callable[[], ReviewGate | None] = lambda: None,
+    ) -> None:
         self._engine = engine
         self._notifier = notifier
+        self._gate = gate  # looked up late: the review step itself needs the access service
 
     async def purge_department(self, tenant_id: uuid.UUID, department_id: uuid.UUID) -> None:
         deleted: list[uuid.UUID] = []
+        copies: list[ReviewVersion] = []
         async with AsyncSession(self._engine, expire_on_commit=False) as session:
             repo = SqlIngestionRepository(session)
             for document in await repo.list_documents(tenant_id):
@@ -739,6 +825,11 @@ class DepartmentPurger:
                 if not rest:
                     document.deleted_at = datetime.now(UTC)
                     deleted.append(document.id)
+                    copies += [
+                        review_version(document, v)
+                        for v in await repo.versions(tenant_id, [document.id])
+                        if v.needs_review
+                    ]
             for folder in await repo.folders(tenant_id):
                 if department_id not in folder.department_ids:
                     continue
@@ -747,5 +838,6 @@ class DepartmentPurger:
                     await repo.delete_folder(folder)
             await repo.commit()
         event("department_documents_purged", department_id=department_id, deleted=len(deleted))
+        await drop_copies(self._gate(), copies)
         for document_id in deleted:
             await notify_deleted(self._notifier, tenant_id, document_id)

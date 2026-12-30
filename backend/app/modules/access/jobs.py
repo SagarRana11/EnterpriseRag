@@ -12,7 +12,7 @@ from app.modules.access.service import AccessService, sql_repo_factory
 
 
 class _Unused:
-    """The sweep only provisions: it purges nothing and writes no audit events."""
+    """The worker purges nothing and writes no audit events."""
 
     async def purge_department(self, tenant_id: uuid.UUID, department_id: uuid.UUID) -> None:
         raise RuntimeError("the worker does not purge departments")
@@ -29,16 +29,20 @@ class _Unused:
         return None
 
 
-async def provision_sweep(ctx: dict[str, Any]) -> int:
-    settings: Settings = ctx["access_settings"]
+def worker_access(ctx: dict[str, Any]) -> AccessService:
+    """Permission checks for the worker; departments are managed in the API only."""
     unused = _Unused()
-    service = AccessService(
+    return AccessService(
         repos=sql_repo_factory(async_sessionmaker(ctx["db_engine"], expire_on_commit=False)),
         provisioner=ctx["collection_provisioner"],
         purger=unused,
         audit=unused,
     )
-    return await service.provision_pending(settings.default_tenant_id)
+
+
+async def provision_sweep(ctx: dict[str, Any]) -> int:
+    settings: Settings = ctx["access_settings"]
+    return await worker_access(ctx).provision_pending(settings.default_tenant_id)
 
 
 def access_cron(settings: Settings) -> list[Any]:

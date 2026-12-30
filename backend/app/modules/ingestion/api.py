@@ -12,6 +12,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import RedirectResponse, StreamingResponse
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
@@ -108,6 +109,29 @@ def get_index_status_reader(request: Request) -> service.IndexStatusReader:
         request.app.state, "index_status_reader", service.NULL_STATUS_READER
     )
     return reader
+
+
+def get_review_gate(request: Request) -> service.ReviewGate | None:
+    # Set by main.py (privacy implementation, spec 023); absent in tests that build their own app.
+    gate: service.ReviewGate | None = getattr(request.app.state, "privacy", None)
+    return gate
+
+
+Gate = Annotated[service.ReviewGate | None, Depends(get_review_gate)]
+
+
+async def _category(
+    gate: service.ReviewGate | None, tenant_id: uuid.UUID, category_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """FR-PII-22: required once documents wait for a review."""
+    if gate is None:
+        return None
+    if category_id is None and gate.enabled:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "category is required")
+    try:
+        return await gate.check_category(tenant_id, category_id)
+    except service.UnknownCategory as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from None
 
 
 StatusReader = Annotated[service.IndexStatusReader, Depends(get_index_status_reader)]
@@ -211,13 +235,16 @@ async def upload_document(
     access: Access,
     settings: Config,
     departments: Annotated[list[uuid.UUID], Form(min_length=1, max_length=20)],
+    gate: Gate,
     classification: Annotated[Classification, Form()] = Classification.INTERNAL,
     title: Annotated[str | None, Form(max_length=500)] = None,
+    category: Annotated[uuid.UUID | None, Form()] = None,
 ) -> UploadAccepted:
     try:
         await access.can_tag(admin, departments, classification)  # FR-ACC-08, before any I/O
     except AccessDenied:
         raise _forbidden() from None
+    category_id = await _category(gate, admin.tenant_id, category)
     upload = await _validated(file, settings)
     return await service.upload_document(
         repo,
@@ -227,7 +254,9 @@ async def upload_document(
         title,
         upload,
         file.file,
-        DocumentAccess(department_ids=departments, classification=classification),
+        DocumentAccess(
+            department_ids=departments, classification=classification, category_id=category_id
+        ),
     )
 
 
@@ -259,19 +288,32 @@ async def upload_version(
     return result
 
 
+@router.post("/encrypt-originals", status_code=status.HTTP_202_ACCEPTED)
+async def encrypt_originals(request: Request, admin: Admin, settings: Config) -> dict[str, str]:
+    """FR-PII-30: one-off, safe to repeat. Encrypts files stored before PII_DATA_KEYS was set."""
+    if settings.pii_data_keys is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, "PII_DATA_KEYS is not set")
+    try:
+        queue = await get_queue(request)
+        job = await queue.enqueue_job(service.ENCRYPT_JOB, _job_id=service.ENCRYPT_JOB)
+    except (RedisError, OSError) as exc:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Job queue unavailable") from exc
+    return {"status": "queued" if job else "already_running"}
+
+
 @router.get("")
 async def list_documents(
-    repo: Repo, admin: User, access: Access, status_reader: StatusReader
+    repo: Repo, admin: User, access: Access, status_reader: StatusReader, gate: Gate
 ) -> list[DocumentOut]:
-    return await service.list_documents(repo, admin, await access.reach(admin), status_reader)
+    return await service.list_documents(repo, admin, await access.reach(admin), status_reader, gate)
 
 
 @router.get("/{document_id}")
 async def get_document(
-    document_id: uuid.UUID, repo: Repo, admin: Reader, status_reader: StatusReader
+    document_id: uuid.UUID, repo: Repo, admin: Reader, status_reader: StatusReader, gate: Gate
 ) -> DocumentDetail:
     try:
-        return await service.get_document(repo, admin, document_id, status_reader)
+        return await service.get_document(repo, admin, document_id, status_reader, gate)
     except service.NotFoundError as exc:
         raise _not_found() from exc
 
@@ -312,10 +354,10 @@ async def download_original(
 
 @router.delete("/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_document(
-    document_id: uuid.UUID, repo: Repo, admin: Manager, notifier: Notifier
+    document_id: uuid.UUID, repo: Repo, admin: Manager, notifier: Notifier, gate: Gate
 ) -> None:
     try:
-        await service.delete_document(repo, admin, document_id, notifier)
+        await service.delete_document(repo, admin, document_id, notifier, gate)
     except service.NotFoundError as exc:
         raise _not_found() from exc
 
@@ -341,10 +383,18 @@ async def quarantine_decision(
     store: Store,
     admin: Manager,
     notifier: Notifier,
+    gate: Gate,
 ) -> VersionOut:
     try:
         return await service.decide_quarantine(
-            repo, store, admin, document_id, version_id, body.decision == "approve", notifier
+            repo,
+            store,
+            admin,
+            document_id,
+            version_id,
+            body.decision == "approve",
+            notifier,
+            gate,
         )
     except service.NotFoundError as exc:
         raise _not_found() from exc
@@ -383,7 +433,8 @@ async def mark_version_safe(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
 
-@router.patch("/{document_id}/access")
+# The category changes in the review (FR-PII-15), not here.
+@router.patch("/{document_id}/access", response_model_exclude={"category_id"})
 async def update_document_access(
     document_id: uuid.UUID,
     body: DocumentAccessIn,
@@ -582,10 +633,12 @@ async def gdrive_add_folder(
     factory: DriveFactory,
     admin: Admin,
     access: Access,
+    gate: Gate,
 ) -> GdriveFolderOut:
     tags = DocumentAccess(department_ids=body.department_ids, classification=body.classification)
     try:
         await access.can_tag(admin, tags.department_ids, tags.classification)  # FR-ACC-08
+        tags.category_id = await _category(gate, admin.tenant_id, body.category_id)
         return await connectors.add_folder(repo, cipher, factory, admin, body.folder_id, tags)
     except AccessDenied:
         raise _forbidden() from None
@@ -650,11 +703,13 @@ async def gdrive_import(
     imports: Imports,
     admin: Admin,
     access: Access,
+    gate: Gate,
 ) -> SyncAccepted:
     """D-0060: queue an import of picked Drive files."""
     tags = DocumentAccess(department_ids=body.department_ids, classification=body.classification)
     try:
         await access.can_tag(admin, tags.department_ids, tags.classification)  # FR-ACC-08
+        tags.category_id = await _category(gate, admin.tenant_id, body.category_id)
         await connectors.request_import(repo, queue, imports, admin, body.file_ids, tags)
     except AccessDenied:
         raise _forbidden() from None

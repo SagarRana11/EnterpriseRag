@@ -7,6 +7,8 @@ p, contributor, document:public, read
 p, contributor, document:internal, read
 p, contributor, document:public, tag
 p, contributor, document:internal, tag
+p, contributor, review, own
+p, dept_admin, review, own
 p, dept_admin, document:*, read
 p, dept_admin, document:*, tag
 p, dept_admin, document, manage

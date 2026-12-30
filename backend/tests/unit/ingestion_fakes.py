@@ -138,7 +138,7 @@ class FakeIngestionRepo:
         return await self.version(tenant_id, document_id, version_id)
 
     async def active_versions(
-        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int
+        self, tenant_id: uuid.UUID, after: tuple[datetime, uuid.UUID] | None, limit: int | None
     ) -> list[tuple[Document, DocumentVersion]]:
         rows = [
             (d, self.versions_by_id[d.active_version_id])
@@ -224,12 +224,17 @@ class FakePipelineRepo(FakeIngestionRepo):
             and self.documents[v.document_id].deleted_at is None
         ][:limit]
 
+    async def version_ids_after(self, after: uuid.UUID | None, limit: int) -> list[uuid.UUID]:
+        ids = sorted(self.versions_by_id)
+        return [i for i in ids if after is None or i > after][:limit]
+
     async def rejected_since(self, updated_after: datetime, limit: int) -> list[DocumentVersion]:
         return [
             v
             for v in self.versions_by_id.values()
             if v.status == VersionStatus.REJECTED
             and v.quarantine_reason is None
+            and not v.needs_review
             and v.updated_at >= updated_after
         ][:limit]
 

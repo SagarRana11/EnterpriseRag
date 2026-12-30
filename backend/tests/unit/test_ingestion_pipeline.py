@@ -252,7 +252,8 @@ async def test_ac_ing_09_job_maps_retry_to_arq_retry(monkeypatch: pytest.MonkeyP
 
 
 def test_ingest_job_registration() -> None:
-    fn, sync_fn, import_fn = jobs.INGEST_FUNCTIONS
+    fn, sync_fn, import_fn, encrypt_fn = jobs.INGEST_FUNCTIONS
+    assert encrypt_fn.name == service.ENCRYPT_JOB
     assert (sync_fn.name, sync_fn.keep_result_s, sync_fn.max_tries) == ("gdrive_sync", 0, 1)
     assert (import_fn.name, import_fn.keep_result_s, import_fn.max_tries) == ("gdrive_import", 0, 1)
     assert fn.name == service.INGEST_JOB

@@ -123,6 +123,7 @@ def _folder_out(f: GdriveFolder) -> GdriveFolderOut:
         name=f.name,
         department_ids=list(f.department_ids),
         classification=Classification(f.classification),
+        category_id=f.category_id,
         last_synced_at=f.last_synced_at,
     )
 
@@ -234,6 +235,7 @@ async def add_folder(
         name=found.name[:500] or folder_id,
         department_ids=list(dict.fromkeys(access.department_ids)),
         classification=access.classification.value,
+        category_id=access.category_id,
     )
     try:
         await repo.add_folder(folder)
@@ -509,6 +511,7 @@ async def _sync_file(
                 source_ref=file.id,
                 department_ids=list(access.department_ids),
                 classification=access.classification.value,
+                category_id=access.category_id,
                 created_by=owner_id,
             )
             await repo.add_document(document)
@@ -533,6 +536,7 @@ async def _sync_file(
             upload,
             spool,
             file.revision,
+            uploaded_by=owner_id,
         )
     event("document_synced", tenant_id=tenant_id, document_id=document.id, version_id=version.id)
     await enqueue(deps.enqueuer, version.id)
@@ -555,6 +559,7 @@ async def sync_tenant(deps: SyncDeps, tenant_id: uuid.UUID) -> SyncResult | None
         f.id: DocumentAccess(
             department_ids=list(f.department_ids),
             classification=Classification(f.classification),
+            category_id=f.category_id,
         )
         for f in folders
     }

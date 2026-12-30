@@ -39,17 +39,18 @@ from app.modules.ingestion.imports import RedisImportLog
 from app.modules.ingestion.models import VersionStatus
 from app.modules.ingestion.notify import NULL_NOTIFIER
 from app.modules.ingestion.parsing import DoclingParser
-from app.modules.ingestion.pipeline import PipelineDeps, process_version
+from app.modules.ingestion.pipeline import PipelineDeps, describe_figures, process_version
 from app.modules.ingestion.redaction import PresidioRedactor
 from app.modules.ingestion.repository import (
     GdriveRepository,
     PipelineRepository,
     SqlIngestionRepository,
 )
+from app.modules.ingestion.review import Parse
 from app.modules.ingestion.scanners import ClamdScanner, RiskInjectionDetector
-from app.modules.ingestion.schemas import DocumentAccess
-from app.modules.ingestion.service import INGEST_JOB
-from app.modules.ingestion.storage import ObjectStore, S3ObjectStore
+from app.modules.ingestion.schemas import DocumentAccess, ParsedDocument
+from app.modules.ingestion.service import ENCRYPT_JOB, INGEST_JOB
+from app.modules.ingestion.storage import EncryptingObjectStore, ObjectStore, open_object_store
 
 # Docling on a large scanned PDF can take minutes; the Arq default (300 s) is too short.
 INGEST_TIMEOUT_S = 900
@@ -67,6 +68,7 @@ REJECTED_WINDOW = timedelta(days=1)
 SWEEP_BATCH = 100
 # Downloads only; parsing runs in the per-version ingest jobs it enqueues.
 GDRIVE_SYNC_TIMEOUT_S = 1800
+ENCRYPT_TIMEOUT_S = 6 * 3600
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +80,7 @@ def job_id(version_id: uuid.UUID) -> str:
 async def ingest_startup(ctx: dict[str, Any], settings: Settings) -> None:
     ctx["settings"] = settings
     ctx["db_engine"] = create_engine(settings)
-    ctx["object_store"] = S3ObjectStore.from_settings(settings)
+    ctx["object_store"] = open_object_store(settings)
     ctx["scanner"] = ClamdScanner.from_settings(settings)
     ctx["parser"] = DoclingParser(
         figures=settings.vision_enabled,
@@ -143,7 +145,21 @@ def _deps(ctx: dict[str, Any], repo: PipelineRepository) -> PipelineDeps:
         # Set by worker.py (chunking implementation, FR-CHK-01).
         notifier=ctx.get("index_notifier", NULL_NOTIFIER),
         risk_events=ctx.get("risk_events"),
+        gate=ctx.get("privacy"),  # set by worker.py (spec 023)
     )
+
+
+def parse_original(ctx: dict[str, Any]) -> Parse:
+    """FR-PII-27: the text of a stored file again, without the scans it already passed."""
+
+    async def parse(data: bytes, filename: str, ids: dict[str, str]) -> ParsedDocument:
+        async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+            deps = _deps(ctx, SqlIngestionRepository(session))
+            parsed = await deps.parser.parse(data, filename)
+            described, _, _ = await describe_figures(deps, parsed, ids)
+        return described
+
+    return parse
 
 
 @retryable
@@ -195,6 +211,46 @@ async def sweep(ctx: dict[str, Any]) -> dict[str, int]:
     async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
         plan = await plan_sweep(SqlIngestionRepository(session), datetime.now(UTC))
     return await run_sweep(plan, ctx["redis"], ctx["object_store"])
+
+
+async def encrypt_stored_originals(
+    repo: PipelineRepository, store: EncryptingObjectStore
+) -> dict[str, int]:
+    """FR-PII-30: files stored before encryption. Safe to stop and repeat: a file is replaced in
+    one step, and encrypted ones are skipped. The row lock keeps a version from being rejected,
+    and its file deleted, between reading and writing it."""
+    done = {"encrypted": 0, "skipped": 0, "failed": 0}
+    after: uuid.UUID | None = None
+    while ids := await repo.version_ids_after(after, SWEEP_BATCH):
+        await repo.rollback()
+        for version_id in ids:
+            version = await repo.version_by_id_for_update(version_id)
+            key = version.object_key if version is not None else None
+            infected = (
+                version is not None
+                and version.status == VersionStatus.REJECTED
+                and version.quarantine_reason is None
+                and not version.needs_review
+            )
+            try:
+                changed = key is not None and not infected and await store.encrypt_stored(key)
+                done["encrypted" if changed else "skipped"] += 1
+            except Exception as exc:  # noqa: BLE001  # the other files go on; run it again
+                done["failed"] += 1
+                log.warning(
+                    "original_not_encrypted",
+                    extra={"version_id": str(version_id), "error": type(exc).__name__},
+                )
+            await repo.rollback()
+        after = ids[-1]
+    return done
+
+
+async def encrypt_originals(ctx: dict[str, Any]) -> dict[str, int] | str:
+    if ctx["settings"].pii_data_keys is None:
+        return "disabled"
+    async with AsyncSession(ctx["db_engine"], expire_on_commit=False) as session:
+        return await encrypt_stored_originals(SqlIngestionRepository(session), ctx["object_store"])
 
 
 class _RedisEnqueuer:
@@ -292,6 +348,7 @@ INGEST_FUNCTIONS = [
     # keep_result=0 so a manual sync right after a finished one is not deduplicated.
     func(gdrive_sync, name=SYNC_JOB, keep_result=0, timeout=GDRIVE_SYNC_TIMEOUT_S, max_tries=1),
     func(gdrive_import, name=IMPORT_JOB, keep_result=0, timeout=GDRIVE_SYNC_TIMEOUT_S, max_tries=1),
+    func(encrypt_originals, name=ENCRYPT_JOB, keep_result=0, timeout=ENCRYPT_TIMEOUT_S),
 ]
 INGEST_CRON = [
     cron(sweep, minute=set(range(0, 60, 5)), unique=True, timeout=120),

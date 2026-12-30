@@ -354,6 +354,7 @@ async def test_fr_acc_21_me_lists_departments_and_casl_rules() -> None:
         ("read", "Document", "internal"),
         ("tag", "Document", "public"),
         ("tag", "Document", "internal"),
+        ("own", "Review", None),  # spec 023
     }
     boss = await w.service.me(user("admin"))
     assert boss.super_admin

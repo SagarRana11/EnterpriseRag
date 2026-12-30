@@ -43,6 +43,8 @@ class VersionStatus(enum.StrEnum):
     READY = "ready"
     FAILED = "failed"
     QUARANTINED = "quarantined"
+    # FR-PII-12: parsed, and waiting for a person to approve what is masked.
+    AWAITING_REVIEW = "awaiting_review"
     REJECTED = "rejected"
 
 
@@ -63,6 +65,7 @@ def _updated() -> Mapped[datetime]:
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (
+        Index("uq_documents_tenant_alias_code", "tenant_id", "alias_code", unique=True),
         # One platform document per Drive file (plan "Database changes").
         Index(
             "uq_documents_tenant_source_ref",
@@ -97,6 +100,10 @@ class Document(Base):
     classification: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="internal"
     )
+    # FR-PII-22: privacy module id, no foreign key (C-ARCH-1); null means General.
+    category_id: Mapped[uuid.UUID | None] = mapped_column()
+    # FR-PII-07: the document's part of an alias such as PERSON_1-A7F3.
+    alias_code: Mapped[str | None] = mapped_column(String(16))
     created_by: Mapped[uuid.UUID] = mapped_column(nullable=False)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
@@ -153,6 +160,15 @@ class DocumentVersion(Base):
     # FR-RRV-01: a manager marked the suspicious version safe; the finding above stays.
     injection_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     injection_reviewed_by: Mapped[uuid.UUID | None] = mapped_column()
+    # Who reviews it (FR-PII-15); a later version can come from someone else than the document.
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column()
+    # Went through the review step (FR-PII-31), and was released by it (FR-PII-19).
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
+    reviewed: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=text("false")
+    )
     # FR-FIG-07: pictures found and described at parse; null before parse or for older rows.
     figures_total: Mapped[int | None] = mapped_column(Integer)
     figures_described: Mapped[int | None] = mapped_column(Integer)
@@ -203,4 +219,5 @@ class GdriveFolder(Base):
     classification: Mapped[str] = mapped_column(
         String(16), nullable=False, server_default="internal"
     )
+    category_id: Mapped[uuid.UUID | None] = mapped_column()  # FR-PII-22
     last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

@@ -48,6 +48,7 @@ def compute_checks(
     injection_incomplete: bool = False,
     injection_reviewed: bool = False,
     current_step: str | None = None,
+    in_review: bool = False,
 ) -> list[CheckResult]:
     if S(status) == S.PROCESSING and current_step in STEPS:
         finished = [
@@ -63,13 +64,14 @@ def compute_checks(
             *(CheckResult(name=n, result="pending") for n in STEPS[at + 1 :]),
         ]
     malware, parsing, injection, pii_check = _base_checks(
-        status, attempts, error, quarantine_reason, pii_entities
+        status, attempts, error, quarantine_reason, pii_entities, in_review
     )
-    if S(status) == S.READY and quarantine_reason is None and injection_risk == "suspicious":
+    ready = S(status) in (S.READY, S.AWAITING_REVIEW)
+    if ready and quarantine_reason is None and injection_risk == "suspicious":
         # FR-INJ-12: ready but flagged for Admin review.
         injection = _suspicious(injection_reason, injection_incomplete, injection_reviewed)
     pii = pii_check.result
-    if pii in ("pending", "not_run"):
+    if pii in ("pending", "not_run") and not in_review:
         # FR-FIG-07: same pending/not_run rules as `pii`; both run after a successful parse.
         figure = CheckResult(name="picture_description", result=pii)
     else:
@@ -119,7 +121,10 @@ def _base_checks(
     error: str | None,
     quarantine_reason: str | None,
     pii_entities: list[str],
+    in_review: bool,
 ) -> list[CheckResult]:
+    """`in_review`: through the review step and not released by it (FR-PII-12)."""
+
     def c(name: str, result: CheckState, detail: str | None = None) -> CheckResult:
         return CheckResult(name=name, result=result, detail=detail)  # type: ignore[arg-type]
 
@@ -132,6 +137,16 @@ def _base_checks(
             c("parsing", "pending"),
             c("prompt_injection", "pending"),
             c("pii", "pending"),
+        ]
+    if in_review and quarantine_reason is None and status in (S.AWAITING_REVIEW, S.REJECTED):
+        pii = c("pii", "not_run", "Rejected in the review")
+        if status == S.AWAITING_REVIEW:
+            pii = c("pii", "pending", "Waiting for review")
+        return [
+            c("malware", "passed"),
+            c("parsing", "passed"),
+            c("prompt_injection", "passed"),
+            pii,
         ]
     if status == S.REJECTED and quarantine_reason is None:
         return [
@@ -175,4 +190,7 @@ def _base_checks(
         )
     else:
         injection = c("prompt_injection", "passed")
-    return [c("malware", "passed"), c("parsing", "passed"), injection, _pii(pii_entities)]
+    pii = _pii(pii_entities)
+    if in_review:
+        pii = c("pii", "not_run") if status == S.REJECTED else c("pii", "pending")
+    return [c("malware", "passed"), c("parsing", "passed"), injection, pii]

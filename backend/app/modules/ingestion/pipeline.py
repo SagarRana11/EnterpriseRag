@@ -24,6 +24,7 @@ from app.core.jobs import RetryLater as RetryLater
 from app.core.jobs import backoff_s
 from app.core.logging import security_logger
 from app.core.metrics import REGISTRY
+from app.modules.ingestion.gate import ReviewGate, review_version
 from app.modules.ingestion.models import DocumentVersion, VersionStatus
 from app.modules.ingestion.notify import NULL_NOTIFIER, IndexNotifier, notify_activated
 from app.modules.ingestion.parsing import DocumentParser, EncryptedDocumentError
@@ -92,6 +93,7 @@ class PipelineDeps:
     max_pictures: int = 30
     vision_concurrency: int = 2  # FR-FIG-21
     risk_events: RiskEventSink | None = None  # FR-INJ-10
+    gate: ReviewGate | None = None  # FR-PII-12: used while PII_REVIEW_ENABLED is on
 
 
 _MERMAID = re.compile(r"```mermaid.*?```", re.DOTALL)
@@ -274,6 +276,27 @@ async def _activate(deps: PipelineDeps, version: DocumentVersion) -> bool:
     return False
 
 
+async def _redact(
+    deps: PipelineDeps, version: DocumentVersion, parsed: ParsedDocument
+) -> list[str]:
+    """FR-ING-11: only redacted text is stored; the original object stays unchanged."""
+    with tracing.step("pii_redaction") as span:
+        span.record(input=functools.partial(_elements_view, parsed.elements))
+        redacted = await deps.redactor.redact(parsed)
+        span.record(
+            output=lambda: {
+                "entities": redacted.entities,
+                "elements": [_element_view(e) for e in redacted.document.elements],
+            }
+        )
+    await deps.store.put_bytes(
+        parsed_key(version.tenant_id, version.document_id, version.version),
+        redacted.document.model_dump_json().encode(),
+        "application/json",
+    )
+    return redacted.entities
+
+
 async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionStatus | None:
     """Run the pipeline once. Returns the version's status after this run (None if the
     version does not exist). Raises RetryLater when the job must run again later."""
@@ -298,6 +321,7 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
         version.current_step = "malware"
     await repo.commit()
 
+    gate = deps.gate if deps.gate is not None and deps.gate.enabled else None
     # attempts counts parse runs started; a version with attempts > 0 already passed the scan.
     if version.attempts == 0:
         try:
@@ -362,24 +386,18 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
                 (injection.reason or "")[:500] or None if injection.level != "benign" else None
             )
             version.injection_incomplete = injection.incomplete
-            await _start(deps, version, "pii")
-            # FR-ING-11: only redacted text is stored; the original object stays unchanged.
-            with tracing.step("pii_redaction") as span:
-                span.record(input=functools.partial(_elements_view, parsed.elements))
-                redacted = await deps.redactor.redact(parsed)
-                span.record(
-                    output=lambda: {
-                        "entities": redacted.entities,
-                        "elements": [_element_view(e) for e in redacted.document.elements],
-                    }
-                )
+            entities: list[str] = []
+            if gate is not None and injection.hit:
+                # FR-PII-12: nothing else reads it before a manager releases it.
+                await gate.hold(review_version(document, version), parsed)
+            elif gate is not None:
+                await _start(deps, version, "pii")
+                await gate.open(review_version(document, version), parsed)
+            else:
+                await _start(deps, version, "pii")
+                entities = await _redact(deps, version, parsed)
+            root.update(output={"elements": len(parsed.elements)})
             del parsed
-            await deps.store.put_bytes(
-                parsed_key(version.tenant_id, version.document_id, version.version),
-                redacted.document.model_dump_json().encode(),
-                "application/json",
-            )
-            root.update(output={"elements": len(redacted.document.elements)})
     except ObjectNotFoundError:
         await _fail(deps, version, ERR_MISSING)
         return VersionStatus.FAILED
@@ -401,7 +419,9 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
 
     version.error = None
     version.current_step = None
-    version.pii_entities = redacted.entities
+    version.pii_entities = entities
+    version.needs_review = gate is not None
+    version.reviewed = False
     # FR-RRV-09: a review counts for the assessment it was made on.
     version.injection_reviewed_at = None
     version.injection_reviewed_by = None
@@ -435,6 +455,11 @@ async def process_version(deps: PipelineDeps, version_id: uuid.UUID) -> VersionS
             "document_quarantined", extra={**_ids(version), "rule": injection.rule or ""}
         )
         return VersionStatus.QUARANTINED
+    if gate is not None:
+        version.status = VersionStatus.AWAITING_REVIEW
+        await repo.commit()
+        log.info("ingestion_awaiting_review", extra=_ids(version))
+        return VersionStatus.AWAITING_REVIEW
     version.status = VersionStatus.READY
     activated = await _activate(deps, version)
     tenant_id, document_id = version.tenant_id, version.document_id

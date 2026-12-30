@@ -114,6 +114,7 @@ def test_fr_ing_06_status_values_restricted(migrated: None) -> None:
         "failed",
         "quarantined",
         "rejected",
+        "awaiting_review",
     ]
     vid = _version(_doc())
     with pytest.raises(DBAPIError, match="document_version_status"):

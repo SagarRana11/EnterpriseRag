@@ -9,7 +9,9 @@ from pydantic import BaseModel, Field, StringConstraints
 from app.modules.access.schemas import Classification
 
 SourceName = Literal["upload", "gdrive"]
-StatusName = Literal["pending", "processing", "ready", "failed", "quarantined", "rejected"]
+StatusName = Literal[
+    "pending", "processing", "ready", "failed", "quarantined", "awaiting_review", "rejected"
+]
 
 
 CheckName = Literal["malware", "parsing", "prompt_injection", "pii", "picture_description"]
@@ -25,6 +27,13 @@ class CheckResult(BaseModel):
     name: CheckName
     result: CheckState
     detail: str | None = None
+
+
+class ReviewBrief(BaseModel):
+    """FR-PII-12: where the review of a version stands (spec 023)."""
+
+    review_id: uuid.UUID
+    state: str
 
 
 class VersionOut(BaseModel):
@@ -49,6 +58,7 @@ class VersionOut(BaseModel):
     created_at: datetime
     updated_at: datetime
     checks: list[CheckResult]
+    review: ReviewBrief | None = None
 
 
 class DocumentOut(BaseModel):
@@ -57,6 +67,7 @@ class DocumentOut(BaseModel):
     source: SourceName
     department_ids: list[uuid.UUID]
     classification: Classification
+    category_id: uuid.UUID | None = None  # FR-PII-22; null is the category General
     active_version_id: uuid.UUID | None
     latest_version: VersionOut | None
     created_by: uuid.UUID
@@ -147,6 +158,7 @@ class DocumentAccess(BaseModel):
 
     department_ids: list[uuid.UUID]
     classification: Classification
+    category_id: uuid.UUID | None = None  # FR-PII-22: for documents this access creates
 
 
 class DocumentAccessIn(BaseModel):
@@ -173,6 +185,35 @@ class ActiveParsed(BaseModel):
     parsed: ParsedDocument
 
 
+class ReviewVersion(BaseModel):
+    """A version as the review step sees it. Title and file name are not masked yet."""
+
+    tenant_id: uuid.UUID
+    document_id: uuid.UUID
+    version_id: uuid.UUID
+    version: int
+    title: str
+    filename: str
+    department_ids: list[uuid.UUID]
+    classification: str
+    category_id: uuid.UUID | None
+    uploaded_by: uuid.UUID
+    status: StatusName
+
+
+class ActiveVersion(ReviewVersion):
+    reviewed: bool
+
+
+class ReleasedText(BaseModel):
+    """The approved result (BR-PII-03)."""
+
+    title: str
+    filename: str
+    parsed: ParsedDocument
+    entities: list[str]
+
+
 class GdriveAuthUrl(BaseModel):
     url: str
 
@@ -188,6 +229,7 @@ class GdriveFolderIn(BaseModel):
     folder_id: str
     department_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
     classification: Classification = Classification.INTERNAL
+    category_id: uuid.UUID | None = None
 
 
 class GdriveFolderOut(BaseModel):
@@ -196,6 +238,7 @@ class GdriveFolderOut(BaseModel):
     name: str
     department_ids: list[uuid.UUID]
     classification: Classification
+    category_id: uuid.UUID | None = None
     last_synced_at: datetime | None
 
 
@@ -218,6 +261,7 @@ class GdriveImportIn(BaseModel):
     )
     department_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
     classification: Classification = Classification.INTERNAL
+    category_id: uuid.UUID | None = None
 
 
 class GdriveImportOut(BaseModel):
